@@ -14,9 +14,13 @@
   "license": "ISC",
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
   },
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "three": "^0.188.0"
+  }
 }
