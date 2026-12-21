@@ -623,7 +623,8 @@ function medallion(o: Order, n: number, f: FactionId) {
   const detail = o.cmd.type === 'summon'
     ? unitTip({ type: o.cmd.unit, faction: f }, o.cost) + (off ? `<p class="why">${esc(o.reason!)}</p>` : '')
     : riteHtml(o.title, o.cost, text, o.preview ?? '', o.reason ?? '');
-  return `<button class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
+  const spend = !off && typeof o.cost === 'number' ? `data-spend="${o.cost}"` : '';
+  return `<button ${spend} class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
     <span class="sock">${o.icon}</span>${o.cost !== null && o.cost !== '' ? `<span class="cb">${typeof o.cost === 'number' ? o.cost : '·'}</span>` : ''}${off ? '' : `<span class="hk">${n}</span>`}<span class="lb">${esc(o.title)}</span></button>`;
 }
 const iconFor = (t: string, f: FactionId, piece?: UnitType) => piece ? `<img class="pc" src="./units/${piece === 'Acolyte' ? f + '-Acolyte' : piece}.webp" alt="">` : actionMark(t) === 'gate' ? medal('build') : glyph(actionMark(t));
@@ -748,15 +749,39 @@ function undo() { if (history.length) { s = history.pop()!; ui.sel = null; reset
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
+function powerReadout(power: number, cost: number) {
+  const left = power - cost;
+  const marks = Array.from({ length: Math.min(power, 16) }, (_, i) =>
+    `<i class="${i < left ? '' : 'spent'}"></i>`).join('');
+  const preview = left < 0 ? `<em>Short ${-left}</em>` : cost ? `<em>→ ${left}</em>` : '';
+  return `${glyph('power')}<b>${power}</b>${preview}<span>Power</span>
+    ${power > 0 && power <= 16 ? `<div aria-hidden="true">${marks}</div>` : ''}`;
+}
+
+// Preview a printed cost without rebuilding controls or changing game state.
+function previewSpend(target: EventTarget | null) {
+  const meter = document.querySelector<HTMLElement>('.powerReadout');
+  if (!meter || ui.moving) return;
+  const cost = target instanceof Element ? target.closest<HTMLElement>('[data-spend]')?.dataset.spend : null;
+  if (meter.dataset.cost === (cost || '0')) return;
+  meter.dataset.cost = cost || '0';
+  meter.innerHTML = powerReadout(Number(meter.dataset.power), Number(cost || 0));
+}
+for (const event of ['pointerover', 'focusin']) hud.addEventListener(event, e => previewSpend(e.target));
+for (const event of ['pointerout', 'focusout']) hud.addEventListener(event, e => previewSpend((e as FocusEvent).relatedTarget));
+
 function sealZone(p: Prompt | undefined): string {
   if (!p || p.kind === 'gameOver') return '';
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
   const undoBtn = `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
-  let main = sealButton(`<span class="sg">${seal(f)}</span>`, `${st.power} Power`, null, C(f)), side = '';
+  let main = '', side = '';
   if (p.kind === 'action') {
-    if (legal(f, { type: 'endTurn' })) main = sealButton('<b>End<br>Turn</b>', 'Space', () => send(f, { type: 'endTurn' }), C(f));
+    const pending = ui.moving ? new Set([...ui.moves.map(m => m.unit), ...ui.picked]).size : 0;
+    main = !ui.moving && legal(f, { type: 'endTurn' })
+      ? sealButton('<b>End<br>Turn</b>', 'Space', () => send(f, { type: 'endTurn' }), C(f))
+      : `<div class="powerReadout" style="--c:${C(f)}" data-power="${st.power}" data-cost="0">${powerReadout(st.power, pending)}</div>`;
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
       + (st.elderSigns.length ? B(glyph('sign') + 'Peek Elder Signs', () => privateSigns(f), 'plaque sm') + B('Reveal Elder Signs', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'plaque sm') : '')
       + `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass · lose ${st.power} Power</button>`;

@@ -549,3 +549,24 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 .chooseMusic { position:absolute; right:24px; bottom:24px; background:#111b; padding:12px; color:var(--bronze-hi); }
 .soundtrack { display:block; margin-top:6px; max-width:310px; font:15px var(--f-label); }
 .soundtrack::file-selector-button { border:0; padding:8px 14px; color:var(--ink); background:url(../hud/ui/btn.webp) center/100% 100%; cursor:pointer; }
+
+/* The idle seal becomes a non-interactive power counter beside Pass. */
+#z-seal .powerReadout {
+  position:absolute; right:0; bottom:0; width:164px; height:80px; pointer-events:none;
+  display:flex; align-items:center; justify-content:center; gap:6px; padding-bottom:12px;
+  background:radial-gradient(ellipse, #060b0cee 30%, transparent 73%);
+  color:var(--c); text-shadow:0 2px 4px #000, 0 0 12px #000;
+}
+.powerReadout img.medal { width:36px; height:42px; filter:drop-shadow(0 0 6px var(--c)); }
+.powerReadout b { font:700 42px/1 var(--f-num); color:#fff2d1; }
+.powerReadout span { font:700 16px var(--f-label); letter-spacing:.04em; }
+.powerReadout em { font:700 28px var(--f-num); white-space:nowrap; }
+.powerReadout:has(em) span { position:absolute; bottom:1px; font-size:14px; }
+.powerReadout:has(em) div { bottom:21px; }
+.powerReadout:has(em) b { font-size:30px; }
+.powerReadout:has(em) img.medal { width:24px; }
+.powerReadout div { position:absolute; bottom:12px; display:flex; gap:4px; }
+.powerReadout i { width:6px; height:6px; transform:rotate(45deg); background:currentColor; box-shadow:0 0 6px currentColor; }
+.powerReadout .spent { background:#16120f; border:1px solid #af8d60; box-shadow:none; }
+#z-seal:has(.powerReadout) .undoBtn { bottom:88px; right:4px; }
+#z-seal:has(.powerReadout) .side { right:170px; bottom:14px; }
