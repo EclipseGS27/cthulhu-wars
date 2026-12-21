@@ -1,0 +1,34 @@
+import {DatabaseSync} from 'node:sqlite';
+import {it,expect} from 'vitest';
+import {table} from '../server/index.js';
+import {readFileSync} from 'node:fs';
+function database(){
+ const sql=new DatabaseSync(':memory:');
+ sql.exec(readFileSync('drizzle/0000_tables.sql','utf8'));
+ return {sql,prepare:q=>({bind:(...args)=>({
+  first:()=>sql.prepare(q).get(...args),run:()=>({meta:sql.prepare(q).run(...args)})
+ })})};
+}
+it('separates seat authority, resolves simultaneous claims and resumes a redacted game',async()=>{
+ const db=database(), a='a'.repeat(32),b='b'.repeat(32),c='c'.repeat(32);
+ const host=await (await table(db,{action:'create',token:a,seats:['GC','CC'],seat:'GC'})).json();
+ const room=host.room;
+ const request=(token,action,revision,cmd)=>table(db,{token,room,action,revision,cmd,seat:'CC'});
+ const [one,two]=await Promise.all([request(b,'join',0),request(c,'join',0)]);
+ expect([one.status,two.status]).toEqual([200,409]);
+ expect((await one.json()).state.queue[0].faction).toBe('GC');
+ expect((await (await request(c,'poll',-1)).json()).state).toBeUndefined();
+ expect((await request(b,'play',1,{type:'pass'})).ok).toBe(false);
+ expect((await request(a,'play',1,{type:'pass'})).ok).toBe(true);
+ expect((await request(b,'play',1,{type:'pass'})).status).toBe(409);
+ const d=JSON.parse(db.sql.prepare('SELECT payload FROM tables_v1').get().payload);
+ d.state.f.CC.elderSigns=[3];
+ db.sql.prepare('UPDATE tables_v1 SET payload=?').run(JSON.stringify(d));
+ const guest=await (await request(b,'poll',-1)).json(), owner=await (await request(a,'poll',-1)).json();
+ expect(guest.me).toBe('CC');
+ expect(guest.state.queue[0].faction).toBe('CC');
+ expect(guest.state.f.CC.elderSigns).toEqual([3]);
+ expect(owner.state.f.CC.elderSigns).toEqual([0]);
+ expect(owner.state.rng).toBe(0);
+ expect(JSON.stringify(owner)).not.toContain(b);
+});

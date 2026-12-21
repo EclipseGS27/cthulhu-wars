@@ -1,5 +1,4 @@
-// Juice: numbers count up or down with rising ticks, then slam; spending floats a red delta.
-import { tick } from './audio';
+// Juice: numbers count up or down silently, then slam; spending floats a red delta.
 
 const shown = new Map<string, number>();
 
@@ -16,7 +15,7 @@ export function juice(root: HTMLElement) {
     let last = from;
     const frame = (now: number) => {
       const k = Math.min(1, (now - t0) / dur), v = Math.round(from + (to - from) * k);
-      if (v !== last) { last = v; el.textContent = String(v); tick(Math.abs(v - from)); }
+      if (v !== last) { last = v; el.textContent = String(v); }
       if (k < 1) requestAnimationFrame(frame);
       else { el.textContent = String(to); el.classList.remove('slam'); void el.offsetWidth; el.classList.add('slam'); }
     };

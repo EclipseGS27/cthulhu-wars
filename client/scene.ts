@@ -77,7 +77,36 @@ function mist() {
 }
 // ------------------------------------------------------------ scene
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; born: number; kind: string; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+// A dark well bounded by twisting, broken bands of faction-coloured light.
+const mouth = new THREE.CircleGeometry(.72, 64);
+function portal() {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { tint: { value: new THREE.Color() }, time: { value: 0 } },
+    vertexShader: `varying vec2 v;
+      void main(){ v=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `varying vec2 v; uniform vec3 tint; uniform float time;
+      void main(){
+        float r=length(v), a=atan(v.y,v.x);
+        float spiral=3.*a+13.*r+time*2.6+.44*sin(5.*a-2.*time+8.*r);
+        float streak=pow(.5+.5*cos(spiral),4.);
+        float threads=pow(.5+.5*sin(7.*a+37.*r+time*4.),6.);
+        float edge=exp(-80.*abs(r-.89));
+        float veil=smoothstep(.15,.85,r)*(1.-smoothstep(.87,1.,r));
+        vec3 c=vec3(.004,.006,.012)+tint*(veil*(.45+2.6*streak+.8*threads)+edge*2.);
+        gl_FragColor=vec4(c+.5*edge,1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const disk = new THREE.Mesh(mouth, material);
+  disk.rotation.x = -Math.PI / 2;
+  disk.position.y = .045;
+  const group = new THREE.Group();
+  group.add(disk);
+  group.userData.portal = material;
+  return group;
+}
+
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; born: number; kind: string; emerge?: THREE.Vector3; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
@@ -343,22 +372,23 @@ export class BoardScene {
       const m = r.material as THREE.MeshBasicMaterial;
       m.opacity = c ? 0.75 : 0; if (c) m.color.set(c);
     }
+    const arrivals = this.figs.size > 0 && !this.reduced.matches;
     // gates
     const seenG = new Set<string>();
     for (const g of s.gates) {
       seenG.add(g.area);
       let o = this.gates.get(g.area);
       if (!o) {
-        o = new THREE.Group(); o.add(part(geo.torus, mat('#888'), 0, 0.06, 0, 1, Math.PI / 2));
+        o = portal();
         this.scene.add(o); this.gates.set(g.area, o);
-        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: FACTIONS[g.controller ? s.units[g.controller].faction : 'GC'].color, transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
+        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777', transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
       }
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
-      (o.children[0] as THREE.Mesh).material = mat(col, g.controller ? 0.7 : 0);
+      o.userData.portal.uniforms.tint.value.set(col);
       o.userData.color = g.controller ? col : null;
     }
-    for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); this.gates.delete(a); }
+    for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.portal.dispose(); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
       const m = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
@@ -391,11 +421,13 @@ export class BoardScene {
         if (!f) {
           const u = s.units[id];
           const obj = sculpt(u.type, u.faction); obj.position.copy(pos);
-          const goo = UNIT_DEFS[u.type].kind === 'goo', fresh = this.figs.size > 0;
-          obj.scale.setScalar(fresh ? 1 : 0.01);
-          if (fresh) obj.position.y = goo ? -1.2 : 1.5; // Great Old Ones rise from below, others drop in
+          const goo = UNIT_DEFS[u.type].kind === 'goo', fresh = arrivals;
+          const emerge = fresh && gate?.controller && s.units[gate.controller].faction === u.faction &&
+            UNIT_DEFS[u.type].kind !== 'cultist' ? this.toWorld(area as AreaId) : undefined;
+          if (emerge) obj.position.copy(emerge);
+          obj.scale.setScalar(emerge ? .02 : 1);
           obj.userData.area = area; obj.userData.id = id;
-          this.scene.add(obj); f = { obj, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x' }; this.figs.set(id, f);
+          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x' }; this.figs.set(id, f);
         }
         if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
         f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
@@ -497,6 +529,14 @@ export class BoardScene {
         continue;
       }
       if (calm) { f.flight = undefined; o.position.copy(f.target); }
+      else if (f.emerge) {
+        const k = Math.min(1, (f.born += dt) / .68);
+        const slide = Math.max(0, (k - .22) / .78);
+        o.position.lerpVectors(f.emerge, f.target, slide * slide * (3 - 2 * slide));
+        o.position.y += .68 * Math.sin(Math.PI * k);
+        o.scale.setScalar(Math.min(1, k * 1.7));
+        if (k === 1) { f.born = 9; f.emerge = undefined; }
+      }
       else if (f.born < 0.7) {
         // arrival: Great Old Ones rise from the board, others drop in with a bounce
         f.born += dt; const k = Math.min(1, f.born / (f.kind === 'goo' ? 0.7 : 0.4));
@@ -530,7 +570,7 @@ export class BoardScene {
       o.traverse(c=>{ const m=(c as THREE.Mesh).material as THREE.MeshBasicMaterial|undefined; if (m?.userData?.ghost) m.opacity = m.userData.ring ? 0.55 + pulse * 0.35 : (gd.preview ? 0.6 : 0.8) + pulse * 0.1; });
     }
     for (const [area, g] of this.gates) {
-      if (!calm) g.rotation.y = t * 0.4;
+      if (!calm) g.userData.portal.uniforms.time.value = t;
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
       else g.scale.setScalar(1);
       // controlled Gates breathe sparks in the controller's colour
