@@ -10,17 +10,10 @@ import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
-// Area anchors in board pixels (3000 x 1497).
-export const ANCHOR: Record<AreaId, [number, number]> = {
-  NorthPacific: [230, 600], ArcticOcean: [1369, 250], NorthAtlantic: [1250, 760], SouthAtlantic: [1580, 1130],
-  SouthPacific: [1020, 1280], IndianOcean: [2738, 1120], NorthAmerica: [760, 520], SouthAmerica: [1040, 1080],
-  Australia: [290, 1150], Antarctica: [1759, 1400], Scandinavia: [2085, 300], Europe: [1720, 470],
-  NorthAsia: [2546, 370], SouthAsia: [2749, 600], Arabia: [2406, 700], WestAfrica: [1847, 860], EastAfrica: [2155, 1090],
-  Asia: [2580, 560], Africa: [1900, 980],
-};
-const toWorld = (a: AreaId) => { const [x, y] = ANCHOR[a]; return new THREE.Vector3((x / 3000 - 0.5) * W, 0, (y / 1497 - 0.5) * H); };
-
-// ------------------------------------------------------------ miniatures (placeholder sculpts from primitives)
+import {zone,formation,height,areaAt} from './formation';
+import {isArea} from '../src/engine/map';
+const point=(x:number,y:number)=>new THREE.Vector3((x/800-.5)*W,0,(y/400-.5)*H);
+// ------------------------------------------------------------ standee bases and board markers
 
 const geo = {
   robe: new THREE.ConeGeometry(0.13, 0.32, 10), head: new THREE.SphereGeometry(0.07, 12, 10),
@@ -44,10 +37,6 @@ function part(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, s
 }
 
 // Painted standees (art in client/public/units, cut out by tools/cutout.py).
-const HEIGHT: Partial<Record<UnitType, number>> = {
-  Acolyte: 0.8, DeepOne: 0.9, Ghoul: 0.9, Undead: 0.9, Nightgaunt: 1.0, Byakhee: 1.0, FlyingPolyp: 0.95, Fungi: 0.95,
-  Shoggoth: 1.15, Starspawn: 1.25, DarkYoung: 1.2, HuntingHorror: 1.2, KingInYellow: 1.5,
-};
 const loader = new THREE.TextureLoader();
 const texCache = new Map<string, THREE.Texture>();
 function tex(name: string) {
@@ -63,17 +52,17 @@ function sculpt(type: UnitType, f: FactionId): THREE.Group {
   const c = FACTIONS[f].color;
   const goo = UNIT_DEFS[type].kind === 'goo';
   const g = new THREE.Group();
-  const baseScale = goo ? 1.6 : 1;
+  const baseScale = Math.min(1.78,.52+height[type]*.4);
   g.add(part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale));
   const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
   const name = type === 'Acolyte' ? `${f}-Acolyte` : type;
   const t = tex(name);
-  const h = (HEIGHT[type] ?? 2.1) * 1.5;
+  const h = height[type];
   const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }); // painted art is shown unlit
   const card = new THREE.Mesh(plane, m);
   card.castShadow = true;
   const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
-  card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) setTimeout(fit, 800);
+  card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) card.onBeforeRender=()=>{ if(t.image){fit();card.onBeforeRender=()=>{};} };
   card.position.y = 0.04;
   g.add(card);
   if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.6, 0.6); g.add(light); }
@@ -166,7 +155,7 @@ export class BoardScene {
     const ctx=canvas.getContext('2d')!;
     ctx.setTransform(scale,0,0,scale,0,0); ctx.clearRect(0,0,w,h);
     const project=(a:AreaId)=>{
-      const p=toWorld(a).project(this.camera);
+      const p=this.toWorld(a).project(this.camera);
       return new THREE.Vector2((1+p.x)*w/2,(1-p.y)*h/2);
     };
     for (const r of this.routes) {
@@ -197,6 +186,7 @@ export class BoardScene {
       }
     }
   }
+  private toWorld(a:AreaId){const [x,y]=zone(this.mapId!,a);return point(x,y)}
   framed = false;
   resize() {
     const { clientWidth: w, clientHeight: h } = this.el;
@@ -225,7 +215,7 @@ export class BoardScene {
     this.rings.clear();
     for (const a of MAPS[id].areas) {
       const r = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
-      r.rotation.x = -Math.PI / 2; r.position.copy(toWorld(a)).setY(0.02);
+      r.rotation.x = -Math.PI / 2; r.position.copy(this.toWorld(a)).setY(0.02);
       this.scene.add(r); this.rings.set(a, r);
     }
   }
@@ -246,7 +236,7 @@ export class BoardScene {
       let o = this.gates.get(g.area);
       if (!o) {
         o = new THREE.Group(); o.add(part(geo.torus, mat('#888'), 0, 0.06, 0, 1, Math.PI / 2));
-        o.position.copy(toWorld(g.area)); this.scene.add(o); this.gates.set(g.area, o);
+        o.position.copy(this.toWorld(g.area)); this.scene.add(o); this.gates.set(g.area, o);
       }
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       (o.children[0] as THREE.Mesh).material = mat(col, g.controller ? 0.7 : 0);
@@ -254,22 +244,23 @@ export class BoardScene {
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
-      const m = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.position.copy(toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
+      const m = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
     // units
     const live = new Set<string>();
     const byArea = new Map<string, string[]>();
-    for (const u of Object.values(s.units)) if (u.loc in ANCHOR) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
+    for (const u of Object.values(s.units)) if (isArea(u.loc)) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
     for (const [area, ids] of byArea) {
-      // GOOs first in the middle, then a spiral grouped by faction
-      ids.sort((x, y) => Number(UNIT_DEFS[s.units[y].type].kind === 'goo') - Number(UNIT_DEFS[s.units[x].type].kind === 'goo') || s.units[x].faction.localeCompare(s.units[y].faction) || x.localeCompare(y));
-      const c = toWorld(area as AreaId);
-      ids.forEach((id, i) => {
+      const gate=s.gates.find(g=>g.area===area);
+      ids.sort((x,y)=>height[s.units[y].type]-height[s.units[x].type] ||
+        s.units[x].faction.localeCompare(s.units[y].faction) || x.localeCompare(y));
+      const slots=formation(s.map,area as AreaId,ids.length-(gate?.controller?1:0),!!gate);
+      let index=0;
+      ids.forEach(id=>{
         live.add(id);
-        const r = i === 0 ? 0 : 0.45 + 0.3 * Math.sqrt(i), t = i * 2.4;
-        const pos = new THREE.Vector3(c.x + Math.cos(t) * r, 0, c.z + Math.sin(t) * r * 0.8);
+        const pos=gate?.controller===id?this.toWorld(area as AreaId):point(...slots[index++]);
         let f = this.figs.get(id);
         if (!f) {
           const u = s.units[id];
@@ -284,21 +275,19 @@ export class BoardScene {
     for (const [id, f] of this.figs) if (!live.has(id)) f.dying = true;
   }
 
-  focus(a: AreaId) { const p = toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
+  focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
     let area: AreaId | null = null;
-    const hit = this.ray.intersectObjects([...this.figs.values()].map((f) => f.obj), true)[0];
+    const hit = this.ray.intersectObjects([...this.figs.values()].filter(f=>!f.dying).map(f=>f.obj),true)[0];
     if (hit) { let o: THREE.Object3D | null = hit.object; while (o && !o.userData.area) o = o.parent; area = (o?.userData.area as AreaId) ?? null; }
     if (!area && this.board && this.mapId) {
       const b = this.ray.intersectObject(this.board)[0];
       if (b) {
-        let best = Infinity;
-        for (const a of MAPS[this.mapId].areas) { const d = toWorld(a).distanceTo(new THREE.Vector3(b.point.x, 0, b.point.z)); if (d < best) { best = d; area = a; } }
-        if (best > 4) area = null;
+        area=areaAt(this.mapId,(b.point.x/W+.5)*800,(b.point.z/H+.5)*400);
       }
     }
     if (click) { if (area) this.onClick(area); return; }

@@ -1,11 +1,18 @@
 import {FACTIONS,UNIT_DEFS,type FactionId,type UnitType,type SpellbookId} from '../src/engine/data';
 import {AREAS,isArea} from '../src/engine/map';
 import type {GameState} from '../src/engine/types';
-import {glyph} from './insignia';
+import {glyph,medal} from './insignia';
 
 export const portrait=(f:FactionId,t:UnitType)=>`<img class="portrait" alt="" src="./units/${t==='Acolyte'?f+'-Acolyte':t}.webp">`;
 export const patron:Record<FactionId,UnitType>={GC:'Cthulhu',BG:'ShubNiggurath',CC:'Nyarlathotep',YS:'Hastur'};
 export const held=(s:GameState,f:FactionId)=>s.gates.filter(g=>g.controller&&s.units[g.controller].faction===f);
+const art={GC:['wave','shell'],CC:['wing','vortex'],BG:['claw','heart'],YS:['flower','moon']};
+const awaken={
+ GC:'Cthulhu · 10 Power at a South Pacific Gate. Reawaken for 4 Power. Each awakening earns an Elder Sign.',
+ CC:'Nyarlathotep · 10 Power at a Gate you control. His Combat is the combined Spellbook count of both sides.',
+ BG:'Shub-Niggurath · 8 Power at a controlled Gate. Eliminate two of your Cultists anywhere on the map.',
+ YS:'King in Yellow · 4 Power with your Cultist and no Gate. Hastur · 10 Power at your controlled Gate with the King.'
+};
 const advice={
  GC:'A Deep One in reserve gives Devolve a target. Check your Pool before relying on it to escape Capture.',
  CC:'Flight reaches up to two Areas for 1 Power per Unit. Look past the nearest Gate before committing.',
@@ -48,11 +55,11 @@ export function ledger(s:GameState,f:FactionId,book:Record<SpellbookId,string>){
  ${gates.map(g=>AREAS[g.area].name).join(' · ')||'No controlled Gates'}
  <h3>${glyph('cult')} Pool · available pieces</h3>
  ${def.units.map(t=>`<div class="entry"><span>${portrait(f,t)}${UNIT_DEFS[t].name}</span><b>${units.filter(u=>u.type===t&&u.loc==='pool').length}</b></div>`).join('')}
- <p class="hint">${advice[f]}</p></section><section>
- <h3>${glyph('book')} Requirements · ${st.reqsMet.length}/6</h3>
+ <h3>${medal(art[f][0])} Awakening</h3>${awaken[f]}<p class="hint">${medal(art[f][1])}${advice[f]}</p></section><section>
+ <h3>${medal('archive')} Requirements · ${st.reqsMet.length}/6</h3>
  ${def.reqs.map(r=>`<div class="requirement ${st.reqsMet.includes(r.id)?'met':''}"><b>${st.reqsMet.includes(r.id)?'✓':'◇'}</b>${r.text}</div>`).join('')}
  <h3>${glyph('book')} Spellbooks</h3>
- ${def.spellbooks.map(b=>`<details><summary>${b.replace(/([a-z])([A-Z])/g,'$1 $2')} ${st.spellbooks.includes(b)?' · Learned':''}</summary>${book[b]}</details>`).join('')}
+ ${def.spellbooks.map(b=>`<details><summary>${medal(b)}${b.replace(/([a-z])([A-Z])/g,'$1 $2')} ${st.spellbooks.includes(b)?' · Learned':''}</summary>${book[b]}</details>`).join('')}
  </section></div></div>`;
 }
 
@@ -64,7 +71,7 @@ export function guide(s:GameState) {
  <h3>${glyph('power')} Gather Power</h3>
  One per Cultist on the map, two per controlled Gate, one per abandoned Gate and one per captive returned. Add faction bonuses. Each faction gets at least half the highest total, rounded up.
  <h3>${glyph('ritual')} First player and Doom</h3>
- The player with most Power chooses direction. The previous first player breaks ties. After the first turn, each controlled Gate scores 1 Doom. Each player may then perform one Ritual.
+ Skip Doom on turn one. On later turns the player with most Power chooses direction. The previous first player breaks ties. Each controlled Gate scores 1 Doom. Each player may then perform one Ritual.
  <p class="hint">Current Ritual · ${price} Power for 1 more Doom per controlled Gate and 1 hidden Elder Sign per Great Old One in play. ${price===10?'Instant Death ends play after this Doom phase.':'The marker advances after each Ritual.'}</p>
  <h3>${glyph('move')} Action rounds</h3>
  Take one main Action on your turn. Move costs 1 Power per Unit. Select a source Area, choose Units, then a destination. Queue more moves before confirming. Escape backs out one step. Controlling or abandoning a Gate is free.

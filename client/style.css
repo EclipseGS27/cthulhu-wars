@@ -247,3 +247,128 @@ button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shado
  .endRow {justify-content:start;border:none;max-width:none;padding:8px 0}
  #factions {scrollbar-width:thin}
 }
+/* Drowned Atlas • Higgsfield edition */
+#setup { background:linear-gradient(#02101318,#02101355),url('./hud/abyss.webp') center/cover }
+#setup .mbox { background:linear-gradient(#061418ab,#041419e8);border:1px solid #bba16b7a;outline:none;box-shadow:0 24px 90px #0009 }
+#setup h1 { text-shadow:0 3px 14px #000,0 0 32px #091619 }
+#setup .pick button {background:radial-gradient(ellipse at 50% 35%,color-mix(in srgb,var(--c) 29%,#0b1616),#051316ef 75%)}
+.folio .banner {background:linear-gradient(90deg,#0312173b,#031217df 35%),url('./hud/abyss.webp') center 45%/cover}
+.medal {display:inline-block;vertical-align:middle;object-fit:contain;width:30px;height:30px;margin-right:6px}
+.fc .stats {align-items:center}
+.fc .stats span {display:inline-flex;align-items:center;gap:3px}
+.stats .medal {height:22px;width:22px;margin:0}
+.card .medal {width:36px;height:36px;position:absolute;left:8px;top:calc(50% - 18px)}
+.card:has(.medal) {padding-left:51px}
+.book .medal {float:left;margin:0 9px 6px 0}
+.location .medal {width:24px;height:24px;margin:0 -5px 0 0}
+.ritual .medal {height:20px;width:20px;margin:0}
+@media(max-width:1420px){.fc .stats {gap:5px}.stats .medal{width:18px;height:18px}}
+@media(max-width:1280px){.stats span:nth-child(-n+2) .medal {display:none}}
+#dock,.folio,.mbox,#setup .mbox {
+ border:15px solid transparent;
+ border-image:url('./hud/panel.webp') 128 133 fill / 23px / 0 stretch;
+ background:#061519;
+}
+#setup .mbox {border-width:24px;border-image-width:38px}
+#dock {padding:8px 16px;bottom:2px;max-height:39dvh}
+#dock:has(.sides){max-height:52dvh}
+.folio header {background:#081518f5}
+@media(max-width:680px){#dock,.folio,#setup .mbox{border-width:10px;border-image-width:16px}}
+/* Pulp cover */
+#setup {background:linear-gradient(180deg,#090c0a2b 0%,#060b0880 45%,#050907ed 100%),url('./hud/abyss.webp') center 32%/cover;align-items:end}
+#setup .mbox {max-height:100dvh;width:min(1050px,98vw);background:transparent;box-shadow:none;border:none;padding:16px 20px 4vh}
+#setup h1,#setup .edition,#setup .muted {text-shadow:0 2px 5px #000,0 0 12px #000}
+#setup h1 {font-size:clamp(38px,5.5vw,80px);letter-spacing:.045em;color:#f3e2b4}
+#setup .muted {color:#eee4cf}
+#setup .pick {margin:2.1vh 0}
+#setup .pick button {border:1px solid color-mix(in srgb,var(--c) 65%,#0c0e09);background:radial-gradient(ellipse at 50% 35%,color-mix(in srgb,var(--c) 13%,#111712),#080e0cf5 80%);box-shadow:0 7px 20px #0007}
+#setup .pick button.on {box-shadow:inset 0 -2px var(--c),0 7px 20px #0007}
+#setup .pick .portrait {height:clamp(105px,20dvh,220px)}
+#dock,.mbox,.folio {border-image-slice:185 184 fill;border-image-width:32px}
+#dock {padding:9px 22px}
+#dock .card {background:linear-gradient(115deg,#2d3027,#111813);border-color:#81734a;color:#f3e6ca}
+#dock .card:hover {border-color:#f9de96;background:#333327}
+#dock .card .s {color:#d1cebc}
+#dock .card .cost {color:#f0d590}
+#dock .card.warn {border-color:#af5c44}
+#dock .card.main {border-color:#efcc86}
+#dock .card .medal {width:44px;height:44px;top:calc(50% - 22px);left:4px}
+#dock .card:has(.medal){padding-left:53px}
+#dock .chip:not(.on),.folio header,#chron,#turn,.fc:not(.on) {background-color:#101713}
+.folio .banner {background:linear-gradient(90deg,#07100eda,#07100e94),url('./hud/abyss.webp') center 38%/cover}
+.folio .columns {padding:0 8px 16px}
+@media(max-width:680px){#setup .pick .portrait{height:14vh}#dock,.folio,.mbox{border-image-width:18px}#dock{padding:8px 10px}}
+/* The grimoire */
+:root{--gold:#eac887;--dim:#c0c4b5;--panel:#101713f7;--edge:#94825c88}
+button,.chip:not(.on),#dock .card {background:linear-gradient(120deg,#282c22,#121813);border-radius:2px}
+button:hover,.chip:hover:not(.on){background:#383829;border-color:#e8ce92}
+button:disabled{cursor:not-allowed;opacity:.48}
+button.main{background:linear-gradient(#ebd39b,#b6975d);border:1px solid #efddac}
+.seal {display:inline-flex;align-items:center;justify-content:center}
+.seal .medal {width:100%;height:auto;margin:0;filter:drop-shadow(0 1px 3px #000)}
+.pick .seal {display:flex;background:#141711;border:1px solid var(--c)}
+.fc .sig {width:44px;height:44px}
+.fc .nm {font:600 15px Georgia}
+.fc.on {background:linear-gradient(115deg,color-mix(in srgb,var(--c) 15%,#11140f),#0d110e);border-color:var(--c)}
+#chron .medal {width:23px;height:23px;margin-right:4px}
+#chron header>span:last-child {flex-wrap:wrap}
+#turn .ritual .medal{margin:0;width:19px;height:19px}
+#turn .ritual {gap:2px}
+#turn .ritual span {width:20px;height:20px}
+#dock .location {margin:0 0 6px;gap:7px;flex-wrap:nowrap;overflow:auto;white-space:nowrap}
+.location>* {flex:none}
+.location span {color:var(--c);font-size:13px}
+.return {min-height:32px;padding:3px 10px}
+.cards {scrollbar-color:#927749 #121611;scrollbar-width:thin}
+.march .medal {width:25px;height:25px}
+.ledger summary .medal {width:38px;height:38px}
+.books-pick {grid-template-columns:repeat(3,1fr)}
+.books-pick .book {background:linear-gradient(#272b22,#111710);text-align:center;padding:12px}
+.books-pick .book .medal {display:block;float:none;width:74px;height:74px;margin:0 auto 7px}
+.books-pick .book:hover {background:#383829}
+.book b {font:600 17px Georgia}
+.choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.choices label {padding:7px;display:flex;align-items:center;cursor:pointer;border:1px solid var(--edge)}
+.choices label:has(:checked){border-color:var(--c);background:#333629}
+.choices input {accent-color:var(--c);width:18px;height:18px;flex:none}
+.folio [role=status]{color:var(--gold)}
+.lock {position:sticky;bottom:0;background:#101610f5;padding:8px}
+.tally .medal {height:26px;width:26px;margin:0}
+.die {background:#c7c1aa;border-radius:3px;border:1px solid #918564}
+.die.p {background:#d4ae60}
+.die.k {background:#852c24}
+#dock .urow .on {color:white;background:color-mix(in srgb,var(--c) 44%,#141512);border-color:var(--c)}
+@media(max-width:1280px){.fc .sig {width:31px;height:31px}.fc .nm{font-size:13px}}
+@media(max-width:720px){.choices{grid-template-columns:1fr}.books-pick{grid-template-columns:1fr 1fr}#chron .medal{display:none}.books-pick .book .medal{height:46px;width:46px}.tally .medal{display:none}}
+.responses{position:sticky;bottom:0;padding:10px;background:#12170ff5;display:flex;gap:8px;flex-wrap:wrap}
+.dice .die {display:inline-flex;justify-content:center;align-items:center;background:#151810;color:#f7edda;width:44px;height:31px;border:1px solid #726952}
+.dice .die.k {border-color:#d4664d;color:#ffad95}
+.dice .die.p {border-color:#d29e45;color:#f4ca80}
+.dice .die .medal {height:23px;width:23px;margin:0 2px 0 0}
+
+/* The battle tray stays separate from loss assignment. */
+.tray .ranks{display:grid;grid-template-columns:1fr 1fr}
+.tray section{padding:20px 12px;text-align:center;border-top:3px solid var(--team);background:linear-gradient(color-mix(in srgb,var(--team) 12%,transparent),transparent)}
+.tray h3{display:flex;align-items:center;justify-content:center;gap:5px;margin:0}
+.tray h3 img{width:46px;height:46px}
+.tray small{text-transform:uppercase;letter-spacing:.12em}
+.tray footer{text-align:center;font-size:14px;color:#cdc5ae;padding:16px;border-top:1px solid #877649}
+.pool{--size:56px;display:flex;flex-wrap:wrap;justify-content:center;gap:17px;padding:27px 0;min-height:110px;align-items:center}
+.well,.cube,.face{display:block;width:var(--size);height:var(--size)}
+.well{perspective:460px;box-shadow:2px 8px 12px #0009}
+.cube{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx)) rotateY(var(--ry));animation:cast .86s var(--delay) both}
+.face{position:absolute;inset:0;backface-visibility:hidden;border:2px solid #93876b;border-radius:8px;background:radial-gradient(#464433,#15140f);box-shadow:inset 0 0 0 2px #17140f,inset 0 0 12px black}
+.face.kill{background:radial-gradient(#923426,#260909);border-color:#f59472}
+.face.pain{background:radial-gradient(#865522,#2e1c0c);border-color:#ffd077}
+.face .medal{position:absolute;width:81%;height:81%;left:0;top:0;margin:0}
+.face b{position:absolute;right:3px;bottom:1px;color:#fff3ce;font:700 19px Georgia;text-shadow:0 1px 5px #000}
+.rollsum{font:bold 17px Georgia;color:#f4dab0;animation:reveal .2s 1.15s both}
+@keyframes reveal{from{opacity:0}to{opacity:1}}
+@keyframes cast{
+ 0%{transform:translateY(-36px) rotateX(650deg) rotateY(-510deg)}
+ 50%{transform:translateY(4px) rotateX(calc(var(--rx) + 150deg)) rotateY(calc(var(--ry) - 100deg))}
+ 73%{transform:translateY(-9px) rotateX(calc(var(--rx) - 30deg)) rotateY(calc(var(--ry) + 14deg))}
+ 90%{transform:translateY(1px) rotateX(calc(var(--rx) + 6deg)) rotateY(var(--ry))}
+ 100%{transform:rotateX(var(--rx)) rotateY(var(--ry))}
+}
+@media(max-width:620px){.tray .ranks{grid-template-columns:1fr}.tray section{padding:8px}.pool{--size:45px;min-height:70px;padding:14px 0}}
