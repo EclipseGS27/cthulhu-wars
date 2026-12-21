@@ -2,19 +2,18 @@
 // Layout and feel follow docs/ui-review.md: the board sits on a table, the HUD lives in the bands above and below it,
 // and every HUD zone is a persistent element that only redraws when its own content changes.
 import '@fontsource/im-fell-english-sc/latin-400.css';
-import '@fontsource/alegreya-sans-sc/latin-500.css';
-import '@fontsource/alegreya-sans-sc/latin-700.css';
 import '@fontsource/alegreya-sans/latin-400.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import '@fontsource/alegreya/latin-400.css';
 import '@fontsource/alegreya/latin-400-italic.css';
+import '@fontsource/alegreya/latin-700.css';
 import './game.css';
-import { showRoll, tray } from './dice';
+import { die, showRoll, tray } from './dice';
 import { glyph, medal, actionMark } from './insignia';
 import { held, ledger, patron, portrait } from './ledger';
 import { codex, fmt } from './codex';
 import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
-import { play, audioSettings, setAudio, duck } from './audio';
+import { rollSound, play, audioSettings, setAudio, duck } from './audio';
 import { moments, titleCard } from './fx';
 import { juice, burst } from './juice';
 import { seal } from './seals';
@@ -48,14 +47,52 @@ function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null
 const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false }); ui.picked.clear(); };
 
 function send(f: FactionId, cmd: Command) {
+  if (document.querySelector('dialog.reveal')) return;
   const r = apply(s!, f, cmd);
   if (!r.ok) { ui.err = r.error; play('error'); return render(); }
   const next = activePrompt(r.state);
   if (!next || !('faction' in next) || next.faction !== f) ui.sel = null;
   history.push(s!); const prev = s!; s = r.state;
-  resetUi(); save(); render();
-  moments(prev, s, stageHooks);
-  afterChange(prev, s);
+  resetUi(); save();
+  const current = s;
+  const finish = () => {
+    render();
+    moments(prev, current, stageHooks);
+    afterChange(prev, current);
+  };
+  const roll = current.lastRoll;
+  if (roll && roll.sequence !== prev.lastRoll?.sequence) {
+    return reveal(tray(roll, true), 2900, finish);
+  }
+  if (cmd.type === 'desecrate' && current.lastDesecrate) {
+    const { area, roll, target, success } = current.lastDesecrate;
+    rollSound(1);
+    return reveal(`<h3>Desecration · ${AREAS[area].name}</h3>
+      ${die(roll, 0, 0, false)}<p>Roll ${target} or lower · ${pl(target, 'Unit')}</p>
+      <strong>${success ? 'Desecrated' : roll <= target ? 'Failed · No tokens left' : 'Failed'} · Rolled ${roll}</strong>`, 2400, finish);
+  }
+  if (cmd.type === 'buildGate' || cmd.type === 'summon') {
+    updateBoard();
+    const gate = cmd.type === 'buildGate';
+    const image = gate ? './hud/gate.png' : `./units/${cmd.unit}.webp`;
+    return reveal(`<img class="arrival" src="${image}" alt="">
+      <h3>${gate ? 'Gate built' : UNIT_DEFS[cmd.unit].name + ' summoned'}</h3>
+      ${FACTIONS[f].name} · ${AREAS[cmd.area].name}`, 1050, finish);
+  }
+  finish();
+}
+
+// Commit the command once. Keep the old controls inert until the result is visible.
+function reveal(html: string, ms: number, finish: () => void) {
+  tip.style.display = 'none'; rite.classList.remove('show');
+  const d = document.createElement('dialog');
+  d.className = 'reveal';
+  d.innerHTML = html;
+  document.body.append(d);
+  d.showModal();
+  const timer = window.setTimeout(() => d.close(), ms);
+  d.onclick = () => d.close();
+  d.onclose = () => { clearTimeout(timer); d.remove(); finish(); };
 }
 
 const legal = (f: FactionId, cmd: Command) => apply(s!, f, cmd).ok;
@@ -65,6 +102,11 @@ const legal = (f: FactionId, cmd: Command) => apply(s!, f, cmd).ok;
 type Zone = { el: HTMLElement; html: string; h: (() => void)[]; tips: string[] };
 const Z: Record<string, Zone> = {};
 const hud = document.getElementById('hud')!;
+function fitHud() {
+  document.documentElement.style.setProperty('--hud-scale', String(Math.min(1, innerWidth / 1920, innerHeight / 1080)));
+}
+fitHud();
+window.addEventListener('resize', fitHud);
 let cur: Zone | null = null;
 function zoneOf(id: string) {
   if (!Z[id]) { const el = document.createElement('div'); el.id = 'z-' + id; el.className = 'zone empty'; hud.append(el); Z[id] = { el, html: '\u0000', h: [], tips: [] }; }
@@ -100,14 +142,28 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) document.addEve
 const rite = document.createElement('div'); rite.id = 'rite'; document.body.append(rite);
 document.addEventListener('pointerover', (e) => {
   const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
-  if (!el) { rite.classList.remove('show'); return; }
+  if (!el || document.querySelector('.replayTray')) { rite.classList.remove('show'); return; }
+  if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
   const { z, i } = zoneFor(el.dataset.tip!); const html = z?.tips[i]; if (!html) return;
-  rite.innerHTML = html; rite.classList.add('show');
+  rite.innerHTML = html; rite.scrollTop = 0; rite.classList.add('show');
   const r = el.getBoundingClientRect(), w = rite.offsetWidth, h = rite.offsetHeight;
+  const beside = r.top < h + 20 && innerHeight - r.bottom < h + 20;
+  if (beside) {
+    rite.style.left = `${Math.max(8, r.left > w + 16 ? r.left - w - 10 : Math.min(innerWidth - w - 8, r.right + 10))}px`;
+    rite.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, r.top - h / 2))}px`;
+    return;
+  }
   const above = r.top - h - 12 > 8;
   rite.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
   rite.style.top = `${above ? r.top - h - 12 : Math.min(innerHeight - h - 8, r.bottom + 12)}px`;
 });
+
+document.addEventListener('wheel', e => {
+  if (rite.classList.contains('show') && rite.scrollHeight > rite.clientHeight) {
+    e.preventDefault();
+    rite.scrollTop += e.deltaY;
+  }
+}, { passive: false });
 
 // ---------------------------------------------------------------- helpers
 
@@ -148,7 +204,8 @@ const scene = new BoardScene(document.getElementById('stage')!, (a) => clickArea
   if (!s || !a) { tip.style.display = 'none'; if (s) updateBoard(); return; }
   const g = s.gates.find((q) => q.area === a);
   const rows = s.seats.map((f) => { const us = unitsAt(a, f); if (!us.length) return ''; const n = new Map<string, number>(); for (const u of us) n.set(UNIT_DEFS[u.type].name, (n.get(UNIT_DEFS[u.type].name) ?? 0) + 1); return `<div style="color:${C(f)}">${[...n].map(([k, v]) => `${v} ${esc(k)}`).join(', ')}</div>`; }).join('');
-  tip.innerHTML = `<b>${AREAS[a].name}</b>${AREAS[a].ocean ? ' <span class="muted">Ocean</span>' : ''}<div class="muted">${g ? (g.controller ? `Gate of ${FACTIONS[s.units[g.controller].faction].name}` : 'Abandoned Gate') : 'No Gate'}${s.desecrated.includes(a) ? ' · Desecrated' : ''}</div>${rows}`;
+  const piece = scene.hoverUnit && s.units[scene.hoverUnit];
+  tip.innerHTML = piece ? scout(piece, a) : `<b>${AREAS[a].name}</b>${AREAS[a].ocean ? ' <span class="muted">Ocean</span>' : ''}<div class="muted">${g ? (g.controller ? `Gate of ${FACTIONS[s.units[g.controller].faction].name}` : 'Abandoned Gate') : 'No Gate'}${s.desecrated.includes(a) ? ' · Desecrated' : ''}</div>${rows}`;
   tip.style.display = 'block'; tip.style.left = `${Math.min(x + 16, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.min(y + 12, innerHeight - tip.offsetHeight - 8)}px`;
   updateBoard();
 });
@@ -161,9 +218,13 @@ scene.onUnit = (id) => {
     if (u.faction !== owner) return false;
     cycleLoss(u); return true;
   }
-  if (p?.kind === 'action' && ui.moving && u.faction === p.faction && isArea(u.loc)) {
+  if (p?.kind === 'action' && u.faction === p.faction && isArea(u.loc) &&
+      !s.turnState.mainDone && s.f[p.faction].power > 0) {
+    if (ui.picked.size && targets().has(u.loc)) return false;
+    ui.moving = true;
     if (ui.moves.some((m) => m.unit === id)) ui.moves = ui.moves.filter((m) => m.unit !== id);
     else if (ui.picked.has(id)) ui.picked.delete(id); else { ui.picked.add(id); ui.sel = u.loc; }
+    if (!ui.moves.length && !ui.picked.size) ui.moving = false;
     ui.err = ''; render(); return true;
   }
   return false;
@@ -263,7 +324,7 @@ scene.onFrame = placeLabels;
 function render() {
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
-    for (const id of ['cartL', 'altar', 'cartR', 'sys', 'feed', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
+    for (const id of ['cartL', 'altar', 'cartR', 'sys', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
     document.body.className = 'title';
     paint('setup', setup); syncLabels(); return;
   }
@@ -275,7 +336,6 @@ function render() {
   paint('altar', altar);
   paint('cartR', () => carts(right, p));
   paint('sys', sys);
-  paint('feed', feed);
   paint('folio', () => folio(p));
   paint('orders', () => orders(p));
   paint('seal', () => sealZone(p));
@@ -364,11 +424,6 @@ function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
     <div class="sysR"><button class="medal-btn" title="Codex (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
 }
-function feed() {
-  if (ui.chron) return '';
-  const lines = s!.log.slice(-3).reverse();
-  return `<div class="feedIn" ${on(() => { ui.chron = true; render(); })} title="Open the Chronicle (L)">${lines.map((l, i) => `<div style="--i:${i}" data-n="${s!.log.length - i}">${esc(l)}</div>`).join('')}</div>`;
-}
 function drawer() {
   if (!ui.chron || !s) return '';
   return `<aside class="chron"><header><b>Chronicle</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header><div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
@@ -382,7 +437,7 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${item('Replay last roll', () => s!.lastRoll && showRoll(s!.lastRoll))}${item('Reset camera', () => { scene.home_(); render(); })}
+    ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}
     <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Ambience', a.music)}
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
@@ -468,14 +523,56 @@ function folioHead(f: FactionId, status: string) {
   return `<div class="fh" style="--c:${C(f)};--p:${P(f)}"><span class="fseal">${seal(f)}</span><span class="fn">${FACTIONS[f].name}</span>
     <span class="fp">${glyph('power')}<b data-num="${st.power}" data-key="fpw-${f}">${st.power}</b></span><span class="fs">${status}</span></div>`;
 }
-function unitTip(u: Unit) {
-  const d = UNIT_DEFS[u.type], ft = FACTION_TEXT[u.faction];
-  const goo = d.kind === 'goo' ? ft.goos.find((g) => g.name.replace(/^The /, '') === d.name.replace(/^The |^Great /, '')) ?? ft.goos[0] : null;
-  const combat = goo ? goo.combat : u.type === 'Acolyte' && u.faction !== 'BG' ? 'Combat: 0' : UNIT_COMBAT_TEXT[u.type] ?? `Combat: ${d.combat}`;
-  const books = (FACTIONS[u.faction].spellbooks as SpellbookId[]).filter((b) => BOOK_TEXT[b].includes(d.name.replace(/^The /, '').replace(/^Great /, '')) || (d.name === 'Fungi from Yuggoth' && BOOK_TEXT[b].includes('Fungi')));
-  const learned = s!.f[u.faction].spellbooks;
-  return `<h4 style="color:${C(u.faction)}">${esc(d.name)}</h4><div class="rc">${FACTIONS[u.faction].name} · ${d.kind === 'goo' ? 'Great Old One' : d.kind === 'monster' ? `Monster · Cost ${d.cost}` : 'Cultist · Cost 1'}${s!.gates.some((g) => g.controller === u.id) ? ' · controls a Gate' : ''}</div>
-    <p>${fmt(combat)}</p>${goo ? [goo.awaken, ...goo.abilities].map((x) => `<p>${fmt(x)}</p>`).join('') : ''}${books.map((b) => `<p class="${learned.includes(b) ? '' : 'dim'}">${fmt(BOOK_TEXT[b])}${learned.includes(b) ? '' : ' <i>(not learned)</i>'}</p>`).join('')}`;
+// Each entry links a unit to the cards that specifically change or use it.
+const related: Partial<Record<UnitType, SpellbookId[]>> = {
+  DeepOne: ['Devolve'], Shoggoth: ['Absorb'], Starspawn: ['Regenerate'],
+  Cthulhu: ['Submerge', 'YhaNthlei'],
+  Nightgaunt: ['Abduct'], FlyingPolyp: ['Invisibility'], HuntingHorror: ['SeekAndDestroy'],
+  Nyarlathotep: ['Emissary', 'ThousandForms'],
+  Ghoul: ['Necrophagy', 'ThousandYoung'], Fungi: ['Ghroth', 'ThousandYoung'],
+  DarkYoung: ['RedSign', 'ThousandYoung'], ShubNiggurath: ['RedSign', 'BloodSacrifice', 'ThousandYoung'],
+  Undead: ['Zingaya', 'ScreamingDead'], Byakhee: ['Shriek'],
+  KingInYellow: ['ScreamingDead', 'ThirdEye'], Hastur: ['HeWhoMustNotBeNamed', 'ThirdEye'],
+};
+const cultBooks: Record<FactionId, SpellbookId[]> = {
+  GC: ['Devolve', 'Dreams'], CC: [], BG: ['Frenzy', 'BloodSacrifice'], YS: ['Passion'],
+};
+function traits(f: FactionId, t: UnitType) {
+  const d = UNIT_DEFS[t], ft = FACTION_TEXT[f];
+  const goo = ft.goos.find(g => g.name === d.name.replace(/^Great /, ''));
+  const books = t === 'Acolyte' ? cultBooks[f] : related[t] ?? [];
+  const innate = [...(goo?.abilities ?? [])];
+  if (f === 'CC' || (f === 'BG' && d.kind === 'monster') || t === 'Cthulhu') innate.push(ft.ability);
+  const combat = goo?.combat ?? (t === 'Acolyte' && f !== 'BG' ? 'Combat: 0' : UNIT_COMBAT_TEXT[t] ?? `Combat: ${d.combat}`);
+  return { goo, books, innate, combat };
+}
+function scout(u: Unit, a: AreaId) {
+  const S = s!, f = u.faction, t = u.type;
+  const { books, innate } = traits(f, t);
+  const active = books.filter(b => S.f[f].spellbooks.includes(b))
+    .filter(b => !['ThousandYoung', 'BloodSacrifice'].includes(b) || gooInPlay(f, 'ShubNiggurath'))
+    .filter(b => b !== 'ThirdEye' || gooInPlay(f, 'Hastur'))
+    .map(b => BOOK_TEXT[b]);
+  const abilities = [...innate, ...active].map(x => x.split(' (')[0]);
+  const prompt = activePrompt(S);
+  const opponent = prompt && 'faction' in prompt && prompt.faction !== f ? prompt.faction : null;
+  const group = t === 'Undead' || t === 'Byakhee';
+  const omit = unitsAt(a, f).filter(x => group ? x.type !== t : x.id !== u.id).map(x => x.id);
+  const combat = t === 'Nyarlathotep' && !opponent ? S.f[f].spellbooks.length + ' + enemy books'
+    : combatOf(S, f, a, opponent ?? f, omit, S.battle?.absorb);
+  return `<b>${esc(name(u))}</b> · ${AREAS[a].name}
+    <div style="color:${C(f)}">${FACTIONS[f].name} · ${S.f[f].power} Power</div>
+    <div>${group ? 'Group combat' : 'Combat'} ${combat} · Move ${f === 'CC' ? 2 : 1}</div>
+    ${abilities.length ? '<div class="traits">' + abilities.map(esc).join(' · ') + '</div>' : ''}`;
+}
+function unitTip(u: Pick<Unit, 'faction' | 'type'> & { id?: string }, cost?: Order['cost']) {
+  const f = u.faction, d = UNIT_DEFS[u.type];
+  const { goo, combat, books, innate } = traits(f, u.type);
+  const learned = s!.f[f].spellbooks;
+  const kind = goo ? 'Great Old One' : d.kind === 'monster' ? 'Monster' : 'Cultist';
+  const cards = books.map(b => `<p><span class="bookState">${learned.includes(b) ? 'Learned' : 'Unlock with a Spellbook'}</span>${fmt(BOOK_TEXT[b])}</p>`).join('');
+  return `<h4>${esc(d.name)}</h4><div class="rc">${FACTIONS[f].name} · ${kind} · ${cost ?? d.cost} Power${u.id && s!.gates.some(g => g.controller === u.id) ? ' · controls a Gate' : ''}</div>
+    <p>${fmt(combat)}</p>${[...(goo ? [goo.awaken] : []), ...innate].map(x => `<p>${fmt(x)}</p>`).join('')}${cards}`;
 }
 function roster(a: AreaId, f: FactionId, mine: boolean) {
   const S = s!;
@@ -524,7 +621,10 @@ type Order = { title: string; icon: string; cost: number | string | null; cmd: C
 function medallion(o: Order, n: number, f: FactionId) {
   const text = CORE[o.cmd.type] ?? fullFor(o.title);
   const off = !!o.reason;
-  return `<button class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(riteHtml(o.title, o.cost, text, o.preview ?? '', o.reason ?? ''))} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
+  const detail = o.cmd.type === 'summon'
+    ? unitTip({ type: o.cmd.unit, faction: f }, o.cost) + (off ? `<p class="why">${esc(o.reason!)}</p>` : '')
+    : riteHtml(o.title, o.cost, text, o.preview ?? '', o.reason ?? '');
+  return `<button class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
     <span class="sock">${o.icon}</span>${o.cost !== null && o.cost !== '' ? `<span class="cb">${typeof o.cost === 'number' ? o.cost : '·'}</span>` : ''}${off ? '' : `<span class="hk">${n}</span>`}<span class="lb">${esc(o.title)}</span></button>`;
 }
 const iconFor = (t: string, f: FactionId, piece?: UnitType) => piece ? `<img class="pc" src="./units/${piece === 'Acolyte' ? f + '-Acolyte' : piece}.webp" alt="">` : actionMark(t) === 'gate' ? medal('build') : glyph(actionMark(t));
@@ -600,21 +700,23 @@ function orders(p: Prompt | undefined): string {
   if (ui.moving) return marchBar(f, err);
   const { here, anywhere, off } = buildOrders(f);
   let n = 1;
-  const ctx = S.turnState.mainDone ? 'Action taken. End your turn with the seal (Space).' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : 'Select an army (Tab) or an Area on the map';
+  const ctx = S.turnState.mainDone ? 'Action taken. End your turn with the seal (Space).' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : 'Click a unit to move · Select an Area for actions · WASD pans';
+  const blocked = ui.sel && unitsAt(ui.sel, f).length && off.some(o => o.cmd.type === 'battle' && o.reason?.includes('1 Combat die'));
+  const hint = blocked ? 'Battle needs 1 Combat die here.' + (here.some(o => o.cmd.type === 'capture') ? ' You can Capture instead.' : '') : ctx;
   const row = [...here.map((o) => medallion(o, n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
-  return `<p class="ctx">${ctx}</p>${err}<div class="meds">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; render(); })} title="Show actions you cannot take now, with the reason (hold Alt)">Unavailable (${off.length})</button>` : ''}</div>`;
+  return `<p class="ctx">${hint}</p>${err}<div class="meds">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; render(); })} title="Show actions you cannot take now, with the reason (hold Alt)">Unavailable (${off.length})</button>` : ''}</div>`;
 }
 function marchBar(f: FactionId, err: string) {
   const S = s!, power = S.f[f].power, pending = new Set([...ui.moves.map((m) => m.unit), ...ui.picked]).size;
   const from = ui.sel ? AREAS[ui.sel].name : 'your armies';
   const abandoned = S.gates.filter((g) => ui.moves.some((m) => m.unit === g.controller)).map((g) => `<p class="err">The Gate in ${AREAS[g.area].name} will be uncontrolled.</p>`).join('');
   const ok = !ui.picked.size && ui.moves.length && legal(f, { type: 'move', moves: ui.moves });
-  return `<p class="ctx">Moving from ${from} · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${abandoned}
+  return `<p class="ctx">Moving from ${from} · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}
     <div class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('') || '<span class="muted">No Units picked</span>'}</span>
     <span class="ticker">${glyph('power')}<s>${power}</s> → <b>${power - pending}</b></span>
     ${ok ? `<button class="med gold" data-hk="1" ${on(() => send(f, { type: 'move', moves: ui.moves }))}><span class="sock">${glyph('move')}</span><span class="hk">↵</span><span class="lb">Confirm march (${ui.moves.length} Power)</span></button>` : ''}
-    <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.moves = []; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">Cancel</span></button></div>`;
+    <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.moves = []; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">${ui.moves.length ? 'Cancel' : 'Area actions'}</span></button></div>`;
 }
 function pickRow(us: Unit[]) {
   return `<div class="ports pickRow">${us.map((u) => `<button class="port ${ui.picked.has(u.id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => { ui.err = ''; ui.picked.has(u.id) ? ui.picked.delete(u.id) : ui.picked.add(u.id); render(); })} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${isArea(u.loc) ? AREAS[u.loc].name : ''}</span></button>`).join('')}</div>`;
@@ -877,6 +979,7 @@ function afterChange(prev: GameState | null, cur: GameState) {
 // ---------------------------------------------------------------- keyboard
 
 document.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog.reveal')) return;
   if (e.key === 'Alt') { e.preventDefault(); if (!ui.showOff) { ui.showOff = true; render(); } return; }
   if (e.key === 'F1' || (e.key === '?' && !(e.target instanceof HTMLInputElement))) { e.preventDefault(); openCodex(); return; }
   if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
@@ -886,7 +989,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
     if (ui.menu) ui.menu = false;
-    else if (ui.moving) { if (ui.picked.size) ui.picked.clear(); else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
+    else if (ui.moving) { if (ui.picked.size) { ui.picked.clear(); ui.moving = !!ui.moves.length; } else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
     else if (ui.chron) ui.chron = false;
     else if (ui.sel) ui.sel = null;
     else ui.menu = true;

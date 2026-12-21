@@ -7,7 +7,7 @@ type Entry = { id: string; title: string; tags: string; body: string };
 
 export const BOOK_FULL = BOOK_TEXT;
 // Bold the card heading ("Name (Timing):") and keep every word of the text.
-export const fmt = (t: string) => { const i = t.indexOf(': '); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
+export const fmt = (t: string) => { const i = t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
 
 const pretty = (b: string) => b.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Yha Nthlei', "Y'ha Nthlei");
 

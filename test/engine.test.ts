@@ -19,6 +19,26 @@ const put = (s: GameState, f: FactionId, type: string, loc: AreaId, n = 1) => {
 /** 2-faction game (GC vs CC), turn 1, GC to act. */
 function duel(seed = 1) { return createGame(['GC', 'CC'], seed); }
 
+it('a lone Nightgaunt can capture a Yellow Sign Cultist but needs combat support to attack', () => {
+  const s = createGame(['CC', 'YS'], 3);
+  put(s, 'CC', 'Nightgaunt', 'Europe');
+  s.f.CC.spellbooks.push('SeekAndDestroy');
+  const battle = { type: 'battle', area: 'Europe', enemy: 'YS' } as const;
+  expect(apply(s, 'CC', battle)).toMatchObject({ ok: false, error: expect.stringContaining('1 Combat die') });
+  expect(apply(s, 'CC', { ...battle, type: 'capture' }).ok).toBe(true);
+  put(s, 'CC', 'FlyingPolyp', 'Europe');
+  expect(apply(s, 'CC', battle).ok).toBe(true);
+});
+
+it('records the failed Desecrate roll before placing the bonus Unit', () => {
+  const s = createGame(['YS', 'CC'], 3);
+  put(s, 'YS', 'KingInYellow', 'Asia');
+  s.diceQueue = [2];
+  const next = act(s, 'YS', { type: 'desecrate', gain: 'Undead' });
+  expect(next.lastDesecrate).toEqual({ area: 'Asia', roll: 2, target: 1, success: false });
+  expect(next.desecrated).not.toContain('Asia');
+});
+
 describe('map', () => {
   it('has 17 areas, symmetric adjacency, connected', () => {
     expect(AREA_IDS.length).toBe(17);
@@ -265,6 +285,7 @@ function randomPlay(seed: number, seats: FactionId[], maxSteps = 20000) {
         break;
       }
       case 'bloodSacrifice': tries.push({ type: 'bloodSacrifice', unit: onmap(my('Acolyte'))[0]?.id ?? null }, { type: 'bloodSacrifice', unit: null }); break;
+      case 'ghrothPlace': for (const owner of seats) tries.push({ type: 'ghrothPlace', owner, area: pick(AREA_IDS) }); break;
       case 'ghrothPledge': tries.push({ type: 'ghrothPledge', amount: Math.min(p.need, onmap(my('Acolyte')).length, rnd(2)) }); break;
       case 'ghrothAssign': {
         const counts: Partial<Record<FactionId, number>> = {}; let left = p.need;
@@ -411,6 +432,7 @@ describe('Yellow Sign', () => {
     s.diceQueue = [5];
     s = act(s, 'YS', { type: 'desecrate', gain: 'Undead' });
     expect(s.desecrated).toEqual(['Europe']);
+    expect(s.lastDesecrate).toEqual({ area: 'Europe', roll: 5, target: 6, success: true });
     expect(units(s, 'YS', 'Undead', 'Europe').length).toBe(1);
     expect(activePrompt(s)).toMatchObject({ kind: 'chooseSpellbook', req: 'YS_DesecrateEurasia' });
   });
