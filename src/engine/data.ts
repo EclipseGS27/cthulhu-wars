@@ -1,0 +1,136 @@
+import type { AreaId } from './map';
+
+export type FactionId = 'GC' | 'CC' | 'BG' | 'YS';
+export type UnitKind = 'cultist' | 'monster' | 'goo';
+
+export type UnitType =
+  | 'Acolyte'
+  | 'DeepOne' | 'Shoggoth' | 'Starspawn' | 'Cthulhu'
+  | 'Nightgaunt' | 'FlyingPolyp' | 'HuntingHorror' | 'Nyarlathotep'
+  | 'Ghoul' | 'Fungi' | 'DarkYoung' | 'ShubNiggurath'
+  | 'Undead' | 'Byakhee' | 'KingInYellow' | 'Hastur';
+
+export interface UnitDef {
+  type: UnitType;
+  name: string;
+  kind: UnitKind;
+  count: number;
+  cost: number; // summon cost (monsters); awaken cost handled separately for GOOs
+  combat: number; // fixed combat; GOOs and group units computed in engine
+}
+
+const U = (type: UnitType, name: string, kind: UnitKind, count: number, cost: number, combat: number): UnitDef =>
+  ({ type, name, kind, count, cost, combat });
+
+// VERIFY against faction sheets: costs/combat for monsters not printed in the supplied rule text are from the core game.
+export const UNIT_DEFS: Record<UnitType, UnitDef> = {
+  Acolyte: U('Acolyte', 'Acolyte Cultist', 'cultist', 6, 1, 0),
+  DeepOne: U('DeepOne', 'Deep One', 'monster', 4, 1, 1),
+  Shoggoth: U('Shoggoth', 'Shoggoth', 'monster', 2, 2, 2),
+  Starspawn: U('Starspawn', 'Starspawn', 'monster', 2, 3, 3),
+  Cthulhu: U('Cthulhu', 'Great Cthulhu', 'goo', 1, 10, 6),
+  Nightgaunt: U('Nightgaunt', 'Nightgaunt', 'monster', 3, 1, 0),
+  FlyingPolyp: U('FlyingPolyp', 'Flying Polyp', 'monster', 3, 2, 1),
+  HuntingHorror: U('HuntingHorror', 'Hunting Horror', 'monster', 2, 3, 2),
+  Nyarlathotep: U('Nyarlathotep', 'Nyarlathotep', 'goo', 1, 10, 0),
+  Ghoul: U('Ghoul', 'Ghoul', 'monster', 2, 1, 0),
+  Fungi: U('Fungi', 'Fungi from Yuggoth', 'monster', 4, 2, 1),
+  DarkYoung: U('DarkYoung', 'Dark Young', 'monster', 3, 3, 2),
+  ShubNiggurath: U('ShubNiggurath', 'Shub-Niggurath', 'goo', 1, 8, 0),
+  Undead: U('Undead', 'Undead', 'monster', 6, 1, 0),
+  Byakhee: U('Byakhee', 'Byakhee', 'monster', 4, 2, 0),
+  KingInYellow: U('KingInYellow', 'The King in Yellow', 'goo', 1, 4, 0),
+  Hastur: U('Hastur', 'Hastur', 'goo', 1, 10, 0),
+};
+
+export type SpellbookId =
+  | 'Devolve' | 'Absorb' | 'Regenerate' | 'Submerge' | 'Dreams' | 'YhaNthlei'
+  | 'Abduct' | 'Invisibility' | 'SeekAndDestroy' | 'Madness' | 'Emissary' | 'ThousandForms'
+  | 'Frenzy' | 'Necrophagy' | 'Ghroth' | 'RedSign' | 'BloodSacrifice' | 'ThousandYoung'
+  | 'Passion' | 'Zingaya' | 'Shriek' | 'ScreamingDead' | 'HeWhoMustNotBeNamed' | 'ThirdEye';
+
+export type ReqId =
+  // Great Cthulhu
+  | 'GC_FirstDoom' | 'GC_StarsAreRight' | 'GC_OceanGates' | 'GC_Kill1' | 'GC_Kill2' | 'GC_Awaken'
+  // Crawling Chaos
+  | 'CC_Pay4' | 'CC_Pay6' | 'CC_Capture' | 'CC_Gates4Power15' | 'CC_Gates3Power12' | 'CC_Awaken'
+  // Black Goat
+  | 'BG_Areas4' | 'BG_Areas6' | 'BG_Areas8' | 'BG_Elim2' | 'BG_ShareAll' | 'BG_Awaken'
+  // Yellow Sign
+  | 'YS_DesecrateEurasia' | 'YS_DesecrateAmericas' | 'YS_DesecrateSouth' | 'YS_Grant3Doom' | 'YS_AwakenKing' | 'YS_AwakenHastur';
+
+export interface FactionDef {
+  id: FactionId;
+  name: string;
+  color: string;
+  start: AreaId;
+  units: UnitType[];
+  spellbooks: SpellbookId[];
+  reqs: { id: ReqId; text: string }[];
+  implemented: boolean; // abilities implemented in the engine yet
+}
+
+export const FACTIONS: Record<FactionId, FactionDef> = {
+  GC: {
+    id: 'GC', name: 'Great Cthulhu', color: '#3fa34d', start: 'SouthPacific', implemented: true,
+    units: ['Acolyte', 'DeepOne', 'Shoggoth', 'Starspawn', 'Cthulhu'],
+    spellbooks: ['Devolve', 'Absorb', 'Regenerate', 'Submerge', 'Dreams', 'YhaNthlei'],
+    reqs: [
+      { id: 'GC_FirstDoom', text: 'First Doom phase of the game (also gain an Elder Sign)' },
+      { id: 'GC_StarsAreRight', text: 'Doom phase in which you have 5 Spellbooks (also gain an Elder Sign)' },
+      { id: 'GC_OceanGates', text: 'Control 3 Gates in Ocean Areas, or 4 Gates exist in Ocean Areas' },
+      { id: 'GC_Kill1', text: 'Kill and/or Devour an enemy Unit in a single Battle' },
+      { id: 'GC_Kill2', text: 'Kill and/or Devour 2 enemy Units in a single Battle (3 gets both)' },
+      { id: 'GC_Awaken', text: 'Awaken Cthulhu' },
+    ],
+  },
+  CC: {
+    id: 'CC', name: 'Crawling Chaos', color: '#2f6fd6', start: 'SouthAsia', implemented: true,
+    units: ['Acolyte', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Nyarlathotep'],
+    spellbooks: ['Abduct', 'Invisibility', 'SeekAndDestroy', 'Madness', 'Emissary', 'ThousandForms'],
+    reqs: [
+      { id: 'CC_Pay4', text: 'As your sole Action, pay 4 Power' },
+      { id: 'CC_Pay6', text: 'As your sole Action, pay 6 Power (pay 10 to get both)' },
+      { id: 'CC_Capture', text: 'Capture an enemy Cultist' },
+      { id: 'CC_Gates4Power15', text: 'Control 4 Gates or have 15 Power' },
+      { id: 'CC_Gates3Power12', text: 'Control 3 Gates or have 12 Power' },
+      { id: 'CC_Awaken', text: 'Awaken Nyarlathotep' },
+    ],
+  },
+  BG: {
+    id: 'BG', name: 'Black Goat', color: '#c0392b', start: 'WestAfrica', implemented: true,
+    units: ['Acolyte', 'Ghoul', 'Fungi', 'DarkYoung', 'ShubNiggurath'],
+    spellbooks: ['Frenzy', 'Necrophagy', 'Ghroth', 'RedSign', 'BloodSacrifice', 'ThousandYoung'],
+    reqs: [
+      { id: 'BG_Areas4', text: 'Have Units in 4 Areas' },
+      { id: 'BG_Areas6', text: 'Have Units in 6 Areas' },
+      { id: 'BG_Areas8', text: 'Have Units in 8 Areas' },
+      { id: 'BG_Elim2', text: 'As your sole Action, eliminate 2 of your Cultists' },
+      { id: 'BG_ShareAll', text: 'Share Areas with all enemies' },
+      { id: 'BG_Awaken', text: 'Awaken Shub-Niggurath' },
+    ],
+  },
+  YS: {
+    id: 'YS', name: 'Yellow Sign', color: '#e0b31b', start: 'Europe', implemented: true,
+    units: ['Acolyte', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
+    spellbooks: ['Passion', 'Zingaya', 'Shriek', 'ScreamingDead', 'HeWhoMustNotBeNamed', 'ThirdEye'],
+    reqs: [
+      { id: 'YS_DesecrateEurasia', text: 'Desecrate Europe, Arabia or Asia' },
+      { id: 'YS_DesecrateAmericas', text: 'Desecrate North or South America' },
+      { id: 'YS_DesecrateSouth', text: 'Desecrate Africa or Australia' },
+      { id: 'YS_Grant3Doom', text: 'As your sole Action, give another player 3 Doom' },
+      { id: 'YS_AwakenKing', text: 'Awaken the King in Yellow' },
+      { id: 'YS_AwakenHastur', text: 'Awaken Hastur' },
+    ],
+  },
+};
+
+/** Ritual track for N factions, from the all-player-count track (rows <= N, min 2). */
+export function ritualTrack(nFactions: number): number[] {
+  const rows: Record<number, number[]> = { 2: [5, 7, 8, 10], 3: [6, 9], 4: [7, 8], 5: [6, 9], 6: [7, 8], 7: [6, 9], 8: [7, 8], 9: [6, 9], 10: [7, 8] };
+  const vals: number[] = [];
+  for (let r = 2; r <= Math.max(2, nFactions); r++) vals.push(...(rows[r] ?? []));
+  return vals.sort((a, b) => a - b);
+}
+
+export const ELDER_SIGN_MIX = { 1: 18, 2: 12, 3: 6 } as const;
