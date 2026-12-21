@@ -372,3 +372,9 @@ button.main{background:linear-gradient(#ebd39b,#b6975d);border:1px solid #efddac
  100%{transform:rotateX(var(--rx)) rotateY(var(--ry))}
 }
 @media(max-width:620px){.tray .ranks{grid-template-columns:1fr}.tray section{padding:8px}.pool{--size:45px;min-height:70px;padding:14px 0}}
+@media(max-width:900px){
+ #chron {display:flex;right:6px;max-height:40dvh;z-index:2}
+ #chron:not(.closed) {background:#101713}
+ #chron .ghost {padding:4px 7px;min-height:34px}
+ #hud:has(#modal) #chron {display:none}
+}

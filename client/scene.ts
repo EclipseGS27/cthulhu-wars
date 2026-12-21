@@ -203,6 +203,8 @@ export class BoardScene {
   setMap(id: MapId) {
     if (this.mapId === id) return;
     this.mapId = id;
+    for(const mark of this.marks.values()) this.scene.remove(mark);
+    this.marks.clear();
     if (this.board) this.scene.remove(this.board);
     const tex = new THREE.TextureLoader().load(BOARD_IMG[id]);
     tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
@@ -236,8 +238,9 @@ export class BoardScene {
       let o = this.gates.get(g.area);
       if (!o) {
         o = new THREE.Group(); o.add(part(geo.torus, mat('#888'), 0, 0.06, 0, 1, Math.PI / 2));
-        o.position.copy(this.toWorld(g.area)); this.scene.add(o); this.gates.set(g.area, o);
+        this.scene.add(o); this.gates.set(g.area, o);
       }
+      o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       (o.children[0] as THREE.Mesh).material = mat(col, g.controller ? 0.7 : 0);
     }
@@ -282,7 +285,23 @@ export class BoardScene {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
     let area: AreaId | null = null;
-    const hit = this.ray.intersectObjects([...this.figs.values()].filter(f=>!f.dying).map(f=>f.obj),true)[0];
+    const hit = this.ray.intersectObjects([...this.figs.values()].filter(f=>!f.dying).map(f=>f.obj),true).find(({object,uv})=>{
+      // Reject transparent pixels of rectangular standees before falling through to the map.
+      if(!(object instanceof THREE.Mesh) || !uv || !object.material.map)return true;
+      const texture=object.material.map;
+      const img=texture.image;
+      if(!img?.width)return false;
+      if(!texture.userData.mask){
+        const c=document.createElement('canvas');
+        c.width=img.width;c.height=img.height;
+        const ctx=c.getContext('2d')!;
+        ctx.drawImage(img,0,0);
+        texture.userData.mask=ctx.getImageData(0,0,c.width,c.height).data;
+      }
+      const px=Math.min(img.width-1,Math.floor(uv.x*img.width));
+      const py=Math.min(img.height-1,Math.floor((1-uv.y)*img.height));
+      return texture.userData.mask[4*(py*img.width+px)+3]>=128;
+    });
     if (hit) { let o: THREE.Object3D | null = hit.object; while (o && !o.userData.area) o = o.parent; area = (o?.userData.area as AreaId) ?? null; }
     if (!area && this.board && this.mapId) {
       const b = this.ray.intersectObject(this.board)[0];
