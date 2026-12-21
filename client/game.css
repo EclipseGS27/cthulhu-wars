@@ -55,23 +55,26 @@ body.handoff #labels, body.paused #labels, body.over #labels { opacity: .2; }
 
 #z-cartL { left: 72px; top: 8px; display: flex; gap: 8px; }
 #z-cartR { right: 62px; top: 8px; display: flex; gap: 8px; }
-.cart { position: relative; width: 278px; height: 76px; display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 32px 18px; align-content: center; align-items: center; padding: 0 4px 0 0; text-align: left;
+.cart { position: relative; width: 278px; height: 76px; display: grid; grid-template-columns: 44px minmax(0, 1fr); grid-template-rows: 1fr; align-items: center; padding: 0 4px 0 0; text-align: left;
   border: 14px solid transparent; border-width: 12px 30px; border-image: url(../hud/ui/cartouche.webp) 64 150 fill / 12px 30px stretch;
   filter: brightness(.78) saturate(.8); transition: transform var(--t-s) var(--e-out), filter var(--t-s); }
 .cart:hover { transform: translateY(-2px); filter: brightness(.95); }
 .cart.on { transform: translateY(-1px); filter: brightness(1.1) drop-shadow(0 0 12px color-mix(in srgb, var(--c) 70%, transparent)); z-index: 2; }
-.cart.on::after { content: ""; position: absolute; left: 30px; right: 6px; bottom: -9px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--c), #fff8, var(--c), transparent) 0 0/200% 100%; animation: ember 2.4s linear infinite; }
+.cart.on::after { content: ""; position: absolute; left: 30px; right: 6px; bottom: -17px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--c), #fff8, var(--c), transparent) 0 0/200% 100%; animation: ember 2.4s linear infinite; }
 @keyframes ember { to { background-position: -200% 0; } }
-.cart .cseal { grid-row: 1 / 3; grid-column: 1; width: 52px; height: 52px; margin-left: -14px; border-radius: 50%; background: radial-gradient(circle, #0c1012 55%, transparent 57%), url(../hud/ui/ring.webp) center/contain no-repeat; padding: 9px; box-shadow: 0 0 0 2px var(--p), 0 3px 8px #000; }
+.cart .cseal { grid-row: 1; grid-column: 1; width: 52px; height: 52px; margin-left: -14px; border-radius: 50%; background: radial-gradient(circle, #0c1012 55%, transparent 57%), url(../hud/ui/ring.webp) center/contain no-repeat; padding: 9px; box-shadow: 0 0 0 2px var(--p), 0 3px 8px #000; }
 .cart .ord { position: absolute; left: -22px; top: -10px; font: 700 11px var(--f-label); color: var(--bronze-hi); text-shadow: 0 1px 2px #000; display: flex; align-items: center; gap: 2px; }
 .cart .firstTok { width: 18px; height: 18px; background: url(../hud/ui/token.webp) center/contain no-repeat; display: inline-block; }
-.cart .stats { grid-column: 2; display: flex; align-items: center; gap: 9px; }
+.cart .stats { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 9px; }
 .cart .stats > span { display: inline-flex; align-items: center; gap: 2px; }
 .cart .stats img.medal { width: 21px; height: 21px; }
 .cart .stats b { font: 700 25px/1 var(--f-num); font-variant-numeric: lining-nums tabular-nums; }
 .cart .stats .sm b { font-size: 21px; }
-.cart .pips i { width: 14px; height: 15px; }
-.cart .pips { grid-column: 2; display: flex; gap: 2px; }
+.cart .pips i { width: 19px; height: 18px; }
+.cart .pips i:not(.got) { filter: grayscale(1) brightness(.55); opacity: .7; }
+.cart .pips i.got { filter: brightness(1.35) drop-shadow(0 0 4px var(--ok)); }
+/* Spellbooks sit on the lower rim of the frame, so the numbers have the dark well to themselves */
+.cart .pips { position: absolute; left: 44px; right: 0; bottom: -14px; display: flex; justify-content: center; gap: 3px; }
 .pips i, i.pip { width: 11px; height: 14px; display: inline-block; background: url(../hud/ui/book.webp) center/contain no-repeat; filter: grayscale(1) brightness(.35); }
 .pips i.got, i.pip.got { filter: none; }
 .pips i.ignite { animation: ignite .6s var(--e-out); }
@@ -269,8 +272,8 @@ body.battle:not(.rolling) .war { animation: warIn var(--t-l) var(--e-out); }
 .warTop li.now { color: #fff1d0; } .warTop li.now::before { background: #ff8a5c; box-shadow: 0 0 12px #ff6a3c; }
 .warRow { flex: 1; display: grid; grid-template-columns: 1fr 90px 1fr; min-height: 290px; }
 .vs { display: grid; place-items: center; } .vs img.medal { width: 74px; height: 74px; opacity: .85; filter: drop-shadow(0 4px 8px #000); }
-.ws { padding: 8px 14px 10px; background: linear-gradient(90deg, color-mix(in srgb, var(--p) 34%, transparent), transparent 85%); opacity: .82; transition: opacity var(--t-m); }
-.ws.def { background: linear-gradient(270deg, color-mix(in srgb, var(--p) 34%, transparent), transparent 85%); text-align: right; }
+.ws { padding: 8px 14px 10px; background: radial-gradient(ellipse 36% 50% at 36% 50%, color-mix(in srgb, var(--p) 46%, transparent), color-mix(in srgb, var(--p) 26%, transparent) 38%, color-mix(in srgb, var(--p) 9%, transparent) 70%, transparent); opacity: .82; transition: opacity var(--t-m); }
+.ws.def { background: radial-gradient(ellipse 36% 50% at 64% 50%, color-mix(in srgb, var(--p) 46%, transparent), color-mix(in srgb, var(--p) 26%, transparent) 38%, color-mix(in srgb, var(--p) 9%, transparent) 70%, transparent); text-align: right; }
 .ws.mine, body.rolling .ws { opacity: 1; }
 .ws header { display: flex; align-items: center; gap: 12px; } .ws.def header { flex-direction: row-reverse; }
 .ws header .seal { width: 50px; height: 50px; }
@@ -286,7 +289,7 @@ body.rolling .ws .wus { opacity: .55; }
 .wus { display: flex; flex-wrap: wrap; gap: 8px; --w: 104px; --h: 122px; } .ws.def .wus { justify-content: flex-end; }
 .wus.mid { --w: 78px; --h: 74px; gap: 6px; } .wus.tiny { --w: 58px; --h: 56px; gap: 4px; }
 .wu { position: relative; width: var(--w); display: flex; flex-direction: column; align-items: center; transition: opacity var(--t-s), transform var(--t-s) var(--e-out); }
-.wart { width: 100%; height: var(--h); background: radial-gradient(ellipse at 50% 85%, color-mix(in srgb, var(--p) 60%, transparent), transparent 68%); }
+.wart { width: 100%; height: var(--h); background: radial-gradient(ellipse 50% 40% at 50% 60%, color-mix(in srgb, var(--p) 55%, transparent), transparent); }
 .wart img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; filter: drop-shadow(0 3px 5px #000); transition: filter var(--t-s); }
 .wart:not([data-h]) { cursor: default; }
 .wn { max-width: 100%; font: 600 13px/1.1 var(--f-label); color: var(--ink); text-align: center; text-shadow: 0 1px 2px #000; }
