@@ -77,7 +77,7 @@ function sculpt(type: UnitType, f: FactionId): THREE.Group {
 
 // ------------------------------------------------------------ scene
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; flight?: { start: THREE.Vector3; elapsed:number } }
 
 export class BoardScene {
   renderer: THREE.WebGLRenderer;
@@ -101,6 +101,9 @@ export class BoardScene {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     el.appendChild(this.renderer.domElement);
+    this.overlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+    el.appendChild(this.overlay);
+    this.renderer.domElement.addEventListener('pointerleave',()=>{this.hovered=null;this.onHover(null,0,0);});
 
     this.scene.background = new THREE.Color('#07080b');
     this.scene.fog = new THREE.Fog('#07080b', 30, 70);
@@ -108,7 +111,7 @@ export class BoardScene {
     this.camera.position.set(0, 21, 15);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, minDistance: 6, maxDistance: 34, minPolarAngle: 0.15, maxPolarAngle: 1.15, screenSpacePanning: false });
-    this.controls.target.set(0, 0, 2.5);
+    this.controls.target.set(0, 0, 0.8);
 
     this.scene.add(new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7));
     const key = new THREE.DirectionalLight('#ffe2b8', 2.2);
@@ -116,10 +119,10 @@ export class BoardScene {
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12, near: 1, far: 60 });
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight('#6a4cff', 0.8); rim.position.set(12, 8, -12); this.scene.add(rim);
+    const rim = new THREE.DirectionalLight('#57aeae', 0.8); rim.position.set(12, 8, -12); this.scene.add(rim);
 
     // table
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: '#15100c', roughness: 0.9 }));
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: '#081d20', roughness: 0.9 }));
     table.rotation.x = -Math.PI / 2; table.position.y = -0.06; table.receiveShadow = true; this.scene.add(table);
 
     const ro = new ResizeObserver(() => this.resize()); ro.observe(el);
@@ -130,6 +133,65 @@ export class BoardScene {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
+  private overlay = document.createElement('canvas');
+  private selected = new Set<string>();
+  private routes: {from:AreaId; to:AreaId; preview:boolean; count:number}[] = [];
+  private reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  plan(s:GameState, picked:Set<string>, moves:{unit:string;to:AreaId}[], hover:AreaId|null) {
+    this.selected = new Set(picked);
+    this.routes = [];
+    const add = (unit:string,to:AreaId,preview:boolean) => {
+      const from = s.units[unit].loc as AreaId;
+      const same = this.routes.find(r=>r.from===from && r.to===to && r.preview===preview);
+      if (same) same.count++;
+      else this.routes.push({from,to,preview,count:1});
+    };
+    for (const m of moves) if (!hover || !picked.has(m.unit)) add(m.unit,m.to,false);
+    if (hover) for (const id of picked) add(id,hover,true);
+  }
+
+  private paintRoutes() {
+    const canvas = this.overlay;
+    if (!this.routes.length) { canvas.hidden=true; return; }
+    canvas.hidden=false;
+    const w=this.el.clientWidth, h=this.el.clientHeight, scale=this.renderer.getPixelRatio();
+    if (canvas.width!==Math.round(w*scale) || canvas.height!==Math.round(h*scale)) {
+      canvas.width=Math.round(w*scale); canvas.height=Math.round(h*scale);
+    }
+    const ctx=canvas.getContext('2d')!;
+    ctx.setTransform(scale,0,0,scale,0,0); ctx.clearRect(0,0,w,h);
+    const project=(a:AreaId)=>{
+      const p=toWorld(a).project(this.camera);
+      return new THREE.Vector2((1+p.x)*w/2,(1-p.y)*h/2);
+    };
+    for (const r of this.routes) {
+      const a=project(r.from), b=project(r.to), d=a.distanceTo(b);
+      if(d<3) continue;
+      const angle=Math.atan2(b.y-a.y,b.x-a.x);
+      if(r.preview) {
+        ctx.save(); ctx.translate(b.x,b.y); ctx.globalAlpha=.82;
+        ctx.fillStyle='#102126';ctx.strokeStyle='#ffda89';ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(0,0,17,0,Math.PI*2);ctx.fill();ctx.stroke();
+        ctx.fillStyle='#ffda89';
+        ctx.beginPath();ctx.moveTo(0,-11);ctx.lineTo(8,8);ctx.lineTo(-8,8);ctx.closePath();ctx.fill();
+        ctx.fillStyle='#102126';ctx.beginPath();ctx.arc(0,0,3,0,Math.PI*2);ctx.fill();ctx.restore();
+      }
+      ctx.save(); ctx.translate(a.x,a.y); ctx.rotate(angle);
+      const pad=Math.min(29,d*.21), bend=Math.min(64,d*.27);
+      ctx.beginPath(); ctx.moveTo(pad,0); ctx.quadraticCurveTo(d/2,-bend,d-pad,0);
+      ctx.strokeStyle='#071618'; ctx.lineWidth=7; ctx.stroke();
+      if(r.preview) ctx.setLineDash([8,6]);
+      ctx.strokeStyle='#ffda89'; ctx.lineWidth=3; ctx.stroke(); ctx.setLineDash([]);
+      ctx.translate(d-pad,0); ctx.rotate(Math.atan2(bend,d/2-pad));
+      ctx.beginPath(); ctx.moveTo(5,0); ctx.lineTo(-12,-8); ctx.lineTo(-9,0); ctx.lineTo(-12,8); ctx.closePath();
+      ctx.strokeStyle='#071618'; ctx.stroke(); ctx.fillStyle='#ffda89'; ctx.fill(); ctx.restore();
+      if(r.count>1){
+        const x=(a.x+b.x+Math.sin(angle)*bend)/2,y=(a.y+b.y-Math.cos(angle)*bend)/2;
+        ctx.fillStyle='#071618'; ctx.fillRect(x-15,y-10,30,20);
+        ctx.font='bold 14px serif'; ctx.textAlign='center'; ctx.fillStyle='#ffda89'; ctx.fillText('×'+r.count,x,y+5);
+      }
+    }
+  }
   framed = false;
   resize() {
     const { clientWidth: w, clientHeight: h } = this.el;
@@ -137,8 +199,8 @@ export class BoardScene {
     if (!this.framed && w > 0) { // fit the whole board, tilted, leaving room for the HUD
       this.framed = true;
       const hfov = 2 * Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
-      const d = Math.max((W * 0.46) / Math.tan(hfov / 2), (H * 0.62) / Math.tan((this.camera.fov * Math.PI) / 360));
-      this.camera.position.set(0, d * 0.86, d * 0.52 + 2.5);
+      const d = Math.max((W * 0.56) / Math.tan(hfov / 2), (H * 0.55) / Math.tan((this.camera.fov * Math.PI) / 360));
+      this.camera.position.set(0, d * 0.86, d * 0.52 + 0.8);
       this.controls.maxDistance = d * 1.3;
     }
   }
@@ -210,6 +272,7 @@ export class BoardScene {
           obj.userData.area = area;
           this.scene.add(obj); f = { obj, target: pos, area, dying: false }; this.figs.set(id, f);
         }
+        if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
         f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
@@ -247,13 +310,28 @@ export class BoardScene {
         if (o.scale.x < 0.03) { this.scene.remove(o); this.figs.delete(id); }
         continue;
       }
-      const d = o.position.distanceTo(f.target);
-      o.position.lerp(f.target, Math.min(1, dt * 5));
-      o.position.y = Math.min(1.2, d * 0.6); // hop while travelling
+      if (this.reduced.matches) {
+        f.flight=undefined;
+        o.position.copy(f.target);
+      } else if (f.flight) {
+        const step=Math.min(1,(f.flight.elapsed+=dt)/.34);
+        const progress=step*step*(3-2*step);
+        const start=f.flight.start;
+        o.position.lerpVectors(start,f.target,progress);
+        const arc=4*progress*(1-progress);
+        o.position.y+=arc*1.2;
+        o.position.x+=(f.target.z-start.z)*arc*.12;
+        o.position.z-=(f.target.x-start.x)*arc*.12;
+        if(step===1) f.flight=undefined;
+      } else {
+        o.position.lerp(f.target,Math.min(1,dt*12));
+      }
+      if(this.selected.has(id)) o.position.y=.35;
       const sc = o.scale.x + (FIG - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
-    for (const g of this.gates.values()) g.rotation.y = t * 0.4;
+    if (!this.reduced.matches) for (const g of this.gates.values()) g.rotation.y = t * 0.4;
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera); this.paintRoutes();
   }
 }
+
