@@ -1,6 +1,6 @@
 # Turns the painted Higgsfield HUD sources (art-source/hud) into game assets (client/public/hud/ui)
 import cv2, numpy as np, os, sys
-S = 'art-source/hud/'; O = 'client/art/ui/'; os.makedirs(O, exist_ok=True)
+S = 'art-source/hud/'; O = 'client/public/hud/ui/'; os.makedirs(O, exist_ok=True)
 def save(n, im, q=88):
     cv2.imwrite(O + n + '.webp', im, [cv2.IMWRITE_WEBP_QUALITY, q]); print(n, im.shape)
 def fit(im, w): return cv2.resize(im, (w, round(im.shape[0] * w / im.shape[1])), interpolation=cv2.INTER_AREA)
@@ -42,3 +42,21 @@ inner = (ring[:, :, :3].max(2) < 26).astype(np.uint8)
 n, lab, st, cen = cv2.connectedComponentsWithStats(inner, connectivity=4)
 big = 1 + st[1:, cv2.CC_STAT_AREA].argmax(); ring[lab == big, 3] = 0
 save('ring', fit(ring, 200))
+# --- redesign set (docs/ui-review.md section 5)
+def black_cut(im):
+    near = (im.max(2) < 28).astype(np.uint8)
+    n, lab = cv2.connectedComponents(near, connectivity=4)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    fg = 1 - np.isin(lab, list(edge)).astype(np.uint8)
+    fg = cv2.erode(fg, np.ones((5, 5), np.uint8))
+    a = cv2.GaussianBlur(fg * 255, (0, 0), 1.6).astype(np.uint8)
+    ys, xs = np.where(a > 8)
+    return np.dstack([im, a])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+save('table', fit(r('20table'), 2048), 82)
+save('altar', fit(white_cut(r('21altar')), 1400))
+save('seal', fit(white_cut(r('22seal')), 512))
+save('socket', fit(white_cut(r('23socket')), 200))
+save('vellum', fit(black_cut(r('24vellum')), 900))
+save('banner', fit(white_cut(r('25banner')), 700))
+d = r('26die'); g = cv2.cvtColor(d, cv2.COLOR_BGR2GRAY); ys, xs = np.where(g > 60)
+save('die', fit(d[ys.min():ys.max() + 1, xs.min():xs.max() + 1], 160))

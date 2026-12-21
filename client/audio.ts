@@ -3,12 +3,12 @@ export type Sfx =
   | 'click' | 'hover' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
   | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit';
 
-const VOL: Partial<Record<Sfx, number>> = { hover: 0.18, click: 0.45, select: 0.5, error: 0.4, move: 0.5, recruit: 0.45 };
+const VOL: Partial<Record<Sfx, number>> = { hover: 0.12, click: 0.35, select: 0.5, error: 0.4, move: 0.5, recruit: 0.45 };
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<string, AudioBuffer | null>();
 let ambient: AudioBufferSourceNode | null = null;
-let settings = { muted: false, volume: 0.8, music: 0.35 };
+let settings = { muted: false, volume: 0.8, music: 0.35, sfx: 1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('cw-audio') ?? '{}')); } catch { /* no storage */ }
 
 function ensure() {
@@ -34,15 +34,19 @@ async function load(name: string) {
 }
 
 let last = new Map<string, number>();
-export async function play(name: Sfx, gain = 1) {
+/** Play a sound. screenX pans board events left/right; rate raises pitch (count-up ticks). */
+export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
   const c = ensure(); if (!c || settings.muted) return;
   const now = performance.now();
-  if (now - (last.get(name) ?? 0) < 60) return; // avoid stacking the same sound
+  if (rate === 1 && now - (last.get(name) ?? 0) < 60) return; // avoid stacking the same sound
   last.set(name, now);
   const buf = await load(name); if (!buf || !master) return;
   const src = c.createBufferSource(); src.buffer = buf;
-  const g = c.createGain(); g.gain.value = (VOL[name] ?? 0.7) * gain;
-  src.connect(g).connect(master); src.start();
+  src.playbackRate.value = rate;
+  const g = c.createGain(); g.gain.value = (VOL[name] ?? 0.7) * gain * settings.sfx;
+  let out: AudioNode = src.connect(g);
+  if (screenX !== undefined && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, (screenX / innerWidth * 2 - 1) * 0.6)); out = out.connect(p); }
+  out.connect(master); src.start();
 }
 
 export async function startAmbient() {
@@ -56,6 +60,14 @@ export async function startAmbient() {
 }
 let ambientGain: GainNode | null = null;
 
+/** Lower the ambient loop by db for ms, then bring it back. */
+export function duck(db: number, ms: number) {
+  if (!ambientGain || !ctx) return;
+  const g = ambientGain.gain, now = ctx.currentTime, low = settings.music * Math.pow(10, db / 20);
+  g.cancelScheduledValues(now); g.setTargetAtTime(low, now, 0.08); g.setTargetAtTime(settings.music, now + ms / 1000, 0.3);
+}
+/** Ticks for count-ups: pitch rises with each step. */
+export function tick(step: number) { play('click', 0.6, undefined, 1 + 0.04 * step); }
 export function audioSettings() { return { ...settings }; }
 export function setAudio(p: Partial<typeof settings>) {
   Object.assign(settings, p); apply();
@@ -72,6 +84,6 @@ document.addEventListener('click', (e) => {
 }, true);
 let hovered: Element | null = null;
 document.addEventListener('pointerover', (e) => {
-  const b = (e.target as HTMLElement).closest('button.card, .pick button, .book');
+  const b = (e.target as HTMLElement).closest('.med, .pick button, .book, .cart, .army');
   if (b && b !== hovered) { hovered = b; play('hover'); }
 });

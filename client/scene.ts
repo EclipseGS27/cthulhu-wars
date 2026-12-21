@@ -69,9 +69,17 @@ function sculpt(type: UnitType, f: FactionId): THREE.Group {
   return g;
 }
 
+function mist() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d')!;
+  for (let i = 0; i < 70; i++) { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.save(); x.translate(Math.random() * 512, Math.random() * 256); x.scale(40 + Math.random() * 90, 18 + Math.random() * 40); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, Math.PI * 2); x.fill(); x.restore(); }
+  return c;
+}
 // ------------------------------------------------------------ scene
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; flight?: { start: THREE.Vector3; elapsed:number } }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; born: number; kind: string; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+// Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
+export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
 export class BoardScene {
   renderer: THREE.WebGLRenderer;
@@ -99,13 +107,13 @@ export class BoardScene {
     el.appendChild(this.overlay);
     this.renderer.domElement.addEventListener('pointerleave',()=>{this.hovered=null;this.onHover(null,0,0);});
 
-    this.scene.background = new THREE.Color('#07080b');
+    this.scene.background = new THREE.Color('#050607');
     this.scene.fog = new THREE.Fog('#07080b', 30, 70);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 200);
     this.camera.position.set(0, 21, 15);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, minDistance: 6, maxDistance: 34, minPolarAngle: 0.15, maxPolarAngle: 1.15, screenSpacePanning: false });
-    this.controls.target.set(0, 0, 1.9); // board sits above the action dock
+    this.controls.target.set(0, 0, 0);
 
     this.scene.add(new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7));
     const key = new THREE.DirectionalLight('#ffe2b8', 2.2);
@@ -115,9 +123,20 @@ export class BoardScene {
     this.scene.add(key);
     const rim = new THREE.DirectionalLight('#57aeae', 0.8); rim.position.set(12, 8, -12); this.scene.add(rim);
 
-    // table
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: '#081d20', roughness: 0.9 }));
-    table.rotation.x = -Math.PI / 2; table.position.y = -0.06; table.receiveShadow = true; this.scene.add(table);
+    // the ritual table: painted basalt under the board, dark stone beyond it
+    const far = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#07090a', roughness: 0.95 }));
+    far.rotation.x = -Math.PI / 2; far.position.y = -0.09; far.receiveShadow = true; this.scene.add(far);
+    const tableTex = loader.load('./hud/ui/table.webp'); tableTex.colorSpace = THREE.SRGBColorSpace; tableTex.anisotropy = 8;
+    const table = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, W * 1.7 * 1152 / 2048), new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85 }));
+    table.rotation.x = -Math.PI / 2; table.position.y = -0.07; table.receiveShadow = true; this.scene.add(table);
+    // candles at the table corners, flickering
+    for (const [x, z] of [[-W * 0.62, -H * 0.66], [W * 0.66, -H * 0.62], [-W * 0.6, H * 0.7]]) {
+      const c = new THREE.PointLight('#ffb36b', 0, 26, 1.6); c.position.set(x, 3.2, z); this.scene.add(c); this.candles.push(c);
+    }
+    // drifting mist over the board
+    const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 1);
+    this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
+    this.mist.rotation.x = -Math.PI / 2; this.mist.position.y = 0.35; this.scene.add(this.mist);
 
     const ro = new ResizeObserver(() => this.resize()); ro.observe(el);
     this.renderer.domElement.addEventListener('pointermove', (e) => this.pointer(e, false));
@@ -127,6 +146,14 @@ export class BoardScene {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
+  candles: THREE.PointLight[] = [];
+  mist!: THREE.Mesh;
+  onUnit: ((id: string) => boolean) | null = null;
+  hoverUnit: string | null = null;
+  battleArea: string | null = null;
+  battleSides: { attacker: FactionId; defender: FactionId } | null = null;
+  private sparks: { gate: string; obj: THREE.Sprite; t: number }[] = [];
+  private shock: { obj: THREE.Mesh; t: number }[] = [];
   private overlay = document.createElement('canvas');
   private selected = new Set<string>();
   private routes: {from:AreaId; to:AreaId; preview:boolean; count:number}[] = [];
@@ -190,15 +217,31 @@ export class BoardScene {
   framed = false;
   resize() {
     const { clientWidth: w, clientHeight: h } = this.el;
-    this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    if (!this.framed && w > 0) { // fit the whole board, tilted, leaving room for the HUD
-      this.framed = true;
-      const hfov = 2 * Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
-      const d = Math.max((W * 0.5) / Math.tan(hfov / 2), (H * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360));
-      this.camera.position.set(0, d * 0.86, d * 0.52 + 0.8);
-      this.controls.maxDistance = d * 1.3;
-    }
+    this.renderer.setSize(w, h); this.camera.aspect = w / h;
+    this.camera.setViewOffset(w, h, 0, this.offsetY, w, h); this.camera.updateProjectionMatrix();
+    if (this.framed || !w) return;
+    this.camera.clearViewOffset(); this.camera.updateProjectionMatrix();
+    // fit the tilted board into the safe rect between the HUD bands, then shift the view so it is centred there
+    this.framed = true;
+    const dir = new THREE.Vector3(0, 0.86, 0.52).normalize(), target = new THREE.Vector3(0, 0, 0);
+    const corners = [[-W / 2, -H / 2], [W / 2, -H / 2], [-W / 2, H / 2], [W / 2, H / 2]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const box = (d: number) => {
+      this.camera.position.copy(target).addScaledVector(dir, d); this.camera.lookAt(target); this.camera.updateMatrixWorld();
+      const ps = corners.map((c) => c.clone().project(this.camera));
+      const xs = ps.map((p) => (p.x + 1) / 2 * w), ys = ps.map((p) => (1 - p.y) / 2 * h);
+      return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    };
+    const sw = (SAFE.x1 - SAFE.x0) * w, sh = (SAFE.y1 - SAFE.y0) * h;
+    let lo = 4, hi = 120;
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2, b = box(m); if (b.x1 - b.x0 <= sw && b.y1 - b.y0 <= sh) hi = m; else lo = m; }
+    const b = box(hi);
+    this.offsetY = (b.y0 + b.y1) / 2 - (SAFE.y0 + SAFE.y1) / 2 * h;
+    this.camera.setViewOffset(w, h, 0, this.offsetY, w, h); this.camera.updateProjectionMatrix();
+    this.controls.target.copy(target); this.home = { pos: this.camera.position.clone(), target: target.clone() };
+    this.controls.maxDistance = hi * 1.3;
   }
+  private offsetY = 0;
+  home: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
 
   setMap(id: MapId) {
     if (this.mapId === id) return;
@@ -239,10 +282,12 @@ export class BoardScene {
       if (!o) {
         o = new THREE.Group(); o.add(part(geo.torus, mat('#888'), 0, 0.06, 0, 1, Math.PI / 2));
         this.scene.add(o); this.gates.set(g.area, o);
+        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: FACTIONS[g.controller ? s.units[g.controller].faction : 'GC'].color, transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
       }
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       (o.children[0] as THREE.Mesh).material = mat(col, g.controller ? 0.7 : 0);
+      o.userData.color = g.controller ? col : null;
     }
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); this.gates.delete(a); }
     // desecration markers
@@ -254,34 +299,75 @@ export class BoardScene {
     // units
     const live = new Set<string>();
     const byArea = new Map<string, string[]>();
+    const slotOf = new Map<string, [number, number]>();
     for (const u of Object.values(s.units)) if (isArea(u.loc)) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
     for (const [area, ids] of byArea) {
       const gate=s.gates.find(g=>g.area===area);
       ids.sort((x,y)=>height[s.units[y].type]-height[s.units[x].type] ||
         s.units[x].faction.localeCompare(s.units[y].faction) || x.localeCompare(y));
       const slots=formation(s.map,area as AreaId,ids.length-(gate?.controller?1:0),!!gate);
+      // in battle, each side stands in its own rank facing the other
+      const war = s.battle && s.battle.area===area;
+      if (war) {
+        const [cx,cy,zw,zh]=zone(s.map,area as AreaId);
+        const side=(f:FactionId,dir:number)=>{ const mine=ids.filter(i=>s.units[i].faction===f&&gate?.controller!==i);
+          mine.forEach((i,k)=>{ const row=Math.floor(k/4), col=k%4; slotOf.set(i,[cx+dir*(Math.min(zw,40)*0.45+row*11), cy+(col-1.5)*Math.min(14,zh*0.6)]); }); };
+        side(s.battle!.attacker,-1); side(s.battle!.defender,1);
+      }
       let index=0;
       ids.forEach(id=>{
         live.add(id);
-        const pos=gate?.controller===id?this.toWorld(area as AreaId):point(...slots[index++]);
+        const pos=gate?.controller===id?this.toWorld(area as AreaId):slotOf.has(id)?point(...slotOf.get(id)!):point(...slots[index++]);
         let f = this.figs.get(id);
         if (!f) {
           const u = s.units[id];
-          const obj = sculpt(u.type, u.faction); obj.position.copy(pos); obj.scale.setScalar(0.01);
-          obj.userData.area = area;
-          this.scene.add(obj); f = { obj, target: pos, area, dying: false }; this.figs.set(id, f);
+          const obj = sculpt(u.type, u.faction); obj.position.copy(pos);
+          const goo = UNIT_DEFS[u.type].kind === 'goo', fresh = this.figs.size > 0;
+          obj.scale.setScalar(fresh ? 1 : 0.01);
+          if (fresh) obj.position.y = goo ? -1.2 : 1.5; // Great Old Ones rise from below, others drop in
+          obj.userData.area = area; obj.userData.id = id;
+          this.scene.add(obj); f = { obj, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x' }; this.figs.set(id, f);
         }
         if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
         f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
-    for (const [id, f] of this.figs) if (!live.has(id)) f.dying = true;
+    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; }
   }
 
-  private goal: THREE.Vector3 | null = null;
+  private tween: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number; dur: number } | null = null;
+  private saved: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  private punch = 0;
   onFrame: (() => void) | null = null;
-  /** Glide the camera (target and eye together) to an Area. */
-  flyTo(a: AreaId) { if (!this.mapId) return; const p = this.toWorld(a); this.goal = new THREE.Vector3(p.x, 0, p.z + 0.6); }
+  private go(t1: THREE.Vector3, p1: THREE.Vector3, dur = 0.9) {
+    this.tween = { p0: this.camera.position.clone(), p1, t0: this.controls.target.clone(), t1, t: 0, dur: this.reduced.matches ? 0.01 : dur };
+  }
+  /** Glide the camera to an Area; zoom < 1 moves closer. */
+  flyTo(a: AreaId, zoom = 1) {
+    if (!this.mapId) return;
+    // pan toward the Area but keep the board filling the view: the target never leaves the board's middle
+    const base = this.home ?? { pos: this.camera.position, target: this.controls.target };
+    const off = base.pos.clone().sub(base.target).multiplyScalar(zoom), p = this.toWorld(a), k = 1 - zoom;
+    const t1 = new THREE.Vector3(Math.max(-W / 2, Math.min(W / 2, p.x)) * k * 1.6, 0, Math.max(-H / 2, Math.min(H / 2, p.z)) * k * 1.6);
+    this.go(t1, t1.clone().add(off));
+  }
+  /** Battle camera: low, close dolly onto the Area. Call unstage() to return. */
+  stage(a: AreaId) {
+    if (!this.mapId) return;
+    if (!this.saved) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z);
+    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.45;
+    this.go(t1, t1.clone().addScaledVector(dir, d), 0.9);
+  }
+  unstage() { if (this.saved) { this.go(this.saved.target, this.saved.pos, 0.8); this.saved = null; } }
+  home_() { if (this.home) this.go(this.home.target.clone(), this.home.pos.clone(), 0.8); }
+  fovPunch() { this.punch = 1; }
+  /** Screen position of an Area's centre (for particles flying to the HUD). */
+  screenOf(a: AreaId) {
+    const p = this.toWorld(a).clone(); p.y = 0.2; p.project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: ((p.x + 1) / 2) * r.width + r.left, y: ((1 - p.y) / 2) * r.height + r.top };
+  }
   /** Screen position of an Area's label anchor (lower edge of its zone, clear of the standees). */
   labelAt(a: AreaId) {
     const [x, y, , h] = zone(this.mapId!, a);
@@ -313,7 +399,10 @@ export class BoardScene {
       const py=Math.min(img.height-1,Math.floor((1-uv.y)*img.height));
       return texture.userData.mask[4*(py*img.width+px)+3]>=128;
     });
-    if (hit) { let o: THREE.Object3D | null = hit.object; while (o && !o.userData.area) o = o.parent; area = (o?.userData.area as AreaId) ?? null; }
+    let unit: string | null = null;
+    if (hit) { let o: THREE.Object3D | null = hit.object; while (o && !o.userData.area) o = o.parent; area = (o?.userData.area as AreaId) ?? null; unit = (o?.userData.id as string) ?? null; }
+    if (click && unit && this.onUnit?.(unit)) return;
+    this.hoverUnit = unit;
     if (!area && this.board && this.mapId) {
       const b = this.ray.intersectObject(this.board)[0];
       if (b) {
@@ -326,40 +415,69 @@ export class BoardScene {
   }
 
   private tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.05), t = this.clock.elapsedTime;
+    const dt = Math.min(this.clock.getDelta(), 0.05), t = this.clock.elapsedTime, calm = this.reduced.matches;
     for (const [id, f] of this.figs) {
       const o = f.obj;
       if (f.dying) {
-        o.scale.multiplyScalar(1 - dt * 6); o.position.y -= dt * 0.5;
-        if (o.scale.x < 0.03) { this.scene.remove(o); this.figs.delete(id); }
+        // Killed: topple backwards, sink and fade
+        f.death = (f.death ?? 0) + dt;
+        const k = Math.min(1, f.death / 0.3);
+        o.children.forEach((c) => { if (c instanceof THREE.Mesh && c.geometry === plane) c.rotation.x = -k * Math.PI / 2; });
+        if (f.death > 0.3) { o.position.y -= dt * 0.6; o.scale.multiplyScalar(1 - dt * 3); }
+        if (f.death > 0.8 || calm) { this.scene.remove(o); this.figs.delete(id); }
         continue;
       }
-      if (this.reduced.matches) {
-        f.flight=undefined;
-        o.position.copy(f.target);
+      if (calm) { f.flight = undefined; o.position.copy(f.target); }
+      else if (f.born < 0.7) {
+        // arrival: Great Old Ones rise from the board, others drop in with a bounce
+        f.born += dt; const k = Math.min(1, f.born / (f.kind === 'goo' ? 0.7 : 0.4));
+        const ease = 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2); // back-out
+        const y0 = f.kind === 'goo' ? -1.2 : 1.5;
+        o.position.set(f.target.x, y0 + (f.target.y - y0) * ease, f.target.z);
+        if (k >= 1) f.born = 9;
       } else if (f.flight) {
-        const step=Math.min(1,(f.flight.elapsed+=dt)/.34);
+        const step=Math.min(1,(f.flight.elapsed+=dt)/.5);
         const progress=step*step*(3-2*step);
         const start=f.flight.start;
         o.position.lerpVectors(start,f.target,progress);
         const arc=4*progress*(1-progress);
         o.position.y+=arc*1.2;
-        o.position.x+=(f.target.z-start.z)*arc*.12;
-        o.position.z-=(f.target.x-start.x)*arc*.12;
         if(step===1) f.flight=undefined;
       } else {
         o.position.lerp(f.target,Math.min(1,dt*12));
       }
-      if(this.selected.has(id)) o.position.y=.35;
+      const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
+      if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
       o.rotation.y = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
-      const sc = o.scale.x + (FIG - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
+      o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
+      const want = FIG * (this.hoverUnit === id ? 1.06 : 1);
+      const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
-    if (!this.reduced.matches) for (const g of this.gates.values()) g.rotation.y = t * 0.4;
-    if (this.goal) {
-      const step = this.goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3.2));
-      this.controls.target.add(step); this.camera.position.add(step);
-      if (step.lengthSq() < 1e-6) this.goal = null;
+    for (const [area, g] of this.gates) {
+      if (!calm) g.rotation.y = t * 0.4;
+      if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
+      else g.scale.setScalar(1);
+      // controlled Gates breathe sparks in the controller's colour
+      if (!calm && g.userData.color && this.sparks.filter((p) => p.gate === area).length < 12 && Math.random() < dt * 8) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: g.userData.color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sp.scale.setScalar(0.07); sp.position.copy(g.position).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, 0.1, (Math.random() - 0.5) * 0.9));
+        this.scene.add(sp); this.sparks.push({ gate: area, obj: sp, t: 0 });
+      }
     }
+    for (const p of this.sparks) { p.t += dt; p.obj.position.y += dt * 0.55; (p.obj.material as THREE.SpriteMaterial).opacity = Math.max(0, 0.9 - p.t / 1.6); }
+    for (const p of this.sparks.filter((q) => q.t > 1.6 || !this.gates.has(q.gate))) { this.scene.remove(p.obj); p.obj.material.dispose(); }
+    this.sparks = this.sparks.filter((q) => q.t <= 1.6 && this.gates.has(q.gate));
+    for (const w of this.shock) { w.t += dt; w.obj.scale.setScalar(1 + w.t * 3); (w.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - w.t * 1.8); }
+    for (const w of this.shock.filter((q) => q.t > 0.5)) this.scene.remove(w.obj);
+    this.shock = this.shock.filter((q) => q.t <= 0.5);
+    for (const [i, c] of this.candles.entries()) c.intensity = 26 * (1 + 0.06 * Math.sin(t * 7.3 + i * 2) + 0.04 * Math.sin(t * 13.1 + i));
+    if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
+    if (this.tween) {
+      const tw = this.tween; tw.t += dt; const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);
+      if (k >= 1) this.tween = null;
+    }
+    if (this.punch > 0) { this.punch = Math.max(0, this.punch - dt / 0.4); this.camera.fov = 38 - 3 * Math.sin(this.punch * Math.PI); this.camera.updateProjectionMatrix(); }
     this.controls.update();
     this.renderer.render(this.scene, this.camera); this.paintRoutes();
     this.onFrame?.();

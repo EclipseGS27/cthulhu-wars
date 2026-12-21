@@ -2,7 +2,10 @@
 import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
-import { play } from './audio';
+import { play, duck } from './audio';
+import { ember, burst } from './juice';
+
+export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
 let cineTimer = 0;
 export function titleCard(text: string, sub: string, color: string, kind = '') {
@@ -16,7 +19,8 @@ export function titleCard(text: string, sub: string, color: string, kind = '') {
   cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'big' ? 2600 : 1700);
 }
 
-export function moments(prev: GameState, cur: GameState, flyTo: (a: AreaId) => void) {
+export function moments(prev: GameState, cur: GameState, st: Stage) {
+  const flyTo = st.flyTo;
   const was = prev.units, now = cur.units;
   let sound: Parameters<typeof play>[0] | null = null;
   const awakened: { f: FactionId; type: string; area: AreaId }[] = [];
@@ -45,8 +49,8 @@ export function moments(prev: GameState, cur: GameState, flyTo: (a: AreaId) => v
   }
   if (awakened.length) {
     const g = awakened[0];
-    play('roar'); setTimeout(() => play('battle', 0.7), 120);
-    flyTo(g.area);
+    play('roar'); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
+    flyTo(g.area, 0.7); st.punch();
     titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
     return;
   }
@@ -58,10 +62,11 @@ export function moments(prev: GameState, cur: GameState, flyTo: (a: AreaId) => v
   if (newBooks.length) {
     play('book');
     const b = newBooks[0];
+    setTimeout(() => burst(st.pip(b.f)), 350);
     titleCard(b.x.replace(/([a-z])([A-Z])/g, '$1 $2'), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
     return;
   }
-  if (cur.battle && !prev.battle) { sound = 'battle'; flyTo(cur.battle.area); }
+  if (cur.battle && !prev.battle) { sound = 'battle'; duck(-8, 6000); }
   else if (removed && (cur.battle || prev.battle)) sound = 'kill';
   else if (captured) sound = 'whisper';
   else if (submerged) sound = 'submerge';
@@ -71,7 +76,18 @@ export function moments(prev: GameState, cur: GameState, flyTo: (a: AreaId) => v
   else if (moved && (cur.battle || prev.battle)) sound = 'pain';
   else if (moved) sound = 'move';
   else if (removed) sound = 'kill';
-  if (cur.phase === 'doom' && prev.phase !== 'doom') sound = 'doom';
+  if (cur.phase === 'doom' && prev.phase !== 'doom') {
+    // Doom phase: an ember flies from every controlled Gate to its faction's marker on the Altar
+    titleCard('Doom Phase', `Turn ${cur.turn}`, '#a3242b');
+    play('doom'); duck(-4, 2400);
+    let step = 0;
+    for (const f of cur.seats) {
+      const gates = cur.gates.filter((g) => g.controller && cur.units[g.controller].faction === f);
+      gates.slice(0, 10).forEach((g, i) => { const p = st.gateAt(g.area); ember(p.x, p.y, st.marker(f), FACTIONS[f].color, 900 + i * 120 + step * 300, () => play('click', 0.5, p.x, 1 + 0.05 * i)); });
+      if (gates.length) step++;
+    }
+    return;
+  }
   else if (cur.turn !== prev.turn) sound = 'turn';
   if (sound) play(sound);
 }
