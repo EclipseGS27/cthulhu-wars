@@ -1,5 +1,5 @@
 import type { FactionId, ReqId, SpellbookId, UnitType } from './data';
-import type { AreaId } from './map';
+import type { AreaId, MapId } from './map';
 
 export type Loc = AreaId | 'pool' | 'captured' | 'submerged';
 
@@ -67,6 +67,7 @@ export type Prompt =
 
 export interface GameState {
   rng: number;
+  map: MapId;
   diceQueue?: number[];
   seats: FactionId[];
   f: Record<string, FactionState>;

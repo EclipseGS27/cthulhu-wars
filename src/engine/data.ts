@@ -1,4 +1,4 @@
-import type { AreaId } from './map';
+import type { AreaId, MapId } from './map';
 
 export type FactionId = 'GC' | 'CC' | 'BG' | 'YS';
 export type UnitKind = 'cultist' | 'monster' | 'goo';
@@ -63,7 +63,7 @@ export interface FactionDef {
   id: FactionId;
   name: string;
   color: string;
-  start: AreaId;
+  start: Record<MapId, AreaId>;
   units: UnitType[];
   spellbooks: SpellbookId[];
   reqs: { id: ReqId; text: string }[];
@@ -72,7 +72,7 @@ export interface FactionDef {
 
 export const FACTIONS: Record<FactionId, FactionDef> = {
   GC: {
-    id: 'GC', name: 'Great Cthulhu', color: '#3fa34d', start: 'SouthPacific', implemented: true,
+    id: 'GC', name: 'Great Cthulhu', color: '#3fa34d', start: { '3p': 'SouthPacific', '4p': 'SouthPacific' }, implemented: true,
     units: ['Acolyte', 'DeepOne', 'Shoggoth', 'Starspawn', 'Cthulhu'],
     spellbooks: ['Devolve', 'Absorb', 'Regenerate', 'Submerge', 'Dreams', 'YhaNthlei'],
     reqs: [
@@ -85,7 +85,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     ],
   },
   CC: {
-    id: 'CC', name: 'Crawling Chaos', color: '#2f6fd6', start: 'SouthAsia', implemented: true,
+    id: 'CC', name: 'Crawling Chaos', color: '#2f6fd6', start: { '3p': 'Asia', '4p': 'SouthAsia' }, implemented: true,
     units: ['Acolyte', 'Nightgaunt', 'FlyingPolyp', 'HuntingHorror', 'Nyarlathotep'],
     spellbooks: ['Abduct', 'Invisibility', 'SeekAndDestroy', 'Madness', 'Emissary', 'ThousandForms'],
     reqs: [
@@ -98,7 +98,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     ],
   },
   BG: {
-    id: 'BG', name: 'Black Goat', color: '#c0392b', start: 'WestAfrica', implemented: true,
+    id: 'BG', name: 'Black Goat', color: '#c0392b', start: { '3p': 'Africa', '4p': 'WestAfrica' }, implemented: true,
     units: ['Acolyte', 'Ghoul', 'Fungi', 'DarkYoung', 'ShubNiggurath'],
     spellbooks: ['Frenzy', 'Necrophagy', 'Ghroth', 'RedSign', 'BloodSacrifice', 'ThousandYoung'],
     reqs: [
@@ -111,7 +111,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     ],
   },
   YS: {
-    id: 'YS', name: 'Yellow Sign', color: '#e0b31b', start: 'Europe', implemented: true,
+    id: 'YS', name: 'Yellow Sign', color: '#e0b31b', start: { '3p': 'Europe', '4p': 'Europe' }, implemented: true,
     units: ['Acolyte', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
     spellbooks: ['Passion', 'Zingaya', 'Shriek', 'ScreamingDead', 'HeWhoMustNotBeNamed', 'ThirdEye'],
     reqs: [

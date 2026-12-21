@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { activePrompt, apply, createGame, preOptions, type Command } from '../src/engine/engine';
 import { FACTIONS, ritualTrack, UNIT_DEFS, type FactionId } from '../src/engine/data';
-import { ADJ, AREA_IDS, type AreaId } from '../src/engine/map';
+import { MAPS, type AreaId } from '../src/engine/map';
+const ADJ = MAPS['4p'].adj; const AREA_IDS = MAPS['4p'].areas; // most tests use 2/4-faction games
 import type { GameState } from '../src/engine/types';
 
 function act(s: GameState, f: FactionId, c: Command): GameState {
@@ -36,7 +37,7 @@ describe('setup and power', () => {
   it('starts each faction with 6 Cultists and a Gate; 8 Power; GC first', () => {
     const s = createGame(['GC', 'CC', 'BG', 'YS']);
     for (const f of ['GC', 'CC', 'BG', 'YS'] as FactionId[]) {
-      expect(units(s, f, 'Acolyte', FACTIONS[f].start).length).toBe(6);
+      expect(units(s, f, 'Acolyte', FACTIONS[f].start['4p']).length).toBe(6);
       expect(s.f[f].power).toBe(8);
     }
     expect(s.first).toBe('GC');
@@ -363,7 +364,7 @@ describe('Black Goat', () => {
     let s = createGame(['BG', 'YS', 'CC'], 3);
     s = act(s, 'BG', { type: 'direction', dir: 1 });
     s.f.BG.spellbooks = ['Ghroth']; s.f.BG.reqsMet = ['BG_Areas4'];
-    put(s, 'BG', 'Fungi', 'WestAfrica'); put(s, 'BG', 'Fungi', 'Arabia'); put(s, 'BG', 'Fungi', 'Europe');
+    put(s, 'BG', 'Fungi', 'Africa'); put(s, 'BG', 'Fungi', 'Asia'); put(s, 'BG', 'Fungi', 'Europe'); // 3 factions: 3-player map
     s.diceQueue = [3];
     s = act(s, 'BG', { type: 'ghroth' });
     expect(activePrompt(s)).toMatchObject({ kind: 'ghrothPledge', faction: 'YS', need: 3 });
@@ -373,7 +374,7 @@ describe('Black Goat', () => {
     s = act(s, 'BG', { type: 'ghrothAssign', counts: { CC: 2 } });
     s = act(s, 'YS', { type: 'loseAcolytes', units: ['YS-Acolyte-6'] });
     s = act(s, 'CC', { type: 'loseAcolytes', units: ['CC-Acolyte-5', 'CC-Acolyte-6'] });
-    expect(units(s, 'CC', 'Acolyte', 'SouthAsia').length).toBe(4);
+    expect(units(s, 'CC', 'Acolyte', 'Asia').length).toBe(4);
   });
   it('Necrophagy adds a Pain to both sides from a Ghoul elsewhere', () => {
     let s = createGame(['GC', 'BG'], 2);

@@ -6,7 +6,14 @@ Milestone 1: a server-authoritative rules engine in TypeScript. No graphics yet.
 npm install
 npm test          # 86 tests, including 65 random full games (25 GC vs CC, 40 with all four factions)
 npm run typecheck
+npm run dev       # hotseat prototype in the browser (http://localhost:5173)
 ```
+
+## Hotseat prototype (`ui/`)
+Milestone 2: everyone plays on one screen. Board art comes from `reference/` (local only).
+3 factions use the 3-player map (13 Areas); 2 and 4 factions use the 4-player map (West 3P + East 5P, 17 Areas).
+Click an Area to see its Units and the legal Actions there. Tick Units, click a destination to plan a Move, then Confirm.
+Undo steps back one decision. The game autosaves in the browser.
 
 ## Layout
 - `src/engine/map.ts` Earth map, 2/4-player layout (West 3P side, East 5P side), 17 Areas and adjacency.

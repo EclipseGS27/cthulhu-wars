@@ -1,5 +1,5 @@
 import { ELDER_SIGN_MIX, FACTIONS, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
-import { ADJ, AREAS, AREA_IDS, isArea, within, type AreaId } from './map';
+import { AREAS, MAPS, isArea, mapForPlayers, within, type AreaId, type MapDef } from './map';
 import type { BattleState, FactionState, GameState, Prompt, Side, Unit } from './types';
 
 // ---------------------------------------------------------------- commands
@@ -81,7 +81,7 @@ const d6 = (s: GameState) => (s.diceQueue?.length ? s.diceQueue.shift()! : 1 + M
 export function createGame(seats: FactionId[], seed = 1): GameState {
   need(seats.length >= 2 && new Set(seats).size === seats.length, 'need 2+ distinct factions');
   const s: GameState = {
-    rng: seed >>> 0, seats: [...seats], f: {}, units: {}, gates: [], turn: 1, phase: 'first',
+    rng: seed >>> 0, map: mapForPlayers(seats.length), seats: [...seats], f: {}, units: {}, gates: [], turn: 1, phase: 'first',
     first: seats.includes('GC') ? 'GC' : seats[0], direction: 1,
     ritual: { track: ritualTrack(seats.length), pos: 0, instantDeath: false },
     elderPool: [], current: null, turnState: { mainDone: false, battled: [], acted: false, ended: false, chained: false, passion: false },
@@ -92,13 +92,13 @@ export function createGame(seats: FactionId[], seed = 1): GameState {
   for (const [v, n] of Object.entries(ELDER_SIGN_MIX)) for (let i = 0; i < n; i++) s.elderPool.push(Number(v));
   for (let i = s.elderPool.length - 1; i > 0; i--) { const j = Math.floor(rand(s) * (i + 1)); [s.elderPool[i], s.elderPool[j]] = [s.elderPool[j], s.elderPool[i]]; }
   for (const fid of seats) {
-    const def = FACTIONS[fid];
+    const def = FACTIONS[fid], start = def.start[s.map];
     s.f[fid] = { id: fid, power: 0, doom: 0, elderSigns: [], revealed: 0, spellbooks: [], reqsMet: [], awakened: {} };
     for (const t of def.units) for (let i = 0; i < UNIT_DEFS[t].count; i++) {
       const id = `${fid}-${t}-${i + 1}`;
-      s.units[id] = { id, faction: fid, type: t, loc: t === 'Acolyte' ? def.start : 'pool' };
+      s.units[id] = { id, faction: fid, type: t, loc: t === 'Acolyte' ? start : 'pool' };
     }
-    s.gates.push({ area: def.start, controller: `${fid}-Acolyte-1` });
+    s.gates.push({ area: start, controller: `${fid}-Acolyte-1` });
   }
   log(s, `Game created: ${seats.map((x) => FACTIONS[x].name).join(', ')}`);
   gatherPower(s);
@@ -109,6 +109,7 @@ export function createGame(seats: FactionId[], seed = 1): GameState {
 // ---------------------------------------------------------------- helpers
 
 const log = (s: GameState, m: string) => { s.log.push(m); };
+export const M = (s: GameState): MapDef => MAPS[s.map];
 const F = (s: GameState, id: FactionId): FactionState => s.f[id] ?? fail(`faction ${id} not in game`);
 const has = (s: GameState, id: FactionId, b: SpellbookId) => !!s.f[id]?.spellbooks.includes(b);
 const kind = (u: Unit) => UNIT_DEFS[u.type].kind;
@@ -330,7 +331,7 @@ function turnShouldEnd(s: GameState): boolean {
   if (!ts.mainDone) return false;
   // main action done: hold the turn open only if an Unlimited Action is meaningfully available
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
-  const canBattle = f.spellbooks.length === 6 && AREA_IDS.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
+  const canBattle = f.spellbooks.length === 6 && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
   return !(canControl || canBattle);
 }
 
@@ -567,7 +568,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         need(u.faction === fid && onMap(u), 'invalid Unit');
         need(!ids.has(u.id), 'a Unit moves once per Action'); ids.add(u.id);
         need(isArea(m.to), 'bad destination');
-        const reach = fid === 'CC' ? within(u.loc as AreaId, 2) : new Set(ADJ[u.loc as AreaId]);
+        const reach = fid === 'CC' ? within(M(s), u.loc as AreaId, 2) : new Set(M(s).adj[u.loc as AreaId]);
         need(reach.has(m.to), `${u.type} cannot reach ${m.to}`);
       }
       pay(cmd.moves.length);
@@ -699,9 +700,9 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         s.desecrated.push(area);
         log(s, `The King DESECRATES ${AREAS[area].name} (rolled ${roll} vs ${n})`);
         const groups: [ReqId, AreaId[]][] = [
-          ['YS_DesecrateEurasia', ['Europe', 'Arabia', 'NorthAsia', 'SouthAsia']],
+          ['YS_DesecrateEurasia', ['Europe', 'Asia', 'Arabia', 'NorthAsia', 'SouthAsia']],
           ['YS_DesecrateAmericas', ['NorthAmerica', 'SouthAmerica']],
-          ['YS_DesecrateSouth', ['WestAfrica', 'EastAfrica', 'Australia']],
+          ['YS_DesecrateSouth', ['Africa', 'WestAfrica', 'EastAfrica', 'Australia']],
         ];
         for (const [r, as] of groups) if (as.includes(area)) s.events.push({ faction: fid, req: r });
         if (thirdEye) gainElder(s, fid);
@@ -737,7 +738,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(!ts.chained, 'no second chained Action'); main();
       need(has(s, fid, 'ScreamingDead'), 'needs The Screaming Dead');
       const king = unitsOf(s, fid).find((u) => u.type === 'KingInYellow' && onMap(u)) ?? fail('the King must be on the map');
-      need(ADJ[king.loc as AreaId].includes(cmd.to), 'move to an adjacent Area');
+      need(M(s).adj[king.loc as AreaId].includes(cmd.to), 'move to an adjacent Area');
       for (const id of cmd.undead) { const u = U(s, id); need(u.type === 'Undead' && u.faction === fid && u.loc === king.loc, 'Undead must be with the King'); }
       pay(1);
       for (const id of [king.id, ...cmd.undead]) placeUnit(s, s.units[id], cmd.to);
@@ -988,7 +989,7 @@ function extraPainCandidates(s: GameState, b: BattleState, side: Side): Unit[] {
 
 function retreatDests(s: GameState, b: BattleState, side: Side): AreaId[] {
   const enemy = sideFaction(b, otherSide(side));
-  return ADJ[b.area].filter((a) => unitsIn(s, a, enemy).length === 0);
+  return M(s).adj[b.area].filter((a) => unitsIn(s, a, enemy).length === 0);
 }
 
 function finishBattle(s: GameState) {
