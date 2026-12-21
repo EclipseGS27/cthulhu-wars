@@ -105,7 +105,7 @@ export class BoardScene {
     this.camera.position.set(0, 21, 15);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, minDistance: 6, maxDistance: 34, minPolarAngle: 0.15, maxPolarAngle: 1.15, screenSpacePanning: false });
-    this.controls.target.set(0, 0, 0.8);
+    this.controls.target.set(0, 0, 1.9); // board sits above the action dock
 
     this.scene.add(new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7));
     const key = new THREE.DirectionalLight('#ffe2b8', 2.2);
@@ -278,6 +278,17 @@ export class BoardScene {
     for (const [id, f] of this.figs) if (!live.has(id)) f.dying = true;
   }
 
+  private goal: THREE.Vector3 | null = null;
+  onFrame: (() => void) | null = null;
+  /** Glide the camera (target and eye together) to an Area. */
+  flyTo(a: AreaId) { if (!this.mapId) return; const p = this.toWorld(a); this.goal = new THREE.Vector3(p.x, 0, p.z + 0.6); }
+  /** Screen position of an Area's label anchor (lower edge of its zone, clear of the standees). */
+  labelAt(a: AreaId) {
+    const [x, y, , h] = zone(this.mapId!, a);
+    const p = point(x, y + h * 0.95 + 5); p.y = 0.05; p.project(this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: ((p.x + 1) / 2) * r.width + r.left, y: ((1 - p.y) / 2) * r.height + r.top, visible: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 };
+  }
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
@@ -344,8 +355,14 @@ export class BoardScene {
       const sc = o.scale.x + (FIG - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     if (!this.reduced.matches) for (const g of this.gates.values()) g.rotation.y = t * 0.4;
+    if (this.goal) {
+      const step = this.goal.clone().sub(this.controls.target).multiplyScalar(Math.min(1, dt * 3.2));
+      this.controls.target.add(step); this.camera.position.add(step);
+      if (step.lengthSq() < 1e-6) this.goal = null;
+    }
     this.controls.update();
     this.renderer.render(this.scene, this.camera); this.paintRoutes();
+    this.onFrame?.();
   }
 }
 

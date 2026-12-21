@@ -1,0 +1,77 @@
+// Moments: reads the difference between two game states and plays sound, title cards and camera moves.
+import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
+import { AREAS, isArea, type AreaId } from '../src/engine/map';
+import type { GameState } from '../src/engine/types';
+import { play } from './audio';
+
+let cineTimer = 0;
+export function titleCard(text: string, sub: string, color: string, kind = '') {
+  let el = document.getElementById('cine');
+  if (!el) { el = document.createElement('div'); el.id = 'cine'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
+  el.className = kind;
+  el.style.setProperty('--c', color);
+  el.innerHTML = `<div class="veil"></div><div class="words"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
+  void el.offsetWidth; el.classList.add('show');
+  clearTimeout(cineTimer);
+  cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'big' ? 2600 : 1700);
+}
+
+export function moments(prev: GameState, cur: GameState, flyTo: (a: AreaId) => void) {
+  const was = prev.units, now = cur.units;
+  let sound: Parameters<typeof play>[0] | null = null;
+  const awakened: { f: FactionId; type: string; area: AreaId }[] = [];
+  let summoned = 0, recruited = 0, moved = 0, removed = 0, captured = 0, submerged = 0;
+  for (const id in now) {
+    const a = was[id], b = now[id];
+    if (!a || a.loc === b.loc) continue;
+    const kind = UNIT_DEFS[b.type].kind;
+    if (a.loc === 'pool' && isArea(b.loc)) {
+      if (kind === 'goo') awakened.push({ f: b.faction, type: b.type, area: b.loc });
+      else if (kind === 'monster') summoned++; else recruited++;
+    } else if (isArea(a.loc) && isArea(b.loc)) moved++;
+    else if (isArea(a.loc) && b.loc === 'pool') removed++;
+    else if (b.loc === 'captured') captured++;
+    else if (b.loc === 'submerged') submerged++;
+  }
+  const newBooks = cur.seats.flatMap((f) => cur.f[f].spellbooks.filter((x) => !prev.f[f].spellbooks.includes(x)).map((x) => ({ f, x })));
+  const ritual = cur.ritual.pos !== prev.ritual.pos || cur.ritual.instantDeath !== prev.ritual.instantDeath;
+  const ritualist = ritual ? cur.seats.find((f) => cur.f[f].power < prev.f[f].power && cur.f[f].doom > prev.f[f].doom) : undefined;
+
+  if (cur.phase === 'over' && prev.phase !== 'over') {
+    play('victory');
+    const w = cur.winners ?? [];
+    titleCard(w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} triumphs` : 'Humanity endures', w.length ? 'The stars are right' : 'No god held all six Spellbooks', w.length ? FACTIONS[w[0]].color : '#e8e2d4', 'big');
+    return;
+  }
+  if (awakened.length) {
+    const g = awakened[0];
+    play('roar'); setTimeout(() => play('battle', 0.7), 120);
+    flyTo(g.area);
+    titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
+    return;
+  }
+  if (ritual) {
+    play('ritual');
+    titleCard('Ritual of Annihilation', ritualist ? `${FACTIONS[ritualist].name} · the next Ritual costs more` : '', ritualist ? FACTIONS[ritualist].color : '#a3242b', 'big');
+    return;
+  }
+  if (newBooks.length) {
+    play('book');
+    const b = newBooks[0];
+    titleCard(b.x.replace(/([a-z])([A-Z])/g, '$1 $2'), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
+    return;
+  }
+  if (cur.battle && !prev.battle) { sound = 'battle'; flyTo(cur.battle.area); }
+  else if (removed && (cur.battle || prev.battle)) sound = 'kill';
+  else if (captured) sound = 'whisper';
+  else if (submerged) sound = 'submerge';
+  else if (cur.gates.length > prev.gates.length) sound = 'gate';
+  else if (summoned) sound = 'summon';
+  else if (recruited) sound = 'recruit';
+  else if (moved && (cur.battle || prev.battle)) sound = 'pain';
+  else if (moved) sound = 'move';
+  else if (removed) sound = 'kill';
+  if (cur.phase === 'doom' && prev.phase !== 'doom') sound = 'doom';
+  else if (cur.turn !== prev.turn) sound = 'turn';
+  if (sound) play(sound);
+}
