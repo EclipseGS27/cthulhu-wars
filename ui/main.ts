@@ -54,7 +54,7 @@ const BOOK_TEXT: Record<SpellbookId, string> = {
 const SAVE_KEY = 'cw-hotseat-v1';
 let s: GameState | null = null;
 let history: GameState[] = [];
-const ui = { sel: null as AreaId | null, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[], err: '', peek: false };
+const ui = { confirmNew: false, sel: null as AreaId | null, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[], err: '', peek: false };
 
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ s, history: history.slice(-50) })); } catch { /* storage unavailable */ } }
 function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch { return false; } }
@@ -99,10 +99,11 @@ function renderSetup() {
     <h2>Cthulhu Wars - hotseat prototype</h2>
     <p class="muted">Pick 2 to 4 factions. 3 factions use the 3-player map; 2 and 4 use the 4-player map.</p>
     ${all.map((f) => `<label class="row"><input type="checkbox" id="f-${f}" checked> ${fname(f)}</label>`).join('')}
+    ${ui.err ? `<div class="err">${esc(ui.err)}</div>` : ''}
     <div class="row">Seed <input id="seed" value="${Math.floor(Math.random() * 1e6)}" size="8"></div>
     <div class="row">${btn('Start game', () => {
       const seats = all.filter((f) => (document.getElementById('f-' + f) as HTMLInputElement).checked);
-      if (seats.length < 2) return alert('Pick at least 2 factions');
+      if (seats.length < 2) { ui.err = 'Pick at least 2 factions'; return renderSetup(); }
       s = createGame(seats, Number(val('seed')) || 1); history = []; save(); render();
     }, 'primary')}${hasSave() ? btn('Continue saved game', () => { if (load()) render(); }) : ''}</div></div>`;
 }
@@ -167,8 +168,10 @@ function renderSide(p?: Prompt) {
     ${p?.kind === 'action' && S.f.GC?.spellbooks.includes('Devolve') && ui.sel && unitsAt(ui.sel, 'GC').some((u) => u.type === 'Acolyte')
       ? btn('GC: Devolve an Acolyte here', () => send('GC', { type: 'devolve', units: [unitsAt(ui.sel!, 'GC').find((u) => u.type === 'Acolyte')!.id] })) : ''}
     ${p?.faction ? btn('Peek Elder Signs', () => { ui.peek = !ui.peek; render(); }) : ''}
-    ${S.phase !== 'over' ? S.seats.filter((f) => S.f[f].elderSigns.length).map((f) => btn(`Reveal ${f}`, () => { if (confirm(`Reveal all of ${FACTIONS[f].name}'s Elder Signs?`)) send(f, { type: 'revealElderSigns' }); })).join('') : ''}
-    ${btn('New game', () => { if (confirm('Abandon this game?')) { s = null; history = []; try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } render(); } }, 'danger')}</div>`;
+    ${S.phase !== 'over' ? S.seats.filter((f) => S.f[f].elderSigns.length).map((f) => btn(`Reveal ${f} Elder Signs`, () => send(f, { type: 'revealElderSigns' }))).join('') : ''}
+    ${ui.confirmNew
+      ? btn('Yes, abandon this game', () => { ui.confirmNew = false; s = null; history = []; try { localStorage.removeItem(SAVE_KEY); } catch { /* ignore */ } render(); }, 'danger') + btn('Keep playing', () => { ui.confirmNew = false; render(); })
+      : btn('New game', () => { ui.confirmNew = true; render(); }, 'danger')}</div>`;
   return `${head}${facts}${books}<h3>Decision</h3><div class="prompt">${p ? renderPrompt(p) : ''}${ui.err ? `<div class="err">${esc(ui.err)}</div>` : ''}</div>
     ${renderAreaPanel(p)}<h3>Tools</h3>${tools}
     <h3>Log</h3><div class="log">${S.log.slice(-40).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>`;
@@ -342,7 +345,7 @@ function renderActions(f: FactionId): string {
     const ids = [...ui.picked].filter((id) => S.units[id].type === 'Acolyte');
     if (ids.length) offer(`Devolve ${ids.length} ticked Acolyte(s)`, { type: 'devolve', units: ids });
   }
-  out.push('<div class="row">' + (legal(f, { type: 'endTurn' }) ? btn('End turn', () => send(f, { type: 'endTurn' }), 'primary') : '') + btn('Pass (lose all Power)', () => { if (confirm('Pass and drop to 0 Power?')) send(f, { type: 'pass' }); }, 'danger') + '</div>');
+  out.push('<div class="row">' + (legal(f, { type: 'endTurn' }) ? btn('End turn', () => send(f, { type: 'endTurn' }), 'primary') : '') + btn('Pass (lose all Power)', () => send(f, { type: 'pass' }), 'danger') + '</div>');
   if (!a) out.unshift('<div class="muted">Select an Area for local actions.</div>');
   return out.join(' ');
 }
