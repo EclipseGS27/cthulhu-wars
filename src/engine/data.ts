@@ -76,7 +76,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     units: ['Acolyte', 'DeepOne', 'Shoggoth', 'Starspawn', 'Cthulhu'],
     spellbooks: ['Devolve', 'Absorb', 'Regenerate', 'Submerge', 'Dreams', 'YhaNthlei'],
     reqs: [
-      { id: 'GC_FirstDoom', text: 'First Doom phase of the game (also gain an Elder Sign)' },
+      { id: 'GC_FirstDoom', text: 'First Doom phase of the game, on turn 2 (also gain an Elder Sign)' },
       { id: 'GC_StarsAreRight', text: 'Doom phase in which you have 5 Spellbooks (also gain an Elder Sign)' },
       { id: 'GC_OceanGates', text: 'Control 3 Gates in Ocean Areas, or 4 Gates exist in Ocean Areas' },
       { id: 'GC_Kill1', text: 'Kill and/or Devour an enemy Unit in a single Battle' },

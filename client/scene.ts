@@ -21,7 +21,7 @@ const geo = {
   tent: new THREE.ConeGeometry(0.035, 0.28, 6), wing: new THREE.ConeGeometry(0.12, 0.42, 3),
   base: new THREE.CylinderGeometry(0.16, 0.18, 0.04, 20), bigBase: new THREE.CylinderGeometry(0.42, 0.46, 0.06, 32),
   disk: new THREE.CylinderGeometry(0.16, 0.16, 0.04, 6), crown: new THREE.TorusGeometry(0.1, 0.025, 6, 12),
-  torus: new THREE.TorusGeometry(0.3, 0.05, 10, 32), ring: new THREE.RingGeometry(0.75, 0.95, 48),
+  torus: new THREE.TorusGeometry(0.55, 0.085, 12, 40), ring: new THREE.RingGeometry(0.75, 0.95, 48),
 };
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();

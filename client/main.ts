@@ -4,7 +4,7 @@ import {guide,held,ledger,patron,portrait} from './ledger';
 import { codex } from './codex';
 import { seal } from "./seals";
 // Game client: 3D board + HUD over the rules engine (hotseat for now; the server will slot in at apply()).
-import { activePrompt, apply, createGame, M, preOptions, type Command } from '../src/engine/engine';
+import { activePrompt, apply, combatOf, createGame, M, preOptions, type Command } from '../src/engine/engine';
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
 import { AREAS, isArea, within, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
@@ -50,12 +50,34 @@ function send(f: FactionId, cmd: Command) {
   ui.picked.clear();
   save(); render();
   if(newRoll && s.lastRoll)showRoll(s.lastRoll);
+  announce(history[history.length-1], s);
+}
+
+// Phase and hand-off banner: new turn (with the Power gathered), Doom phase, and whose decision it is now.
+let bannerTimer = 0;
+function announce(prev: GameState, cur: GameState) {
+  const lines: string[] = [];
+  if (cur.turn !== prev.turn) {
+    lines.push(`<b>Turn ${cur.turn}</b> · Power gathered: ${cur.seats.map((x) => `<span style="color:${C(x)}">${FACTIONS[x].name} ${cur.f[x].power}</span>`).join(' · ')}`);
+  }
+  if (cur.phase === 'doom' && prev.phase !== 'doom') lines.push(`<b>Doom phase</b> · ${cur.seats.map((x) => `${FACTIONS[x].name} +${cur.f[x].doom - prev.f[x].doom} Doom`).join(' · ')}`);
+  const a = activePrompt(prev), b = activePrompt(cur);
+  const af = a && 'faction' in a ? a.faction : null, bf = b && 'faction' in b ? b.faction : null;
+  if (bf && bf !== af) lines.push(`<span style="color:${C(bf)}">${FACTIONS[bf].name}</span> to decide`);
+  if (!lines.length) return;
+  let el = document.getElementById('banner');
+  if (!el) { el = document.createElement('div'); el.id = 'banner'; el.setAttribute('role', 'status'); document.body.append(el); }
+  el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+  el.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => el!.classList.remove('show'), 2600);
 }
 const legal = (f: FactionId, cmd: Command) => apply(s!, f, cmd).ok;
 
 // ---------------------------------------------------------------- helpers
 
 let H: (() => void)[] = [];
+const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const on = (fn: () => void) => `data-h="${H.push(fn) - 1}"`;
 const B = (label: string, fn: () => void, cls = '', sub = '') => `<button class="${cls}" ${on(fn)}>${label}${sub}</button>`;
@@ -150,7 +172,7 @@ function setup() {
   const n = ui.setup.size;
   return `<div id="setup"><div class="mbox"><div class="edition">✦ &nbsp; THE DROWNED ATLAS &nbsp; ✦</div><h1>Cthulhu Wars</h1><div class="muted">Choose two to four factions for local play</div>
     <div class="pick">${all.map((f) => `<button class="${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); render(); })}>${portrait(f,patron[f])}${seal(f)}<span class="nm">${FACTIONS[f].name}</span><span class="muted">${{ GC: 'Destruction from the deep', CC: 'Opportunist of a thousand masks', BG: 'Fertile, entrenched, everywhere', YS: 'Nomad king of desecration' }[f]}</span></button>`).join('')}</div>
-    <div class="muted">${n < 2 ? 'Pick at least two.' : n === 3 ? '3 factions: 3-player Earth map.' : '2 or 4 factions: 4-player Earth map.'}</div>
+    <div class="muted">${n < 2 ? 'Pick at least two.' : n === 3 ? '3 factions: the 13-region Earth.' : '2 or 4 factions: the 17-region Earth.'}</div>
     <div class="row" style="justify-content:center;margin-top:14px">
       ${n >= 2 ? B(medal('sail')+'Begin game', () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; save(); render(); }, 'main') : ''}
       ${hasSave ? B('Continue', () => { load(); render(); }) : ''}${B(medal('rules')+'How to play', () => openCodex(), 'ghost')}</div></div></div>`;
@@ -234,15 +256,15 @@ function top() {
     const stat=(key:Parameters<typeof glyph>[0],label:string,n:number)=>`<span title="${label}" aria-label="${label} ${n}">${glyph(key)}<b>${n}</b></span>`;
     return `<button class="fc ${cur?'on':''}" style="--c:${C(f)}" title="Inspect ${FACTIONS[f].name}" ${on(()=>inspect(f))}>
       <div class="sig">${seal(f)}</div><div class="nm">${FACTIONS[f].name} <span class="open">›</span></div>
-      <div class="stats"><span>${glyph("power")}Power <b>${st.power}</b></span><span>${glyph("doom")}Doom <b>${st.doom}</b></span>${stat('gate','Controlled Gates',held(s!,f).length)}${stat('sign','Elder Signs',st.elderSigns.length)}</div>
-      <div class="books" aria-label="${books} of 6 Spellbooks">${Array.from({length:6},(_,i)=>`<i class="${i<books?'got':''}"></i>`).join('')}<strong>${books===6?'Eligible':books+'/6'}</strong></div></button>`;
+      <div class="stats"><span>${glyph("power")}Power <b>${st.power}</b></span><span>${glyph("doom")}Doom <b>${st.doom}</b></span>${stat('gate','Controlled Gates',held(s!,f).length)}${stat('sign','Elder Signs: hidden Doom worth 1 to 3 each. Reveal them any time.',st.elderSigns.length)}</div>
+      <div class="books" aria-label="${books} of 6 Spellbooks">${Array.from({length:6},(_,i)=>`<i class="${i<books?'got':''}"></i>`).join('')}<strong title="Spellbooks: all 6 are needed to win">${books===6?'Can win':books+'/6 Spellbooks'}</strong></div></button>`;
   }).join('')}</div>`;
 }
 
 function turnBox() {
   const r = s!.ritual;
   return `<div id="turn"><div class="title">Turn ${s!.turn}</div><div class="ph">${PHASE[s!.phase]} ${s!.direction===1?"↻":"↺"} · First: ${FACTIONS[s!.first].name}</div>
-    <div class="ritual" title="Ritual of Annihilation cost">${glyph('ritual')}${r.track.map((v, i) => `<span class="${r.instantDeath ? 'past' : i === r.pos ? 'now' : i < r.pos ? 'past' : ''}">${v}</span>`).join('')}<span class="${r.instantDeath ? 'now' : ''}" title="Instant Death">${medal('kill')}</span></div></div>`;
+    <div class="ritcap">Ritual cost · next Ritual highlighted · skull = Instant Death</div><div class="ritual" title="Ritual of Annihilation cost">${glyph('ritual')}${r.track.map((v, i) => `<span class="${r.instantDeath ? 'past' : i === r.pos ? 'now' : i < r.pos ? 'past' : ''}">${v}</span>`).join('')}<span class="${r.instantDeath ? 'now' : ''}" title="Instant Death">${medal('kill')}</span></div></div>`;
 }
 
 function chronicle() {
@@ -276,20 +298,21 @@ function body(p: Prompt): string {
       const cost = S.ritual.instantDeath ? 10 : S.ritual.track[S.ritual.pos];
       const gates = S.gates.filter((g) => g.controller && S.units[g.controller].faction === f).length;
       const goos = Object.values(S.units).filter((u) => u.faction === f && UNIT_DEFS[u.type].kind === 'goo' && (isArea(u.loc) || u.loc === 'submerged')).length;
-      return modal(f, 'Ritual of Annihilation', `Pay ${cost} of your ${S.f[f].power} Power: +${gates} Doom and ${goos} Elder Sign(s). ${S.ritual.instantDeath?'Instant Death is active.':'Next cost · '+(S.ritual.track[S.ritual.pos+1]??'Instant Death')+'.'}${cost === 10 && !S.ritual.instantDeath ? ' This one triggers INSTANT DEATH: the game ends after this Doom phase.' : ''}`,
+      return modal(f, 'Ritual of Annihilation', `Pay ${cost} of your ${S.f[f].power} Power: +${gates} Doom and ${pl(goos,'Elder Sign')}. ${S.ritual.instantDeath?'Instant Death is active.':'Next cost · '+(S.ritual.track[S.ritual.pos+1]??'Instant Death')+'.'}${cost === 10 && !S.ritual.instantDeath ? ' This one triggers INSTANT DEATH: the game ends after this Doom phase.' : ''}`,
         `<div class="row" style="margin-top:12px">${S.f[f].power>=cost?B('Perform the Ritual', () => send(f, { type: 'ritual', perform: true }), 'main'):'<span class="err">Insufficient Power</span>'}${B('Not this turn', () => send(f, { type: 'ritual', perform: false }))}</div>`);
     }
     case 'pledge': return modal(f, 'The Thousand Forms', `Crawling Chaos rolled ${p.roll}. If the enemies together give up ${p.roll} Power, they pay it. Otherwise Crawling Chaos gains ${p.roll}.`,
       `<div class="row" style="margin-top:12px">You give <input id="amt" type="number" min="0" max="${Math.min(S.f[f].power, p.roll)}" value="0">${B('Pledge', () => send(f, { type: 'pledge', amount: Number(val('amt')) }), 'main')}</div>`);
-    case 'ghrothPledge': return modal(f, 'Ghroth', `The enemies of the Black Goat must lose ${p.need} Acolyte(s) between them. How many will you give?`,
+    case 'ghrothPledge': return modal(f, 'Ghroth', `The enemies of the Black Goat must lose ${pl(p.need,'Acolyte')} between them. How many will you give?`,
       `<div class="row" style="margin-top:12px"><input id="amt" type="number" min="0" value="0">${B('Offer', () => send(f, { type: 'ghrothPledge', amount: Number(val('amt')) }), 'main')}</div>`);
     case 'ghrothAssign': return modal(f, 'Ghroth', `Not enough was offered. Choose who loses the remaining ${p.need}.`,
       S.seats.filter((x) => x !== f).map((x) => `<div class="row"><span style="color:${C(x)};width:150px">${FACTIONS[x].name}</span><input id="g-${x}" type="number" min="0" value="0"></div>`).join('') +
       B('Assign', () => { const counts: Partial<Record<FactionId, number>> = {}; for (const x of S.seats) if (x !== f) counts[x] = Number(val('g-' + x)) || 0; send(f, { type: 'ghrothAssign', counts }); }, 'main'));
-    case 'loseAcolytes': return pickUnits(f, `Ghroth: lose ${p.count} Acolyte(s)`, mapUnits(f).filter((u) => u.type === 'Acolyte'), p.count, (ids) => send(f, { type: 'loseAcolytes', units: ids }));
+    case 'loseAcolytes': return pickUnits(f, `Ghroth: lose ${pl(p.count,'Acolyte')}`, mapUnits(f).filter((u) => u.type === 'Acolyte'), p.count, (ids) => send(f, { type: 'loseAcolytes', units: ids }));
     case 'chooseCaptive': {
       const what = { capture: 'is captured', dreams: 'is stolen by Dreams', zingaya: 'rises as Undead', avatar: 'trades places with Shub-Niggurath' }[p.reason];
       const us = unitsAt(p.area, f).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
+      if (us.length === 1) { const only = us[0].id; queueMicrotask(() => send(f, { type: 'chooseCaptive', unit: only })); }
       return dock(f, `Choose which of your Units in ${AREAS[p.area].name} ${what}`, `<div class="cards">${us.map((u) => card(name(u), '', null, () => send(f, { type: 'chooseCaptive', unit: u.id }))).join('')}</div>`);
     }
     case 'bloodSacrifice': return dock(f, 'Blood Sacrifice: give a Cultist for an Elder Sign?', `<div class="cards">${mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist').map((u) => card(name(u), AREAS[u.loc as AreaId].name, null, () => send(f, { type: 'bloodSacrifice', unit: u.id }))).join('')}${card('Decline', '', null, () => send(f, { type: 'bloodSacrifice', unit: null }))}</div>`);
@@ -382,9 +405,17 @@ function actionDock(f: FactionId): string {
 
   if (a) {
     const local: string[] = [];
+    const explain = new Set(['recruit', 'buildGate', 'summon', 'awaken', 'battle', 'capture', 'dreams']);
     const add = (t: string, sub: string, cost: number | string | null, cmd: Command, cls = '') => { const result=apply(S,f,cmd);
-      if(!result.ok) return;
-      if(cmd.type==='summon') cost=S.f[f].power-result.state.f[f].power;
+      if(!result.ok) {
+        // Show core actions that are blocked, with the reason, instead of hiding them.
+        const relevant = explain.has(cmd.type) && !/not your|bad area|cannot Awaken that|no enemy Cultist there|no enemy Acolyte there/.test(result.error)
+          && (cmd.type !== 'battle' && cmd.type !== 'capture' && cmd.type !== 'dreams' || unitsAt(a, (cmd as { enemy: FactionId }).enemy).length > 0)
+          && (cmd.type !== 'dreams' || S.f[f].spellbooks.includes('Dreams'));
+        if (relevant) local.push(`<button class="card off" disabled title="${esc(result.error)}"><span class="t">${esc(t)}</span><span class="s">${esc(result.error.charAt(0).toUpperCase() + result.error.slice(1))}</span>${cost !== null ? `<span class="cost">${cost} Power</span>` : ''}</button>`);
+        return;
+      }
+      if(cmd.type==='summon') cost=Math.max(0, UNIT_DEFS[cmd.unit].cost - (S.f[f].spellbooks.includes('ThousandYoung') && Object.values(S.units).some(u=>u.faction===f&&u.type==='ShubNiggurath'&&(isArea(u.loc)||u.loc==='submerged')) ? 1 : 0));
       const piece = cmd.type==='summon'||cmd.type==='awaken'?cmd.unit:cmd.type==='recruit'?'Acolyte':null;
       local.push(card(t,sub,cost,()=>chooseAction(f,cmd,t,cost),cls,piece?portrait(f,piece):'')); };
     if (unitsAt(a, f).length && S.f[f].power > 0 && !S.turnState.mainDone) local.push(card('Move', 'Send Units from here', '1 Power per Unit', () => { ui.moving = true; ui.err=''; render(); }));
@@ -399,7 +430,7 @@ function actionDock(f: FactionId): string {
       }
     }
     for (const e of enemies) {
-      add(`Battle ${FACTIONS[e].name}`, 'Roll Combat dice here', 1, { type: 'battle', area: a, enemy: e }, 'warn');
+      add(`Battle ${FACTIONS[e].name}`, `You roll ${combatOf(S, f, a, e)} dice, they roll ${combatOf(S, e, a, f)} (before abilities)`, 1, { type: 'battle', area: a, enemy: e }, 'warn');
       add(`Capture ${FACTIONS[e].name} Cultist`, 'Take a prisoner', 1, { type: 'capture', area: a, enemy: e });
       add(`Dreams on ${FACTIONS[e].name}`, 'Steal an Acolyte', 3, { type: 'dreams', area: a, enemy: e });
       add(`Zingaya on ${FACTIONS[e].name}`, 'Acolyte becomes Undead', 1, { type: 'zingaya', area: a, enemy: e });
@@ -430,6 +461,9 @@ function actionDock(f: FactionId): string {
   const cth = mapUnits(f).find((u) => u.type === 'Cthulhu');
   if (cth) addG('Submerge', 'Choose companions to dive', 1, { type: 'submerge', units: unitsAt(cth.loc, f).filter((u) => u.id !== cth.id).map((u) => u.id) });
   for (const t of ['Undead', 'Byakhee', 'Acolyte'] as UnitType[]) addG(`Desecrate (+${UNIT_DEFS[t].name})`, 'The King defiles this land', S.f[f].spellbooks.includes('ThirdEye') && mapUnits(f).some(u=>u.type==='Hastur') ? 1 : 2, { type: 'desecrate', gain: t });
+  if (Object.values(S.units).some((u) => u.faction === f && u.type === 'Cthulhu' && u.loc === 'submerged')) {
+    glob.push(card('Rise from the deep', `Cthulhu and ${pl(Object.values(S.units).filter((u) => u.faction === f && u.loc === 'submerged').length - 1, 'Unit')} wait below. Pick any Area, then "Cthulhu rises"`, 0, () => { ui.err = 'Click any Area on the map, then choose "Cthulhu rises".'; render(); }));
+  }
   addG('The Thousand Forms', 'Roll a die against your enemies', 0, { type: 'thousandForms' });
   addG('Ghroth', 'The Fungi sing', 2, { type: 'ghroth' });
   addG('Spellbook offering', 'Pay 4 as your Action', 4, { type: 'payForSpellbook', amount: 4 });
@@ -517,7 +551,7 @@ function battleDock(p: Prompt, f: FactionId): string {
       const opts = (u: Unit) => ['', 'pain', 'kill', ...(u.type === 'Starspawn' && regen ? ['pain,pain', 'kill,pain', 'kill,kill'] : [])];
       const label: Record<string, string> = { '': 'Safe', pain: 'Pain', kill: 'Kill', 'pain,pain': '2 Pain', 'kill,pain': 'Kill+Pain', 'kill,kill': '2 Kills' };
       const used = Object.values(ui.assign).flatMap((v) => v.split(',')).filter(Boolean);
-      return dock(f, `${where} · ${owner === f ? 'Your' : `${FACTIONS[owner].name}'s`} losses: ${r.kills} Kill(s), ${r.pains} Pain(s)${owner !== f ? ' (Vengeance: you choose)' : ''}`, head +
+      return dock(f, `${where} · ${owner === f ? 'Your' : `${FACTIONS[owner].name}'s`} losses: ${pl(r.kills,'Kill')}, ${pl(r.pains,'Pain')}${owner !== f ? ' (Vengeance: you choose)' : ''}`, head +
         `<div class="group">Suggested losses · Assigned ${used.filter((x) => x === 'kill').length}/${r.kills} Kills · ${used.filter((x) => x === 'pain').length}/${r.pains} Pains. Pained Units must flee.</div>` +
         us.map((u) => `<div class="urow"><span class="n">${portrait(u.faction,u.type)}${esc(name(u))}</span>${opts(u).map((o) => `<button class="chip ${(ui.assign[u.id] ?? '') === o ? 'on' : ''}" style="--c:${o.includes('kill') ? '#a3242b' : o ? '#d9a441' : '#6fd08c'}" ${on(() => { ui.assign[u.id] = o; render(); })}>${label[o]}</button>`).join('')}</div>`).join('') +
         `<div class="row lock">${B('Confirm losses', () => { const results: Record<string, ('kill' | 'pain')[]> = {}; for (const [k, v] of Object.entries(ui.assign)) if (v) results[k] = v.split(',') as ('kill' | 'pain')[]; send(f, { type: 'assign', results }); }, 'main')}</div>`);
@@ -530,7 +564,7 @@ function battleDock(p: Prompt, f: FactionId): string {
       const owner = p.side === 'A' ? b.attacker : b.defender, dests = retreatDests(p.side);
       const pained = (b.pained[p.side] ?? []).filter((id) => S.units[id].loc === b.area).map((id) => S.units[id]);
       for (const u of pained) if (!ui.retreat[u.id]) ui.retreat[u.id] = dests[0];
-      return dock(f, `${where} · ${FACTIONS[owner].name}'s Pained Units flee (green on the map)`, head +
+      return dock(f, `${where} · ${FACTIONS[owner].name}'s Pained Units flee (destinations glow on the map)`, head +
         `<div class="row">All to: ${dests.map((d) => B(AREAS[d].name, () => { for (const u of pained) ui.retreat[u.id] = d; render(); }, 'chip')).join('')}</div>` +
         pained.map((u) => `<div class="urow"><span class="n">${portrait(u.faction,u.type)}${esc(name(u))}</span>${dests.map((d) => `<button class="chip ${ui.retreat[u.id] === d ? 'on' : ''}" ${on(() => { ui.retreat[u.id] = d; render(); })}>${AREAS[d].name}</button>`).join('')}</div>`).join('') +
         `<div class="row" style="margin-top:8px">${B('Flee', () => send(f, { type: 'retreat', dest: { ...ui.retreat } }), 'main')}</div>`);

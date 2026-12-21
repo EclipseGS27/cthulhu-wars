@@ -467,7 +467,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       need(ids.length === p.count && new Set(ids).size === p.count, `choose ${p.count}`);
       for (const id of ids) { const u = U(s, id); need(u.faction === fid && u.type === 'Acolyte' && onMap(u), 'your Acolytes on the map'); }
       for (const id of ids) eliminate(s, s.units[id]);
-      log(s, `Ghroth: ${FACTIONS[fid].name} loses ${ids.length} Acolyte(s)`);
+      log(s, `Ghroth: ${FACTIONS[fid].name} loses ${ids.length} Acolytes`);
       s.queue.shift(); return;
     }
     default: return handleBattlePrompt(s, fid, p, cmd);
@@ -573,7 +573,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       }
       pay(cmd.moves.length);
       for (const m of cmd.moves) placeUnit(s, s.units[m.unit], m.to);
-      log(s, `${FACTIONS[fid].name} moves ${cmd.moves.length} Unit(s)`);
+      log(s, `${FACTIONS[fid].name} moves ${cmd.moves.map((m) => `${UNIT_DEFS[s.units[m.unit].type].name} to ${AREAS[m.to].name}`).join(', ')}`);
       return done();
     }
     case 'capture': {
@@ -613,7 +613,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       for (const id of cmd.units) { const u = U(s, id); need(u.faction === fid && u.loc === c.loc && u.id !== c.id, 'Unit must be with Cthulhu'); }
       pay(1);
       for (const id of [c.id, ...cmd.units]) placeUnit(s, s.units[id], 'submerged');
-      log(s, `Cthulhu SUBMERGES with ${cmd.units.length} Unit(s)`);
+      log(s, `Cthulhu SUBMERGES with ${cmd.units.length} Units`);
       return done();
     }
     case 'unsubmerge': {
@@ -1027,7 +1027,7 @@ function handleBattlePrompt(s: GameState, fid: FactionId, p: Prompt, cmd: Comman
         }
         for (const id of cmd.eat) eliminate(s, s.units[id]);
         b.absorb[sh.id] = (b.absorb[sh.id] ?? 0) + 3 * cmd.eat.length;
-        log(s, `Shoggoth ABSORBS ${cmd.eat.length} Unit(s)`);
+        log(s, `Shoggoth ABSORBS ${cmd.eat.length} Units`);
       } else if (cmd.type === 'abduct') {
         need(cmd.nightgaunts.length > 0, 'choose Nightgaunts');
         for (const id of cmd.nightgaunts) { const u = U(s, id); need(u.type === 'Nightgaunt' && u.faction === fid && u.loc === b.area && !b.exempt.includes(id), 'invalid Nightgaunt'); }
@@ -1039,7 +1039,7 @@ function handleBattlePrompt(s: GameState, fid: FactionId, p: Prompt, cmd: Comman
         need(cmd.targets.length > 0 && cmd.targets.length <= polyps, `choose up to ${polyps} Units`);
         for (const id of cmd.targets) { const u = U(s, id); need(u.loc === b.area && kind(u) !== 'goo' && [fid, enemy].includes(u.faction) && !b.exempt.includes(id), 'invalid target'); }
         b.exempt.push(...cmd.targets);
-        log(s, `Flying Polyps make ${cmd.targets.length} Unit(s) INVISIBLE`);
+        log(s, `Flying Polyps make ${cmd.targets.length} Units INVISIBLE`);
       } else if (cmd.type === 'seekAndDestroy') {
         for (const id of cmd.horrors) { const u = U(s, id); need(u.type === 'HuntingHorror' && u.faction === fid && onMap(u), 'invalid Hunting Horror'); }
         for (const id of cmd.horrors) placeUnit(s, s.units[id], b.area);
@@ -1073,7 +1073,7 @@ function handleBattlePrompt(s: GameState, fid: FactionId, p: Prompt, cmd: Comman
       need(cmd.type === 'extraPain', 'choose Units to retreat');
       const ids = (cmd as { units: string[] }).units;
       const ok = new Set(extraPainCandidates(s, b, p.side).map((u) => u.id));
-      need(ids.length === p.count && new Set(ids).size === ids.length && ids.every((id) => ok.has(id)), `choose ${p.count} Unit(s)`);
+      need(ids.length === p.count && new Set(ids).size === ids.length && ids.every((id) => ok.has(id)), `choose ${p.count} Units`);
       b.pained[p.side] = [...(b.pained[p.side] ?? []), ...ids];
       s.queue.shift(); return;
     }
@@ -1131,7 +1131,7 @@ function handleAssign(s: GameState, fid: FactionId /* owner of the units */, b: 
     kAssigned += rs.filter((r) => r === 'kill').length; pAssigned += rs.filter((r) => r === 'pain').length;
   }
   const killCap = units.reduce((a, u) => a + (noKill(u) ? 0 : cap(u)), 0);
-  need(kAssigned === Math.min(kills, killCap), `assign ${Math.min(kills, killCap)} Kill(s)`);
+  need(kAssigned === Math.min(kills, killCap), `assign ${Math.min(kills, killCap)} Kills`);
   const dead = (u: Unit) => { const k = (res[u.id] ?? []).filter((r) => r === 'kill').length; return regen(u) ? k >= 2 : k >= 1; };
   const painCap = units.filter((u) => !dead(u)).reduce((a, u) => a + cap(u) - (res[u.id] ?? []).filter((r) => r === 'kill').length, 0);
   need(pAssigned === Math.min(pains, painCap), `assign ${Math.min(pains, painCap)} Pain(s)`);
