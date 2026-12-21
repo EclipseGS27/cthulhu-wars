@@ -15,7 +15,7 @@ import { BoardScene } from './scene';
 const BOOK: Record<SpellbookId, string> = {
   Devolve: 'Between any Actions, turn your Acolytes into Deep Ones.', Absorb: 'Pre-Battle: a Shoggoth eats your Units for +3 dice each.',
   Regenerate: 'Starspawn take 2 results; only 2 Kills destroy one.', Submerge: 'Cthulhu dives with his army and rises anywhere.',
-  Dreams: '3 Power: an enemy Acolyte becomes yours.', YhaNthlei: '+1 Power per enemy Gate in the Ocean while Cthulhu lives.',
+  Dreams: '2 Power: an enemy Acolyte becomes yours.', YhaNthlei: '+1 Power per enemy Gate in the Ocean while Cthulhu lives.',
   Abduct: 'Pre-Battle: each Nightgaunt you sacrifice takes an enemy with it.', Invisibility: 'Pre-Battle: each Polyp removes a Unit from the fight.',
   SeekAndDestroy: 'Pre-Battle: Hunting Horrors fly in from anywhere.', Madness: 'You decide where Pained Units flee, in every battle.',
   Emissary: 'Nyarlathotep cannot be Killed unless a Great Old One fights him.', ThousandForms: 'Roll a die: enemies pay that much Power, or you gain it.',
@@ -516,7 +516,7 @@ function actionDock(f: FactionId): string {
     for (const e of enemies) {
       add(`Battle ${FACTIONS[e].name}`, (() => { const m = combatOf(S, f, a, e), t = combatOf(S, e, a, f); const ev = (n: number) => `≈${(n / 6).toFixed(1)} Kill, ${(n / 3).toFixed(1)} Pain`; return `You ${m} dice (${ev(m)}) · they ${t} (${ev(t)})`; })(), 1, { type: 'battle', area: a, enemy: e }, 'warn');
       add(`Capture ${FACTIONS[e].name} Cultist`, 'Take a prisoner', 1, { type: 'capture', area: a, enemy: e });
-      add(`Dreams on ${FACTIONS[e].name}`, 'Steal an Acolyte', 3, { type: 'dreams', area: a, enemy: e });
+      add(`Dreams on ${FACTIONS[e].name}`, 'Steal an Acolyte', 2, { type: 'dreams', area: a, enemy: e });
       add(`Zingaya on ${FACTIONS[e].name}`, 'Acolyte becomes Undead', 1, { type: 'zingaya', area: a, enemy: e });
     }
     for (const x of S.seats) add(`Avatar: ${FACTIONS[x].name}`, 'Shub-Niggurath swaps in', 1, { type: 'avatar', area: a, faction: x });

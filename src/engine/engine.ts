@@ -316,6 +316,7 @@ function checkReqs(s: GameState) {
     f.reqsMet.push(req);
     log(s, `${FACTIONS[fid].name} meets: ${FACTIONS[fid].reqs.find((r) => r.id === req)?.text}`);
     if (req === 'GC_FirstDoom' || req === 'GC_StarsAreRight') gainElder(s, fid);
+    if (req === 'BG_ShareAll') { const n = s.seats.length - 1; f.power += n; log(s, `Black Goat gains ${n} Power for sharing Areas with every enemy`); }
     pushFront(s, { kind: 'chooseSpellbook', faction: fid, req });
   };
   const evs = s.events; s.events = [];
@@ -374,7 +375,7 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
       const ysCultists = s.seats.includes('YS') ? mapUnits(s, 'YS').filter((u) => kind(u) === 'cultist').length : 0;
       handle(s, fid, p!, cmd);
       // Passion: Yellow Sign gains 1 Power when its Cultists are eliminated by an enemy Action (once per Action)
-      if (s.seats.includes('YS') && has(s, 'YS', 'Passion') && s.phase === 'action' && s.current && s.current !== 'YS' && !s.turnState.passion
+      if (s.seats.includes('YS') && has(s, 'YS', 'Passion') && s.phase === 'action' && !s.turnState.passion
         && mapUnits(s, 'YS').filter((u) => kind(u) === 'cultist').length < ysCultists) {
         s.turnState.passion = true; F(s, 'YS').power += 1; log(s, 'Passion: Yellow Sign gains 1 Power');
       }
@@ -540,13 +541,14 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         need(f.power >= cost, `needs ${cost} Power`);
         for (const id of sac) eliminate(s, s.units[id]);
       } else if (cmd.unit === 'KingInYellow') {
-        need(!gateAt(s, cmd.area) && unitsIn(s, cmd.area, fid).some((u) => kind(u) === 'cultist'), 'needs your Cultist in an Area with no Gate');
+        need(!gateAt(s, cmd.area) && unitsIn(s, cmd.area, fid).length > 0, 'needs one of your Units in an Area with no Gate');
       } else if (cmd.unit === 'Hastur') {
         need(controllerOf(s, cmd.area) === fid && unitsIn(s, cmd.area, fid).some((u) => u.type === 'KingInYellow'), 'needs a Gate you control with the King in Yellow');
       } else fail('cannot Awaken that');
       pay(cost); placeUnit(s, g, cmd.area); f.awakened[cmd.unit] = true;
       log(s, `${FACTIONS[fid].name} AWAKENS ${UNIT_DEFS[cmd.unit].name} in ${AREAS[cmd.area].name}`);
       if (fid === 'GC') gainElder(s, fid); // Immortal
+      if (cmd.unit === 'Hastur') gainElder(s, fid); // YS Spellbook requirement: Awaken Hastur, also gain 1 Elder Sign
       const req: Partial<Record<UnitType, ReqId>> = { Cthulhu: 'GC_Awaken', Nyarlathotep: 'CC_Awaken', ShubNiggurath: 'BG_Awaken', KingInYellow: 'YS_AwakenKing', Hastur: 'YS_AwakenHastur' };
       if (req[cmd.unit]) s.events.push({ faction: fid, req: req[cmd.unit]! });
       return done();
@@ -592,7 +594,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(has(s, fid, 'Dreams'), 'needs Dreams');
       need(cmd.enemy !== fid && unitsIn(s, cmd.area, cmd.enemy).some((u) => u.type === 'Acolyte'), 'no enemy Acolyte there');
       need(!!poolUnit(s, fid, 'Acolyte'), 'no Acolyte in your pool');
-      pay(3); done();
+      pay(2); done(); // Onslaught 3 errata: Dreams costs 2
       push(s, { kind: 'chooseCaptive', faction: cmd.enemy, area: cmd.area, captor: fid, reason: 'dreams' });
       return;
     }

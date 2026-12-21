@@ -14,7 +14,7 @@ const AWAKEN: Record<string, string> = {
   Cthulhu: '10 Power the first time, 4 after. Only in the South Pacific, at a Gate there (anyone\'s). Each Awakening gives an Elder Sign (Immortal).',
   Nyarlathotep: '10 Power, at a Gate you control.',
   ShubNiggurath: '8 Power, at a Gate you control, and you remove 2 of your Cultists from anywhere on the map.',
-  KingInYellow: '4 Power, in an Area with your Cultist and no Gate.',
+  KingInYellow: '4 Power, in an Area with any of your Units and no Gate.',
   Hastur: '10 Power, at a Gate you control where the King in Yellow stands.',
 };
 
@@ -30,7 +30,7 @@ export const BOOK_FULL: Record<SpellbookId, string> = {
   Absorb: 'Pre-Battle: if a Shoggoth fights, remove any of your other non-Great-Old-One Units there. The Shoggoth gains 3 dice per Unit removed.',
   Regenerate: 'A Starspawn may take up to 2 battle results. Only two Kills destroy it; any other pair just Pains it.',
   Submerge: '1 Power, Cthulhu in an Ocean: lift him and any of your Units with him off the board. On a later Action (free), place them all in any Area. Submerged Cthulhu still counts as in play.',
-  Dreams: '3 Power: pick an Area with an enemy Acolyte. Its owner chooses one to replace with one of yours from your pool. If it was holding a Gate, your Acolyte now holds it.',
+  Dreams: '2 Power: pick an Area with an enemy Acolyte. Its owner chooses one to replace with one of yours from your pool. If it was holding a Gate, your Acolyte now holds it.',
   YhaNthlei: 'While Cthulhu is in play, gain 1 Power at Gather Power for each Ocean Gate controlled by an enemy.',
   Abduct: 'Pre-Battle: sacrifice any of your Nightgaunts in the battle. For each, the enemy removes one of their Monsters or Cultists there.',
   Invisibility: 'Pre-Battle: each Flying Polyp may pick one Monster or Cultist (either side, itself included). Picked Units sit out the battle entirely.',

@@ -34,16 +34,13 @@ Every `apply` returns a new state or a rule error. Dice come from a seeded RNG s
 - Black Goat: Fertility Cult, Shub-Niggurath (2-Cultist sacrifice, combat formula, Avatar), all 6 Spellbooks (Frenzy, Necrophagy, Ghroth, Red Sign, Blood Sacrifice, Thousand Young), all 6 requirements.
 - Yellow Sign: Feast, King in Yellow (Desecrate), Hastur (Vengeance, combat = Ritual cost), Undead/Byakhee group combat, all 6 Spellbooks (Passion, Zingaya, Shriek, Screaming Dead, He Who Must Not Be Named, Third Eye), all 6 requirements.
 
-## To verify against the physical game
-- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only.
-- Monster costs and Combat (faction sheets were not in the supplied files).
-- Un-Submerge costs 0 Power. Cthulhu needs a Gate in the South Pacific to Awaken.
-- Passion: +1 Power once per enemy Action (not once per Cultist lost).
-- Shriek of the Byakhee moves the chosen Byakhee to one Area.
-- Ghroth: enemies pledge Acolytes in turn order; Black Goat assigns any shortfall; each owner picks which of their Acolytes die.
-- Zingaya and Dreams: the victim picks which Acolyte is replaced.
-- Thousand Forms: once per Action phase. Enemies pledge in turn order; if pledges reach the roll they pay, otherwise CC gains the roll.
+## Rules checked against the Factions & Expansions compendium
+Unit counts, costs and Combat for all four factions; Spellbook costs (Dreams is 2 Power per the Onslaught 3 errata); Un-Submerge is free; Thousand Forms once per turn; Passion triggers once per enemy action however many Cultists are lost; King in Yellow awakens beside any of your Units in an Area without a Gate; Awaken Hastur gives an Elder Sign; "Share Areas with all enemies" gives 1 Power per enemy.
 
+## Still to verify
+- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only.
+- Which regions carry the three Yellow Sign Desecration glyphs.
+- Ghroth: enemies pledge Acolytes in turn order; Black Goat assigns any shortfall.
 
 ## Reference material (`reference/`)
 - `rules/` rulebook, faction errata, player aids, ritual track, balance changes.

@@ -106,7 +106,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
       { id: 'BG_Areas6', text: 'Have Units in 6 Areas' },
       { id: 'BG_Areas8', text: 'Have Units in 8 Areas' },
       { id: 'BG_Elim2', text: 'As your sole Action, eliminate 2 of your Cultists' },
-      { id: 'BG_ShareAll', text: 'Share Areas with all enemies' },
+      { id: 'BG_ShareAll', text: 'Share Areas with all enemies (also gain 1 Power per enemy)' },
       { id: 'BG_Awaken', text: 'Awaken Shub-Niggurath' },
     ],
   },
@@ -120,7 +120,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
       { id: 'YS_DesecrateSouth', text: 'Desecrate Africa or Australia' },
       { id: 'YS_Grant3Doom', text: 'As your sole Action, give another player 3 Doom' },
       { id: 'YS_AwakenKing', text: 'Awaken the King in Yellow' },
-      { id: 'YS_AwakenHastur', text: 'Awaken Hastur' },
+      { id: 'YS_AwakenHastur', text: 'Awaken Hastur (also gain an Elder Sign)' },
     ],
   },
 };
