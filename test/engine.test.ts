@@ -363,7 +363,7 @@ describe('Black Goat', () => {
   it('Ghroth: enemies pledge, Black Goat assigns the rest', () => {
     let s = createGame(['BG', 'YS', 'CC'], 3);
     s = act(s, 'BG', { type: 'direction', dir: 1 });
-    s.f.BG.spellbooks = ['Ghroth']; s.f.BG.reqsMet = ['BG_Areas4'];
+    s.f.BG.spellbooks = ['Ghroth']; s.f.BG.reqsMet = ['BG_ShareAll'];
     put(s, 'BG', 'Fungi', 'Africa'); put(s, 'BG', 'Fungi', 'Asia'); put(s, 'BG', 'Fungi', 'Europe'); // 3 factions: 3-player map
     s.diceQueue = [3];
     s = act(s, 'BG', { type: 'ghroth' });
@@ -448,3 +448,4 @@ describe('Yellow Sign', () => {
     expect(s.f.GC.power).toBe(9);
   });
 });
+
