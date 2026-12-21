@@ -194,7 +194,7 @@ export class BoardScene {
     if (!this.framed && w > 0) { // fit the whole board, tilted, leaving room for the HUD
       this.framed = true;
       const hfov = 2 * Math.atan(Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect);
-      const d = Math.max((W * 0.56) / Math.tan(hfov / 2), (H * 0.55) / Math.tan((this.camera.fov * Math.PI) / 360));
+      const d = Math.max((W * 0.5) / Math.tan(hfov / 2), (H * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360));
       this.camera.position.set(0, d * 0.86, d * 0.52 + 0.8);
       this.controls.maxDistance = d * 1.3;
     }

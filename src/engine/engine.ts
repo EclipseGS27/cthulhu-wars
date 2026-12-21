@@ -510,7 +510,8 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       return done();
     }
     case 'summon': {
-      main();
+      // Fertility Cult (current faction card): Black Goat Summons as an Unlimited Action
+      if (fid === 'BG') { need(f.power > 0, 'no Power'); ts.acted = true; } else main();
       const list = [{ unit: cmd.unit, area: cmd.area }, ...(cmd.more ?? [])];
       need(list.length === 1 || fid === 'BG', 'only Black Goat summons several Monsters at once');
       const thousandYoung = has(s, fid, 'ThousandYoung') && gooInPlay(s, fid).some((u) => u.type === 'ShubNiggurath');

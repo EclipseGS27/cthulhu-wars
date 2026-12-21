@@ -36,7 +36,7 @@ let history: GameState[] = [];
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  confirmNew: false,
+  confirmNew: false, menu: false, path: false,
 };
 function save() { try { localStorage.setItem(SAVE, JSON.stringify({ s, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (d?.s) { s = d.s; history = d.history ?? []; } } catch { /* ignore */ } }
@@ -155,10 +155,8 @@ function render() {
   if (!s) { hud.innerHTML = setup(); return; }
   const p = activePrompt(s);
   tip.style.display='none';
-  hud.innerHTML = top() + altar() + chronicle() + objectives(p) + (p ? body(p) : '');
+  hud.innerHTML = topbar(p) + menu() + (ui.chron ? chronicle() : '') + objectives(p) + (p ? body(p) : '') + (p?.kind === 'action' ? endButton(p.faction as FactionId) : '');
   drawLabels();
-  const rail=hud.querySelector('.fc.on');
-  rail?.scrollIntoView({block:'nearest',inline:'nearest'});
   updateBoard();
 }
 
@@ -210,7 +208,9 @@ function objectives(p: Prompt | undefined): string {
   const f = p?.faction as FactionId | null | undefined;
   if (!s || !f) return '';
   const st = s.f[f];
-  return `<aside id="path" style="--c:${C(f)}"><header><b>${FACTIONS[f].name}</b><span>${st.spellbooks.length}/6 Spellbooks</span></header>
+  const head = `<header ${on(() => { ui.path = !ui.path; render(); })} title="${ui.path ? 'Collapse' : 'Show the six Spellbook requirements'}"><b>${FACTIONS[f].name}</b><span>${st.spellbooks.length}/6 Spellbooks <i class="chev">${ui.path ? '▴' : '▾'}</i></span></header>`;
+  if (!ui.path) return `<aside id="path" class="mini" style="--c:${C(f)}">${head}</aside>`;
+  return `<aside id="path" style="--c:${C(f)}">${head}
     ${FACTIONS[f].reqs.map((r) => `<div class="req ${st.reqsMet.includes(r.id) ? 'done' : ''}"><i></i>${r.text}</div>`).join('')}
     <footer>All 6 are needed to win · <a href="#" data-path="${f}">Faction page</a></footer></aside>`;
 }
@@ -281,6 +281,55 @@ function top() {
   }).join('')}</div>`;
 }
 
+
+// ---------------------------------------------------------------- chrome (grand-strategy layout)
+// Thin top bar (realm stats + the race to 30 Doom), system menu behind an icon, round end-turn button bottom-right.
+function resetCamera() { scene.framed = false; scene.controls.target.set(0, 0, 0.5); scene.resize(); }
+function undo() { if (history.length) { s = history.pop()!; ui.picked.clear(); Object.assign(ui, { err: '', moving: false, moves: [], peek: false, sel: null, assign: {}, retreat: {} }); save(); render(); } }
+function topbar(p: Prompt | undefined): string {
+  const S = s!, r = S.ritual, cur = p?.faction, cost = r.instantDeath ? 10 : r.track[r.pos];
+  const chips = S.seats.map((f) => {
+    const st = S.f[f], all = Object.values(S.units);
+    const sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length, caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length;
+    return `<button class="chip ${f === cur ? 'on' : ''}" style="--c:${C(f)}" title="${FACTIONS[f].name}: open faction details" ${on(() => inspect(f))}>
+      <span class="sg">${seal(f)}</span><span class="nm">${FACTIONS[f].name}</span>
+      <span class="st" title="Power">${glyph('power')}${st.power}</span><span class="st" title="Doom">${glyph('doom')}${st.doom}</span>
+      <span class="st" title="Controlled Gates">${glyph('gate')}${held(S, f).length}</span>${st.elderSigns.length ? `<span class="st" title="Elder Signs (hidden Doom)">${glyph('sign')}${st.elderSigns.length}</span>` : ''}
+      <span class="bk" title="${st.spellbooks.length} of 6 Spellbooks">${Array.from({ length: 6 }, (_, i) => `<i class="${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</span>
+      ${sub ? `<span class="tag" title="Units submerged with Cthulhu">${sub} below</span>` : ''}${caps ? `<span class="tag" title="Captive Cultists held">${caps} captive</span>` : ''}</button>`;
+  }).join('');
+  const marks = S.seats.map((f, i) => `<span class="rm" style="left:${Math.min(S.f[f].doom, 30) / 30 * 100}%;--c:${C(f)};--i:${i}" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom">${seal(f)}</span>`).join('');
+  const ritTitle = `Ritual of Annihilation track: ${r.track.join(' · ')} then Instant Death. Next Ritual costs ${cost}.`;
+  return `<header id="topbar">${B('<span class="burger"></span>', () => { ui.menu = !ui.menu; render(); }, 'menuBtn' + (ui.menu ? ' on' : ''))}
+    <div class="chips">${chips}</div>
+    <div class="race" title="The game ends after a Doom phase in which anyone reaches 30 Doom"><div class="bar">${marks}</div><span class="ends">30</span></div>
+    <div class="turn"><b>Turn ${S.turn}</b><span>${PHASE[S.phase]}</span></div>
+    <div class="ritual" title="${ritTitle}"><i></i>Ritual <b>${r.instantDeath ? '☠' : cost}</b></div>
+    ${B(medal('undo'), undo, 'icon', '')}</header>`;
+}
+function menu(): string {
+  if (!ui.menu) return '';
+  const it = (label: string, fn: () => void, cls = '') => B(label, () => { ui.menu = false; fn(); }, cls);
+  return `<nav id="menu">${it(medal('rules') + 'Codex<kbd>F1</kbd>', () => openCodex())}${it(medal('log') + (ui.chron ? 'Hide chronicle' : 'Chronicle'), () => { ui.chron = !ui.chron; render(); })}
+    ${it((audioSettings().muted ? 'Sound: off' : 'Sound: on'), () => { setAudio({ muted: !audioSettings().muted }); render(); })}${it(medal('fit') + 'Reset camera', resetCamera)}
+    ${s!.lastRoll ? it(medal('battle') + 'Replay last roll', () => showRoll(s!.lastRoll!)) : ''}<hr>
+    ${ui.confirmNew ? it('Abandon this game?', () => { ui.confirmNew = false; s = null; ui.sel = null; ui.peek = false; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } render(); }, 'warn') : B('New game…', () => { ui.confirmNew = true; render(); })}</nav>`;
+}
+function endButton(f: FactionId): string {
+  const S = s!, st = S.f[f], can = legal(f, { type: 'endTurn' });
+  const pass = () => {
+    sheet('Pass · forfeit remaining Power', `<section><h2>${FACTIONS[f].name}</h2><p>Your remaining ${st.power} Power drops to zero and you take no more Actions this phase.</p><button class="warn">Confirm pass</button></section>`, C(f));
+    const d = document.querySelector('dialog')!;
+    d.querySelector('section button')!.addEventListener('click', () => { d.close(); send(f, { type: 'pass' }); });
+  };
+  const side = [quick(f), st.elderSigns.length ? B(glyph('sign') + 'Elder Signs', () => privateSigns(f), 'small') + B('Reveal', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'small') : '',
+    can ? B('Pass', pass, 'small warn') : ''].join('');
+  return `<div id="endturn" style="--c:${C(f)}"><div class="side">${side}</div>
+    <button class="big ${can ? 'go' : 'pass'}" ${on(can ? () => send(f, { type: 'endTurn' }) : pass)} title="${can ? 'End your turn' : `Pass: lose your remaining ${st.power} Power`}">
+      <span>${can ? 'End<br>Turn' : 'Pass'}</span><small>${can ? FACTIONS[f].name : `lose ${st.power} Power`}</small></button></div>`;
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ui.menu) { ui.menu = false; render(); } });
+
 function turnBox() {
   const r = s!.ritual;
   return `<div id="turn"><div class="title">Turn ${s!.turn}</div><div class="ph">${PHASE[s!.phase]} ${s!.direction===1?"↻":"↺"} · First: ${FACTIONS[s!.first].name}</div>
@@ -329,9 +378,8 @@ function placeLabels() {
 scene.onFrame = placeLabels;
 
 function chronicle() {
-  return `<div id="chron" class="${ui.chron ? '' : 'closed'}"><header><span class="title">Chronicle</span>
-    <span>${B(medal('rules')+'Codex',()=>openCodex(),'ghost')+B(audioSettings().muted ? 'Sound off' : 'Sound on', () => { setAudio({ muted: !audioSettings().muted }); render(); }, 'ghost')+B(medal('fit')+'Fit',()=>{scene.framed=false;scene.controls.target.set(0,0,1.9);scene.resize();},'ghost')+B(medal('undo')+'Undo', () => { if (history.length) { s = history.pop()!; ui.picked.clear(); Object.assign(ui,{err:'',moving:false,moves:[],peek:false,sel:null,assign:{},retreat:{}}); save(); render(); } }, 'ghost')}${B(medal('log')+(ui.chron ? 'Hide' : 'Log'), () => { ui.chron = !ui.chron; render(); }, 'ghost')}</span></header>
-    <div class="lines">${s!.lastRoll?B(medal('battle')+'Replay last roll',()=>showRoll(s!.lastRoll!)):''}${s!.log.slice(-60).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></div>`;
+  return `<div id="chron"><header><span class="title">Chronicle</span>${B('×', () => { ui.chron = false; render(); }, 'icon')}</header>
+    <div class="lines">${s!.log.slice(-60).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></div>`;
 }
 
 const dock = (f: FactionId | null, what: string, inner: string) =>
@@ -558,15 +606,7 @@ function actionDock(f: FactionId): string {
   if (glob.length) g.push(`<div class="group">Anywhere</div><div class="cards">${glob.join('')}</div>`);
 
   const st = S.f[f];
-  const endRow = `<div class="row endRow">${ok({ type: 'endTurn' }) ? B('End turn', () => send(f, { type: 'endTurn' }), 'main') : ''}
-    ${B('Pass · lose '+st.power+' Power',()=>{
-      sheet('Pass · forfeit remaining Power',`<section><h2>${FACTIONS[f].name}</h2><p>Your remaining ${st.power} Power will drop to zero.</p><button class="warn">Confirm pass</button></section>`,C(f));
-      const d=document.querySelector('dialog')!;
-      d.querySelector('section button')!.addEventListener('click',()=>{d.close();send(f,{type:'pass'});});
-    }, 'warn')}
-    ${st.elderSigns.length ? B('Peek Elder Signs',()=>privateSigns(f),'ghost') + B('Reveal Elder Signs', () => chooseAction(f,{type:'revealElderSigns'},'Reveal Elder Signs',0), 'ghost') : ''}
-    ${ui.confirmNew ? B('Really abandon?', () => { ui.confirmNew = false; s = null; ui.sel=null; ui.peek=false; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } render(); }, 'warn') : B('New game', () => { ui.confirmNew = true; render(); }, 'ghost')}</div>`;
-  return dock(f, `${st.power} Power${S.turnState.mainDone ? ' · Action taken: you may end your turn' : S.turnState.chained?' · Take your bonus Action':st.spellbooks.length===6?' · Battle is Unlimited':' · Take one Action'}`, '<div class="orders"><div>'+g.join('')+'</div>'+endRow+'</div>');
+  return dock(f, `${st.power} Power${S.turnState.mainDone ? ' · Action taken: you may end your turn' : S.turnState.chained?' · Take your bonus Action':st.spellbooks.length===6?' · Battle is Unlimited':' · Take one Action'}`, '<div class="orders"><div>'+g.join('')+'</div></div>');
 }
 
 // ---------------------------------------------------------------- battle

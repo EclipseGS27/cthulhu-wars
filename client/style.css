@@ -525,7 +525,7 @@ button.main,.card.main { border-image:url(../hud/ui/btn.webp) 34 fill / 9px / 0 
   filter:drop-shadow(0 0 7px #e3c47e88); }
 button.main .s,button.main .cost,.card.main .s,.card.main .cost,.card.main .glyph { color:#f6dca0 !important; }
 button.warn,.card.warn { border-image:url(../hud/ui/btn-red.webp) 34 fill / 9px / 0 stretch !important; }
-button.ghost,#chron header button,.trays button { border-width:0 !important; border-image:none !important; background:none !important; }
+button.ghost,#chron header button,.trays button { border-width:0 !important; border-image-source:none !important; background:none !important; }
 .card.off { filter:grayscale(.85) brightness(.6); }
 .card .t { font-family:Cinzel,Georgia,serif !important; letter-spacing:.02em; }
 
@@ -574,3 +574,89 @@ button.ghost,#chron header button,.trays button { border-width:0 !important; bor
 #path .req i::after,#path .req i::before { display:none !important; }
 #path .req.done i { filter:drop-shadow(0 0 5px #6fd08c); }
 #path .req.done { color:#cfe9c9; }
+
+/* ===== Layout v4: grand-strategy HUD (map first; thin top bar; compact orders bottom-left; round end-turn bottom-right) ===== */
+#factions,#altar,#turn { display:none !important; }
+#topbar { position:fixed; top:0; left:0; right:0; height:48px; z-index:20; display:flex; align-items:center; gap:10px; padding:0 10px;
+  background:linear-gradient(#0d1415f7,#070b0cee); box-shadow:inset 0 -1px #8a744899, 0 4px 18px #000b; }
+#topbar::after { content:""; position:absolute; left:50%; bottom:-9px; width:220px; height:18px; transform:translateX(-50%); background:url(../hud/ui/divider.webp) center/contain no-repeat; pointer-events:none; }
+#topbar button { min-height:0 !important; }
+#topbar .menuBtn,#topbar .icon { width:36px; height:36px; padding:0 !important; border-width:0 !important; border-image-source:none !important; background:url(../hud/ui/ring.webp) center/contain no-repeat !important; display:grid; place-items:center; flex:none; }
+#topbar .menuBtn.on { filter:brightness(1.4) drop-shadow(0 0 6px var(--gold)); }
+#topbar .icon .medal { width:20px; height:20px; position:static; }
+.burger,.burger::before,.burger::after { display:block; width:14px; height:2px; background:var(--gold); border-radius:1px; position:relative; }
+.burger::before,.burger::after { content:""; position:absolute; left:0; } .burger::before { top:-5px; } .burger::after { top:5px; }
+#topbar .chips { display:flex; gap:6px; min-width:0; }
+#topbar .chip { display:flex; align-items:center; gap:7px; height:36px; padding:0 10px 0 3px !important; border-width:1px !important; border-image-source:none !important; border-color:#ffffff1a !important; border-radius:18px !important; background:#ffffff0a !important; font-size:13px; white-space:nowrap; filter:none; }
+#topbar .chip:hover { background:#ffffff16 !important; }
+#topbar .chip.on { border-color:var(--c) !important; background:color-mix(in srgb, var(--c) 16%, transparent) !important; box-shadow:0 0 14px color-mix(in srgb, var(--c) 45%, transparent) !important; }
+#topbar .chip .sg svg,#topbar .chip .sg img { width:30px; height:30px; display:block; }
+#topbar .chip .nm { font:700 13px Cinzel,Georgia,serif; color:var(--c); }
+#topbar .chip .st { display:inline-flex; align-items:center; gap:2px; font-weight:600; font-variant-numeric:tabular-nums; }
+#topbar .chip .st svg,#topbar .chip .st img { width:15px; height:15px; }
+#topbar .chip .bk { display:inline-flex; gap:1px; }
+#topbar .chip .bk i { width:9px; height:11px; background:url(../hud/ui/book.webp) center/contain no-repeat; filter:grayscale(1) brightness(.35); }
+#topbar .chip .bk i.got { filter:none; }
+#topbar .chip .tag { font-size:11px; color:var(--dim); border-left:1px solid #ffffff22; padding-left:6px; }
+#topbar .race { flex:1; min-width:180px; max-width:420px; position:relative; display:flex; align-items:center; gap:8px; margin-left:auto; }
+#topbar .race .bar { flex:1; height:10px; position:relative; border-radius:5px; background:url(../hud/ui/track.webp) center/100% 100% no-repeat; box-shadow:0 0 0 1px #0009, 0 0 0 2px #8a744866; }
+#topbar .race .rm { position:absolute; top:50%; width:22px; height:22px; border-radius:50%; transform:translate(calc(-50% + (var(--i) - 1.5) * 7px), -50%); box-shadow:0 0 0 2px var(--c), 0 2px 4px #000; background:#0b1012; overflow:hidden; }
+#topbar .race .rm svg,#topbar .race .rm img { width:100%; height:100%; display:block; }
+#topbar .race .ends { width:24px; height:24px; display:grid; place-items:center; font:700 10px Cinzel,serif; background:url(../hud/ui/skull.webp) center/contain no-repeat; text-shadow:0 0 3px #000,0 0 3px #000; }
+#topbar .turn { display:flex; flex-direction:column; line-height:1.1; text-align:right; }
+#topbar .turn b { font:700 14px Cinzel,Georgia,serif; color:var(--gold); } #topbar .turn span { font-size:11px; color:var(--dim); }
+#topbar .ritual { display:flex; align-items:center; gap:5px; font-size:12px; color:var(--dim); white-space:nowrap; }
+#topbar .ritual i { width:20px; height:20px; background:url(../hud/ui/token.webp) center/contain no-repeat; }
+#topbar .ritual b { color:#ff7466; font:700 14px Cinzel,serif; }
+
+#menu { position:fixed; top:54px; left:8px; z-index:30; width:240px; display:flex; flex-direction:column; gap:2px;
+  border:16px solid; border-image:var(--frame) 64 fill / 16px / 0 stretch; box-shadow:0 12px 40px #000c; }
+#menu button { justify-content:flex-start; text-align:left; display:flex; align-items:center; gap:8px; min-height:34px !important; padding:4px 8px !important; border-width:0 !important; border-image-source:none !important; background:none !important; font-size:14px; }
+#menu button:hover { background:#ffffff12 !important; filter:none; }
+#menu button.warn { color:#ff8a7a !important; }
+#menu .medal { width:20px; height:20px; position:static; }
+#menu kbd { margin-left:auto; font-size:11px; color:var(--dim); }
+#menu hr { border:0; height:12px; margin:2px 0; background:url(../hud/ui/divider.webp) center/90% 10px no-repeat; }
+
+#path { top:58px !important; right:10px !important; width:272px !important; border-width:14px !important; border-image:var(--frame) 64 fill / 14px / 0 stretch !important; font-size:12.5px; }
+#path .req { padding:2px 0 !important; gap:6px; }
+#chron { position:fixed !important; top:auto !important; right:10px !important; bottom:170px !important; width:300px !important; max-height:34vh !important; border-width:14px !important; border-image:var(--frame) 64 fill / 14px / 0 stretch !important; }
+#chron header { display:flex; justify-content:space-between; align-items:center; background:none !important; padding:0 0 4px !important; }
+#chron header .icon { min-height:24px !important; width:26px; padding:0 !important; border:0 !important; border-image-source:none !important; background:none !important; }
+#chron .lines { display:block !important; max-height:calc(34vh - 50px); overflow:auto; }
+
+#dock { position:fixed !important; left:12px !important; right:auto !important; bottom:12px !important; transform:none !important; width:min(860px, calc(100vw - 460px)) !important; max-height:40vh !important; overflow-y:auto !important; border-width:16px !important; border-image:var(--frame) 64 / 16px / 0 stretch !important; padding:0 8px 2px !important; font-size:13px; }
+#dock::before { display:none !important; }
+#dock .dh { margin:0 0 4px; font-size:13px; } #dock .dh .who { font:700 15px Cinzel,Georgia,serif; color:var(--c); }
+#dock .cards { gap:6px !important; }
+#dock .card { min-width:0 !important; max-width:210px !important; padding:3px 8px 3px 36px !important; border-width:7px !important; border-image-width:7px !important; }
+#dock .card .t { font-size:13px !important; } #dock .card .s,#dock .card .cost { font-size:11px !important; margin:1px 0 !important; }
+#dock .card .medal { width:26px !important; height:26px !important; left:4px !important; top:calc(50% - 13px) !important; }
+#dock .card:has(.medal) { padding-left:36px !important; }
+#dock .group { font:700 11px Cinzel,Georgia,serif; letter-spacing:.06em; color:var(--gold); margin:6px 0 3px; text-transform:uppercase; }
+#dock .coach,#dock .coach p { font-size:12.5px; }
+#dock .march .jump { min-height:30px !important; padding:2px 10px !important; border-width:6px !important; font-size:12.5px; }
+
+#endturn { position:fixed; right:18px; bottom:16px; z-index:15; display:flex; align-items:flex-end; gap:10px; }
+#endturn .side { display:flex; flex-direction:column; gap:5px; align-items:flex-end; }
+#endturn .side button { min-height:30px !important; padding:2px 12px !important; border-width:6px !important; font-size:12.5px; }
+#endturn .side .medal { width:18px; height:18px; position:static; }
+#endturn .big { width:132px; height:132px; padding:0 !important; border-width:0 !important; border-image-source:none !important; border-radius:50% !important; display:grid; place-items:center; align-content:center; gap:2px;
+  background:url(../hud/ui/ring.webp) center/100% 100% no-repeat, radial-gradient(circle closest-side, #2b6157 0, #0f2b2b 78%, transparent 80%) !important;
+  filter:drop-shadow(0 0 14px color-mix(in srgb, var(--c) 60%, transparent)) drop-shadow(0 6px 10px #000); transition:transform .15s, filter .15s !important; }
+#endturn .big:hover { transform:scale(1.05); filter:brightness(1.2) drop-shadow(0 0 22px var(--c)) drop-shadow(0 6px 10px #000); }
+#endturn .big span { font:700 21px/1.05 Cinzel,Georgia,serif; color:#ffe7ad; text-shadow:0 2px 4px #000; }
+#endturn .big small { font-size:10.5px; color:var(--dim); max-width:84px; line-height:1.15; }
+#endturn .big.pass { background:url(../hud/ui/ring.webp) center/100% 100% no-repeat, radial-gradient(circle closest-side, #6a1c1c 0, #2a0a0b 78%, transparent 80%) !important; }
+#labels { z-index:5; }
+#topbar .chip img.medal { width:18px !important; height:18px !important; position:static !important; margin:0 !important; }
+#topbar .chip .sg img,#topbar .chip .sg svg { width:30px !important; height:30px !important; }
+#topbar .chip .st { margin-left:2px; font-size:14px; }
+#path header { cursor:pointer; }
+#path.mini { padding:0 6px !important; } #path.mini header { background:none !important; padding:0 !important; }
+#path .chev { font-style:normal; color:var(--gold); margin-left:4px; }
+#dock .cards { display:flex !important; flex-wrap:wrap !important; overflow:visible !important; }
+#dock .card { width:176px !important; flex:none !important; min-height:58px; padding-left:42px !important; }
+#dock .card .portrait { width:32px !important; height:calc(100% - 6px) !important; left:4px !important; top:3px !important; object-fit:contain; }
+#dock .card .medal { left:6px !important; }
+#dock .card.off { opacity:.55; filter:grayscale(1); }

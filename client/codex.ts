@@ -21,7 +21,7 @@ const AWAKEN: Record<string, string> = {
 const ABILITY: Record<FactionId, string> = {
   GC: '<b>Immortal.</b> After the first Awakening, Cthulhu costs only 4 to Awaken again, and every Awakening gives you an Elder Sign. <b>Devour</b> (Cthulhu, Pre-Battle): the enemy removes one of their Monsters or Cultists in the battle.',
   CC: '<b>Flight.</b> All your Units, even Cultists, move up to 2 Areas for 1 Power, passing over anything. <b>Harbinger</b> (Nyarlathotep, Post-Battle): if an enemy Great Old One is Pained or Killed in his battle, take Power equal to half its Awaken cost, or 2 Elder Signs.',
-  BG: '<b>Fertility Cult.</b> One Summon Action can bring any number of Monsters, of any types, at any of your Gates. <b>Avatar</b> (Shub-Niggurath, 1 Power): swap Shub with a Monster or Cultist in another Area; that Unit\'s owner picks which.',
+  BG: '<b>Fertility Cult.</b> Summoning is an Unlimited Action for you: Summon as many times as you like in a turn, on top of your one normal Action. <b>Avatar</b> (Shub-Niggurath, 1 Power): swap Shub with a Monster or Cultist in another Area; that Unit\'s owner picks which.',
   YS: '<b>Feast.</b> Gather 1 extra Power per Area holding a Desecration token and one of your Units. <b>Desecrate</b> (King in Yellow, 2 Power): roll a die; if it is at most your Units in the Area, place a Desecration token. Either way, gain a Cultist or Monster there. <b>Vengeance</b> (Hastur): you choose which enemy Units take Hastur\'s side\'s Kills and Pains.',
 };
 
