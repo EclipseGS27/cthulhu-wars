@@ -12,7 +12,7 @@ export type Command =
   | { type: 'move'; moves: { unit: string; to: AreaId }[] }
   | { type: 'battle'; area: AreaId; enemy: FactionId }
   | { type: 'capture'; area: AreaId; enemy: FactionId }
-  | { type: 'controlGate'; area: AreaId }
+  | { type: 'controlGate'; area: AreaId; unit?: string } // unit: which Cultist (or Red Sign Dark Young) takes it
   | { type: 'abandonGate'; area: AreaId }
   | { type: 'pass' }
   | { type: 'endTurn' }
@@ -333,6 +333,10 @@ function checkReqs(s: GameState) {
 
 // ---------------------------------------------------------------- driver
 
+/** The Thousand Young: Black Goat's Monsters cost 1 less while Shub-Niggurath is in play. */
+const summonCost = (s: GameState, fid: FactionId, t: UnitType) =>
+  Math.max(0, UNIT_DEFS[t].cost - (has(s, fid, 'ThousandYoung') && gooInPlay(s, fid).some((u) => u.type === 'ShubNiggurath') ? 1 : 0));
+
 function turnShouldEnd(s: GameState): boolean {
   const fid = s.current!, f = F(s, fid), ts = s.turnState;
   if (ts.ended || f.power <= 0) return true;
@@ -340,7 +344,9 @@ function turnShouldEnd(s: GameState): boolean {
   // main action done: hold the turn open only if an Unlimited Action is meaningfully available
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
   const canBattle = f.spellbooks.length === 6 && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
-  return !(canControl || canBattle);
+  // Fertility Cult: Black Goat may still Summon after her Action
+  const canSummon = fid === 'BG' && controlledGates(s, fid).length > 0 && unitsOf(s, fid).some((u) => u.loc === 'pool' && kind(u) === 'monster' && summonCost(s, fid, u.type) <= f.power);
+  return !(canControl || canBattle || canSummon);
 }
 
 function advance(s: GameState) {
@@ -516,7 +522,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
   if ('to' in cmd) need(M(s).areas.includes(cmd.to), 'bad destination');
   switch (cmd.type) {
     case 'pass': f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
-    case 'endTurn': need(ts.mainDone || ts.battled.length > 0, 'take an Action first'); ts.ended = true; return done();
+    case 'endTurn': need(ts.mainDone || ts.battled.length > 0 || (ts.acted && !ts.chained), 'take an Action first'); ts.ended = true; return done();
 
     case 'recruit': {
       main();
@@ -532,12 +538,11 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       if (fid === 'BG') { need(f.power > 0, 'no Power'); ts.acted = true; } else main();
       const list = [{ unit: cmd.unit, area: cmd.area }, ...(cmd.more ?? [])];
       need(list.length === 1 || fid === 'BG', 'only Black Goat summons several Monsters at once');
-      const thousandYoung = has(s, fid, 'ThousandYoung') && gooInPlay(s, fid).some((u) => u.type === 'ShubNiggurath');
       for (const { unit, area } of list) {
         need(FACTIONS[fid].units.includes(unit) && UNIT_DEFS[unit].kind === 'monster', 'not your Monster');
         need(isArea(area) && controllerOf(s, area) === fid, 'need a Gate you control');
         const m = poolUnit(s, fid, unit) ?? fail(`no ${unit} left in pool`);
-        pay(Math.max(0, UNIT_DEFS[unit].cost - (thousandYoung ? 1 : 0))); placeUnit(s, m, area);
+        pay(summonCost(s, fid, unit)); placeUnit(s, m, area);
         log(s, `${FACTIONS[fid].name} summons ${UNIT_DEFS[unit].name} in ${AREAS[area].name}`);
       }
       return done();
@@ -602,7 +607,9 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(cmd.enemy !== fid && theirs.some((u) => kind(u) === 'cultist'), 'no enemy Cultist there');
       const myGoo = mine.some((u) => kind(u) === 'goo'), myMon = mine.some((u) => kind(u) === 'monster');
       const thGoo = theirs.some((u) => kind(u) === 'goo'), thMon = theirs.some((u) => kind(u) === 'monster');
-      need((myGoo && !thGoo) || (myMon && !thMon && !thGoo), 'their Cultists are protected');
+      need(myGoo || myMon, 'needs one of your Monsters or your Great Old One there');
+      const guard = theirs.find((u) => kind(u) === 'goo') ?? theirs.find((u) => kind(u) === 'monster');
+      need((myGoo && !thGoo) || (myMon && !thMon && !thGoo), `their ${guard ? UNIT_DEFS[guard.type].name : 'Unit'} protects the Cultists`);
       pay(1); done();
       push(s, { kind: 'chooseCaptive', faction: cmd.enemy, area: cmd.area, captor: fid, reason: 'capture' });
       return;
@@ -669,7 +676,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
     case 'controlGate': {
       const g = gateAt(s, cmd.area);
       need(g && !g.controller, 'no abandoned Gate there');
-      const c = unitsIn(s, cmd.area, fid).find((u) => canHoldGate(s, u)) ?? fail('need a Cultist there');
+      const c = unitsIn(s, cmd.area, fid).find((u) => canHoldGate(s, u) && (!cmd.unit || u.id === cmd.unit)) ?? fail('need a Cultist there');
       g!.controller = c.id;
       log(s, `${FACTIONS[fid].name} takes control of the Gate in ${AREAS[cmd.area].name}`);
       return done();
@@ -723,7 +730,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         s.desecrated.push(area);
         log(s, `The King DESECRATES ${AREAS[area].name} (rolled ${roll} vs ${n})`);
         const groups: [ReqId, AreaId[]][] = [
-          ['YS_DesecrateEurasia', ['Europe', 'Asia', 'Arabia', 'NorthAsia', 'SouthAsia']],
+          ['YS_DesecrateEurasia', ['Europe', 'Asia', 'Scandinavia', 'Arabia', 'NorthAsia', 'SouthAsia']],
           ['YS_DesecrateAmericas', ['NorthAmerica', 'SouthAmerica']],
           ['YS_DesecrateSouth', ['Africa', 'WestAfrica', 'EastAfrica', 'Australia']],
         ];

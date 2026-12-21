@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
+import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 
@@ -47,6 +48,7 @@ function tex(name: string) {
   return texCache.get(name)!;
 }
 const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+const figureTint = { value: new THREE.Color('#ffffff') };
 
 function sculpt(type: UnitType, f: FactionId): THREE.Group {
   const c = FACTIONS[f].color;
@@ -59,6 +61,7 @@ function sculpt(type: UnitType, f: FactionId): THREE.Group {
   const t = tex(name);
   const h = height[type];
   const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }); // painted art is shown unlit
+  m.color = figureTint.value; // shared: the mood tints every standee
   const card = new THREE.Mesh(plane, m);
   card.castShadow = true;
   const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
@@ -166,13 +169,13 @@ export class BoardScene {
     Object.assign(this.controls, { enableDamping: true, minDistance: 6, maxDistance: 34, minPolarAngle: 0.15, maxPolarAngle: 1.15, screenSpacePanning: false });
     this.controls.target.set(0, 0, 0);
 
-    this.scene.add(new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7));
-    const key = new THREE.DirectionalLight('#ffe2b8', 2.2);
+    this.scene.add(this.sky);
+    const key = this.key;
     key.position.set(-10, 20, 8); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12, near: 1, far: 60 });
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight('#57aeae', 0.8); rim.position.set(12, 8, -12); this.scene.add(rim);
+    this.rim.position.set(12, 8, -12); this.scene.add(this.rim);
 
     // the ritual table: painted basalt under the board, dark stone beyond it
     const far = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#07090a', roughness: 0.95 }));
@@ -180,10 +183,7 @@ export class BoardScene {
     const tableTex = loader.load('./hud/ui/table.webp'); tableTex.colorSpace = THREE.SRGBColorSpace; tableTex.anisotropy = 8;
     const table = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, W * 1.7 * 1152 / 2048), new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85 }));
     table.rotation.x = -Math.PI / 2; table.position.y = -0.07; table.receiveShadow = true; this.scene.add(table);
-    // candles at the table corners, flickering
-    for (const [x, z] of [[-W * 0.62, -H * 0.66], [W * 0.66, -H * 0.62], [-W * 0.6, H * 0.7]]) {
-      const c = new THREE.PointLight('#ffb36b', 0, 26, 1.6); c.position.set(x, 3.2, z); this.scene.add(c); this.candles.push(c);
-    }
+    this.scene.add(this.candles.group);
     // drifting mist over the board
     const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 1);
     this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
@@ -204,7 +204,20 @@ export class BoardScene {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  candles: THREE.PointLight[] = [];
+  candles = new Candles();
+  private sky = new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7);
+  private key = new THREE.DirectionalLight('#ffe2b8', 2.2);
+  private rim = new THREE.DirectionalLight('#57aeae', 0.8);
+  /** Light the table: every mood sets the key, rim and sky light, the flames and the mist. */
+  setMood(m: Mood) {
+    const p = MOODS[m]; this.candles.mood = m;
+    this.key.color.set(p.key[0]); this.rim.color.set(p.rim[0]);
+    this.sky.color.set(p.sky[0]); this.sky.groundColor.set(p.sky[1]);
+    (this.mist.material as THREE.MeshBasicMaterial).color.set(p.mist);
+    figureTint.value.set(p.figures);
+  }
+  /** The flames turn to a faction's colour and the room darkens while its Great Old One rises. */
+  flare(color: string) { this.candles.flare(color); }
   mist!: THREE.Mesh;
   onUnit: ((id: string) => boolean) | null = null;
   hoverUnit: string | null = null;
@@ -410,7 +423,7 @@ export class BoardScene {
       if (war) {
         const [cx,cy,zw,zh]=zone(s.map,area as AreaId);
         const side=(f:FactionId,dir:number)=>{ const mine=ids.filter(i=>s.units[i].faction===f&&gate?.controller!==i);
-          mine.forEach((i,k)=>{ const row=Math.floor(k/4), col=k%4; slotOf.set(i,[cx+dir*(Math.min(zw,40)*0.45+row*11), cy+(col-1.5)*Math.min(14,zh*0.6)]); }); };
+          mine.forEach((i,k)=>{ const row=Math.floor(k/4), col=k%4; slotOf.set(i,[cx+dir*(19+row*13), cy+(col-1.5)*Math.min(13,zh*0.6)]); }); };
         side(s.battle!.attacker,-1); side(s.battle!.defender,1);
       }
       let index=0;
@@ -456,8 +469,9 @@ export class BoardScene {
   stage(a: AreaId) {
     if (!this.mapId) return;
     if (!this.saved) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
-    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z);
-    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.45;
+    // look below the Area, so the fight stands in the open half above the war table
+    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z + 1.1);
+    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.56;
     this.go(t1, t1.clone().addScaledVector(dir, d), 0.9);
   }
   unstage() { if (this.saved) { this.go(this.saved.target, this.saved.pos, 0.8); this.saved = null; } }
@@ -586,7 +600,9 @@ export class BoardScene {
     for (const w of this.shock) { w.t += dt; w.obj.scale.setScalar(1 + w.t * 3); (w.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - w.t * 1.8); }
     for (const w of this.shock.filter((q) => q.t > 0.5)) this.scene.remove(w.obj);
     this.shock = this.shock.filter((q) => q.t <= 0.5);
-    for (const [i, c] of this.candles.entries()) c.intensity = 26 * (1 + 0.06 * Math.sin(t * 7.3 + i * 2) + 0.04 * Math.sin(t * 13.1 + i));
+    this.candles.tick(dt, t, calm);
+    const mood = MOODS[this.candles.mood], room = 1 - 0.68 * this.candles.blaze;
+    this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
     this.panCamera(dt);
     if (this.tween) {

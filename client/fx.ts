@@ -5,9 +5,11 @@ import type { GameState } from '../src/engine/types';
 import { play, duck } from './audio';
 import { ember, burst } from './juice';
 
-export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
+export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
-let cineTimer = 0;
+let cineTimer = 0, cineEnd = 0;
+/** Milliseconds until the title card on screen has gone. */
+export const cineLeft = () => Math.max(0, cineEnd - performance.now());
 export function titleCard(text: string, sub: string, color: string, kind = '') {
   let el = document.getElementById('cine');
   if (!el) { el = document.createElement('div'); el.id = 'cine'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
@@ -15,7 +17,7 @@ export function titleCard(text: string, sub: string, color: string, kind = '') {
   el.style.setProperty('--c', color);
   el.innerHTML = `<div class="veil"></div><div class="words"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
   void el.offsetWidth; el.classList.add('show');
-  clearTimeout(cineTimer);
+  clearTimeout(cineTimer); cineEnd = performance.now() + (kind === 'big' ? 2600 : 1700) + 250;
   cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'big' ? 2600 : 1700);
 }
 
@@ -50,7 +52,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   if (awakened.length) {
     const g = awakened[0];
     play('roar'); play(`sting-${g.f}`, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
-    flyTo(g.area, 0.7); st.punch();
+    flyTo(g.area, 0.7); st.punch(); st.flare(FACTIONS[g.f].color); // every candle on the table burns in the faction's colour
     titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
     return;
   }

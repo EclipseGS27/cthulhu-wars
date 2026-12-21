@@ -115,9 +115,9 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     units: ['Acolyte', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
     spellbooks: ['Passion', 'Zingaya', 'Shriek', 'ScreamingDead', 'HeWhoMustNotBeNamed', 'ThirdEye'],
     reqs: [
-      { id: 'YS_DesecrateEurasia', text: 'Place a Desecration Token in an Area marked with the Glyph Ͻ (in this game: Europe, Arabia, Asia, North Asia or South Asia)' },
-      { id: 'YS_DesecrateAmericas', text: 'Place a Desecration Token in an Area marked with the Glyph Ʌ (in this game: North America or South America)' },
-      { id: 'YS_DesecrateSouth', text: 'Place a Desecration Token in an Area marked with the Glyph װץװ (in this game: Africa, West Africa, East Africa or Australia)' },
+      { id: 'YS_DesecrateEurasia', text: 'Place a Desecration Token in an Area marked with the Glyph װץװ (in this game: Europe, Scandinavia, Arabia, Asia, North Asia or South Asia)' },
+      { id: 'YS_DesecrateAmericas', text: 'Place a Desecration Token in an Area marked with the Glyph Ͻ (in this game: North America or South America)' },
+      { id: 'YS_DesecrateSouth', text: 'Place a Desecration Token in an Area marked with the Glyph Ʌ (in this game: Africa, West Africa, East Africa or Australia)' },
       { id: 'YS_Grant3Doom', text: 'As your Action for a Round, select another player. That player gains three Doom points' },
       { id: 'YS_AwakenKing', text: 'Awaken the King in Yellow' },
       { id: 'YS_AwakenHastur', text: 'Awaken Hastur. Also receive 1 Elder Sign' },

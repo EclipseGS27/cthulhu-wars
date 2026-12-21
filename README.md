@@ -13,6 +13,7 @@ npm run dev       # hotseat prototype in the browser (http://localhost:5173)
 Milestone 2: everyone plays on one screen. Board art comes from `reference/` (local only).
 3 factions use the 3-player map (13 Areas); 2 and 4 factions use the 4-player map (West 3P + East 5P, 17 Areas).
 Click an Area to see its Units and the legal Actions there. Tick Units, click a destination to plan a Move, then Confirm.
+Keys: R hides the Spellbook requirements panel, C cycles the table light (`client/candles.ts`).
 Undo steps back one decision. The game autosaves in the browser.
 
 ## Layout
@@ -37,9 +38,10 @@ Every `apply` returns a new state or a rule error. Dice come from a seeded RNG s
 ## Rules checked against the Factions & Expansions compendium
 Unit counts, costs and Combat for all four factions; Spellbook costs (Dreams is 2 Power per the Onslaught 3 errata); Un-Submerge is free; Thousand Forms once per turn; Passion triggers once per enemy action however many Cultists are lost; King in Yellow awakens beside any of your Units in an Area without a Gate; Awaken Hastur gives an Elder Sign; "Share Areas with all enemies" gives 1 Power per enemy.
 
+Capture: any Monster (even Combat 0) takes a Cultist with no Monster or Great Old One guarding it; a Great Old One ignores Monsters. Abduct needs a Battle, so at least 1 Combat die in the Area. Desecration glyphs are read from the board art and include Scandinavia.
+
 ## Still to verify
-- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only.
-- Which regions carry the three Yellow Sign Desecration glyphs.
+- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only (checked against the board art, not against an official list).
 - Ghroth: enemies pledge Acolytes in turn order; Black Goat assigns any shortfall.
 
 ## Reference material (`reference/`)
