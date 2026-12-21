@@ -46,14 +46,104 @@ function save() { try { localStorage.setItem(SAVE, JSON.stringify({ s, history: 
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (d?.s) { s = d.s; history = d.history ?? []; } } catch { /* ignore */ } }
 const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false }); ui.picked.clear(); };
 
+// The room link is an invitation. The seat key never goes in the URL.
+let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
+let revision = -1, me: FactionId | undefined, sending = false, polling = false;
+const token = localStorage.getItem('cw-seat') || crypto.randomUUID().replaceAll('-', '');
+localStorage.setItem('cw-seat', token);
+const lobby = document.createElement('dialog');
+lobby.className = 'onlineLobby';
+document.body.append(lobby);
+lobby.oncancel = e => { if (room) { e.preventDefault(); leaveRoom(); } };
+const netStatus = document.createElement('div');
+netStatus.className = 'netStatus';
+document.body.append(netStatus);
+function leaveRoom() { location.replace(location.pathname + '?home=1'); }
+async function invite() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    netStatus.textContent = 'Invite link copied';
+    setTimeout(() => { if (netStatus.textContent === 'Invite link copied') netStatus.textContent = ''; }, 2100);
+  } catch { window.prompt('Share this private table link', location.href); }
+}
+function showSeats(seats: FactionId[], taken: FactionId[] = []) {
+  const full = taken.length === seats.length;
+  lobby.innerHTML = `<h2>${!room ? 'Host a private table' : full ? 'Table full' : me ? 'Waiting for friends' : 'Choose your faction'}</h2>
+    <p>${!room ? 'Choose your seat. To change the roster, go back and select 2–4 factions.' :
+      full ? 'Reopen this link in the browser you joined with.' : 'Play begins when all seats are claimed.'}</p>
+    <div class="seatList">${seats.map(f => `<button class="plaque" data-seat="${f}" ${me || taken.includes(f) ? 'disabled' : ''}>${medal(f)} ${FACTIONS[f].name} ${f===me ? '· You' : taken.includes(f) ? '· Taken' : ''}</button>`).join('')}</div>
+    ${room && me ? '<button class="wax copyRoom">Copy invite link</button>' : ''}
+    <button class="plaque leaveRoom">${room ? 'Leave table' : 'Back'}</button><p role="status"></p>`;
+  if (!lobby.open) lobby.showModal();
+  lobby.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach(b => b.onclick = () =>
+    void syncRoom(room ? 'join' : 'create', {seat:b.dataset.seat,seats}));
+  lobby.querySelector('.copyRoom')?.addEventListener('click', async () => {
+    await invite(); lobby.querySelector('.copyRoom')!.textContent = 'Link copied';
+  });
+  lobby.querySelector('.leaveRoom')!.addEventListener('click', () => room ? leaveRoom() : lobby.close());
+}
+async function syncRoom(action: string, extra = {}) {
+  const poll = action === 'poll';
+  if (sending || (poll && (polling || document.querySelector('dialog.reveal')))) return;
+  if (poll) polling = true; else sending = true;
+  try {
+    const response = await fetch('/api/table', {method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({room,token,action,revision,...extra}),signal:AbortSignal.timeout(10000)});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    if (poll && sending) return;
+    if (netStatus.textContent !== 'Invite link copied') netStatus.textContent = '';
+    if (data.unchanged || data.revision <= revision) return;
+    if (!room) {
+      room = data.room;
+      window.history.replaceState(null,'',location.pathname + '#table=' + room);
+    }
+    localStorage.setItem('cw-last-table',room);
+    const consecutive = revision + 1 === data.revision;
+    revision = data.revision; me = data.me;
+    if (!data.state) { showSeats(data.seats,data.taken); return; }
+    lobby.close();
+    if (!s || !consecutive || !data.event) {
+      s = data.state; history = []; resetUi(); ui.sel = null; render(); afterChange(null,s!);
+    } else {
+      if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
+      acceptState(data.state,data.event.f,data.event.cmd);
+    }
+  } catch (err) {
+    const msg = err instanceof Error && !(err instanceof SyntaxError) ? err.message : 'Connection unavailable';
+    const label = lobby.open ? lobby.querySelector('[role=status]')! : netStatus;
+    label.textContent = msg + (poll ? ' · Retrying' : '');
+  } finally { if (poll) polling = false; else sending = false; }
+}
+function onlineMenu() {
+  if (!/^https?:$/.test(location.protocol)) return '';
+  const last = localStorage.getItem('cw-last-table');
+  return `<div class="onlineStart"><button class="wax" ${on(() => showSeats([...ui.setup]))} ${ui.setup.size < 2 ? 'disabled' : ''}>Host online</button>
+    ${last && /^[a-f0-9]{32}$/.test(last) ? `<a href="#table=${last}">Rejoin last table</a>` : ''}</div>`;
+}
+window.addEventListener('hashchange', () => location.reload());
+function waitingOrders(f: FactionId, p: Prompt) {
+  return `<p class="ctx">Waiting for ${FACTIONS[f].name}</p>` +
+    (me === 'GC' && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
+      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '');
+}
+
 function send(f: FactionId, cmd: Command) {
   if (document.querySelector('dialog.reveal')) return;
+  if (room) {
+    if (me === f) void syncRoom('play',{cmd});
+    return;
+  }
   const r = apply(s!, f, cmd);
   if (!r.ok) { ui.err = r.error; play('error'); return render(); }
-  const next = activePrompt(r.state);
+  acceptState(r.state, f, cmd);
+}
+function acceptState(state: GameState, f: FactionId, cmd: Command) {
+  const next = activePrompt(state);
   if (!next || !('faction' in next) || next.faction !== f) ui.sel = null;
-  history.push(s!); const prev = s!; s = r.state;
-  resetUi(); save();
+  if (!room) history.push(s!);
+  const prev = s!; s = state;
+  resetUi(); if (!room) save();
   const current = s;
   const finish = () => {
     render();
@@ -214,6 +304,7 @@ const scene = new BoardScene(document.getElementById('stage')!, (a) => clickArea
 scene.onUnit = (id) => {
   if (!s) return false;
   const p = activePrompt(s), u = s.units[id];
+  if (room && p?.faction !== me) return false;
   if (p?.kind === 'assign' && s.battle && u.loc === s.battle.area) {
     const owner = p.side === 'A' ? s.battle.attacker : s.battle.defender;
     if (u.faction !== owner) return false;
@@ -334,11 +425,12 @@ function render() {
   paint('cartL', () => carts(left, p));
   paint('altar', altar);
   paint('cartR', () => carts(right, p));
-  paint('sys', sys);
-  paint('folio', () => folio(p));
-  paint('orders', () => orders(p));
-  paint('seal', () => sealZone(p));
-  paint('overlay', () => overlay(p));
+  const waiting = room && p && p.faction && p.faction !== me ? p.faction : null;
+  paint('sys', () => sys() + (room && me ? `<div class="roomBar" style="--c:${C(me)}">You · ${FACTIONS[me].name} · ${waiting ? FACTIONS[waiting].name + ' deciding' : p?.kind === 'gameOver' ? 'Finished' : 'Your decision'} ${B('Invite',invite,'plaque sm')} ${B('Leave',leaveRoom,'plaque sm')}</div>` : ''));
+  paint('folio', () => waiting ? folioHead(me!, 'Your faction') + (ui.sel ? roster(ui.sel,me!,false) : armies(me!)) : folio(p));
+  paint('orders', () => waiting ? waitingOrders(waiting,p!) : orders(p));
+  paint('seal', () => waiting ? '' : sealZone(p));
+  paint('overlay', () => waiting && !s!.battle ? '' : overlay(p));
   paint('menu', pauseMenu);
   paint('drawer', drawer);
   moveMarkers();
@@ -352,7 +444,7 @@ function setup() {
   let hasSave = false; try { hasSave = !!localStorage.getItem(SAVE); } catch { /* ignore */ }
   const n = ui.setup.size;
   const begin = () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; ui.handed = null; save(); render(); scene.home_(); };
-  return `<div class="titleScreen">
+  return `<div class="titleScreen">${onlineMenu()}
     <label class="chooseMusic">Gameplay soundtrack · Choose the Dreamescape MP3<input type="file" class="soundtrack" accept="audio/mpeg"></label><div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
     <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); play('select'); render(); })}>
       <img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>`).join('')}</div>
@@ -440,7 +532,7 @@ function pauseMenu() {
     <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <label>Gameplay soundtrack <input type="file" class="soundtrack" accept="audio/mpeg"></label><h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
-    <button class="abandon" ${hold(() => { ui.menu = false; s = null; ui.sel = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); }, 1200)}>Hold to abandon this game</button></div>`;
+    <button class="abandon" ${hold(() => { if (room) return leaveRoom(); ui.menu = false; s = null; ui.sel = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button></div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
@@ -499,6 +591,7 @@ function sheet(title: string, html: string, color: string) {
   dialog.showModal();
 }
 function privateSigns(f: FactionId) {
+  if (room && f !== me) return;
   sheet('Private hand-off', `<section><h2>Pass to ${FACTIONS[f].name}</h2><p>Only this player should see the values. Close before passing the screen back.</p><button class="main">View my Elder Signs</button></section>`, C(f));
   const d = document.querySelector('dialog')!;
   d.querySelector('section button')!.addEventListener('click', () => {
@@ -508,7 +601,7 @@ function privateSigns(f: FactionId) {
 }
 function inspect(f: FactionId) {
   const S = s!;
-  const canReveal = S.phase !== 'over' && S.f[f].elderSigns.length > 0;
+  const canReveal = (!room || me === f) && S.phase !== 'over' && S.f[f].elderSigns.length > 0;
   sheet('Faction · ' + FACTIONS[f].name, ledger(S, f, BOOK) + (canReveal ? '<footer class="responses"><button data-reveal>Reveal Elder Signs</button></footer>' : ''), C(f));
   const d = document.querySelector<HTMLDialogElement>('dialog[open]')!;
   d.classList.add('sheet'); d.style.setProperty('--art', `url(./units/${patron[f]}.webp)`); d.style.setProperty('--p', P(f));
@@ -745,7 +838,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 // ---------------------------------------------------------------- the Seal (End Turn), Pass, Undo (bottom-right)
 
-function undo() { if (history.length) { s = history.pop()!; ui.sel = null; resetUi(); save(); render(); } }
+function undo() { if (!room && history.length) { s = history.pop()!; ui.sel = null; resetUi(); save(); render(); } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -775,7 +868,7 @@ function sealZone(p: Prompt | undefined): string {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
-  const undoBtn = `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
+  const undoBtn = room ? '' : `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
   let main = '', side = '';
   if (p.kind === 'action') {
     const pending = ui.moving ? new Set([...ui.moves.map(m => m.unit), ...ui.picked]).size : 0;
@@ -863,7 +956,7 @@ function results() {
     ${win ? `<img class="victor" src="./units/${patron[win]}.webp" alt="">` : ''}
     <div class="rbody"><h1>${w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} rules the Earth` : 'Humanity survives'}</h1><p class="sub">${w.length ? 'The stars are right.' : 'No faction gathered all six Spellbooks. Everyone loses.'}</p>
     <table><tr><th>Faction</th><th>Doom</th><th>Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
-    <button class="sealBtn lit" style="--c:#f0d590" ${on(() => { s = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); })}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
+    <button class="sealBtn lit" style="--c:#f0d590" ${on(() => { if (room) return leaveRoom(); s = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); })}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
 }
 
 // ---------------------------------------------------------------- battle staging
@@ -992,7 +1085,7 @@ function afterChange(prev: GameState | null, cur: GameState) {
     }
   }
   // hand-off: when the faction taking Actions changes
-  if (p?.kind === 'action' && p.faction !== ui.handed) { ui.handed = p.faction; if (!cur.battle) ceremony(p.faction); }
+  if (!room && p?.kind === 'action' && p.faction !== ui.handed) { ui.handed = p.faction; if (!cur.battle) ceremony(p.faction); }
   if (p?.kind !== 'action' && cur.phase !== 'action') ui.handed = null;
   // Spellbook pip ignites
   if (prev) for (const f of cur.seats) if (cur.f[f].spellbooks.length > prev.f[f].spellbooks.length) {
@@ -1085,7 +1178,15 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
 }
 
 // dev hooks for screenshots and debugging
-Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { history.push(s!); s = st; resetUi(); render(); afterChange(history[history.length - 1], s); } } });
-load();
-render();
-if (s) afterChange(null, s);
+if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { history.push(s!); s = st; resetUi(); render(); afterChange(history[history.length - 1], s); } } });
+if (room) {
+  netStatus.textContent = 'Joining private table…';
+  void syncRoom('poll');
+} else {
+  if (!location.search.includes('home=1')) load();
+  render();
+  if (s) afterChange(null, s);
+}
+if (/^https?:$/.test(location.protocol)) setInterval(() => {
+  if (room && s?.phase !== 'over') void syncRoom('poll');
+}, 1800);

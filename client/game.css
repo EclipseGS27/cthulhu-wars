@@ -570,3 +570,16 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 .powerReadout .spent { background:#16120f; border:1px solid #af8d60; box-shadow:none; }
 #z-seal:has(.powerReadout) .undoBtn { bottom:88px; right:4px; }
 #z-seal:has(.powerReadout) .side { right:170px; bottom:14px; }
+.onlineStart {position:absolute;bottom:54px;left:60px;display:grid;gap:12px;text-align:center}
+.onlineStart a {color:var(--bronze-hi);font-size:19px}
+.onlineLobby {width:min(580px,96vw);text-align:center;background:#0c1315 url(../hud/ui/leather.webp) center/cover;color:var(--ink);border:18px solid transparent;border-image:var(--frame) 64 / 18px;padding:24px;font:18px var(--f-body)}
+.onlineLobby::backdrop {background:#020609dd}
+.onlineLobby h2 {color:var(--bronze-hi);margin:0;font:34px var(--f-title)}
+.seatList {display:grid;gap:10px;margin:22px auto;max-width:350px}
+.seatList .plaque {font-size:18px;height:54px}
+.seatList .plaque:disabled {filter:brightness(.72)}
+.seatList img.medal {width:32px;height:32px}
+.onlineLobby .leaveRoom {margin:10px}
+.roomBar,.netStatus:not(:empty) {position:fixed;top:108px;left:18px;display:flex;align-items:center;gap:8px;color:var(--c,var(--ink));background:#080c0ee8;padding:6px 12px;font:700 16px var(--f-label);pointer-events:auto}
+.roomBar .plaque {min-width:72px}
+.netStatus:not(:empty) {top:25%;z-index:120}
