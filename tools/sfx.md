@@ -1,5 +1,9 @@
 # Sound effects (Epidemic Sound, via Higgsfield)
 
+Use recorded Foley only. Never add AI-generated or synthesized effects. Document each recording and its source here.
+
+Click and select alternate between two real impacts in dice.mp3 at 0.686 and 0.865 seconds. Combat and Desecration play the first 0.98 seconds. The legacy click, select and hover files are unused.
+
 Files go in `client/public/sfx/<name>.mp3`. The game plays whatever is present and skips the rest.
 Trim each to the moment (ffmpeg `-ss/-t`, short fades) and keep one-shots under ~3 s.
 

@@ -4,10 +4,10 @@ export type Sfx =
   | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'
   | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS';
 
-const VOL: Partial<Record<Sfx, number>> = { click: 0.35, select: 0.5, error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6 };
+const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6 };
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-const buffers = new Map<string, AudioBuffer | null>();
+const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let ambient: AudioBufferSourceNode | null = null;
 let settings = { muted: false, volume: 0.8, music: 0.35, sfx: 1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('cw-audio') ?? '{}')); } catch { /* no storage */ }
@@ -22,60 +22,54 @@ function ensure() {
   return ctx;
 }
 function apply() { if (master) master.gain.value = settings.muted ? 0 : settings.volume; }
-async function load(name: string) {
-  if (buffers.has(name)) return buffers.get(name)!;
-  buffers.set(name, null);
-  try {
-    const res = await fetch(`./sfx/${name}.mp3`);
-    if (!res.ok) return null;
-    const buf = await ensure()!.decodeAudioData(await res.arrayBuffer());
-    buffers.set(name, buf);
-    return buf;
-  } catch { return null; }
+function load(name: string) {
+  const cached = buffers.get(name);
+  if (cached) return cached;
+  const pending = fetch(`./sfx/${name}.mp3`)
+    .then(async res => res.ok ? ensure()!.decodeAudioData(await res.arrayBuffer()) : null)
+    .catch(() => null);
+  buffers.set(name, pending);
+  return pending;
 }
 
-// A short, damped body resonance plus a grainy contact transient. No UI tones.
-function knock(c: AudioContext, at: number, pitch: number, level: number, pan: number) {
-  const buffer = c.createBuffer(1, Math.ceil(c.sampleRate * .09), c.sampleRate);
-  const samples = buffer.getChannelData(0);
-  const speed = pitch * (.91 + Math.random() * .18);
-  let grain = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const t = i / c.sampleRate, phase = 2 * Math.PI * speed * t;
-    grain = .76 * grain + .24 * (Math.random() * 2 - 1);
-    samples[i] = 1.7 * grain * Math.exp(-160 * t) +
-      (.45 * Math.sin(phase) + .24 * Math.sin(2.72 * phase)) * Math.exp(-86 * t);
-  }
+// Epidemic Sound, Wooden Dice x3 on Wooden Board. Times in seconds.
+// The two final bounces are isolated taps. Keep the recording at native pitch.
+let alternate = false;
+async function wood(offset: number, duration: number, volume: number, delay = 0, pan = 0) {
+  const c = ensure();
+  if (!c || !master || settings.muted) return;
+  const when = c.currentTime + delay;
+  const buf = await load('dice');
+  if (!buf || settings.muted) return;
+  const start = Math.max(c.currentTime, when);
   const source = c.createBufferSource(), gain = c.createGain(), stereo = c.createStereoPanner();
-  source.buffer = buffer;
-  gain.gain.value = level * settings.sfx;
+  source.buffer = buf;
   stereo.pan.value = pan;
-  source.connect(gain).connect(stereo).connect(master!);
-  source.start(at);
+  const level = volume * settings.sfx;
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(level, start + .002);
+  gain.gain.setValueAtTime(level, start + duration - .022);
+  gain.gain.linearRampToValueAtTime(0, start + duration);
+  source.connect(gain).connect(stereo).connect(master);
+  source.start(start, offset, duration);
 }
 
 export function rollSound(count: number, delay = 0, pan = 0) {
-  const c = ensure();
-  if (!c || !master || settings.muted || !count) return;
-  const level = .6 / Math.sqrt(Math.min(count, 6));
-  for (let i = 0; i < Math.min(count, 12); i++) {
-    const hit = c.currentTime + delay / 1000 + .32 + i * .038;
-    knock(c, hit, 470, level, pan);
-    knock(c, hit + .18 + Math.random() * .05, 680, level * .58, pan);
-    knock(c, hit + .34 + Math.random() * .06, 570, level * .24, pan);
-  }
+  if (count > 0) void wood(0, .98, .55, delay / 1000 + .20, pan);
 }
 
 let last = new Map<string, number>();
-/** Play a sound. screenX pans board events left/right; rate raises pitch (count-up ticks). */
+/** Play a sound. screenX pans board events left/right. */
 export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
   const c = ensure(); if (!c || settings.muted) return;
+  const tap = name === 'click' || name === 'select';
+  const key = tap ? 'click' : name;
   const now = performance.now();
-  if (rate === 1 && now - (last.get(name) ?? 0) < 60) return; // avoid stacking the same sound
-  last.set(name, now);
-  if (name === 'click' || name === 'select') {
-    if (master) knock(c, c.currentTime, name === 'click' ? 245 : 175, gain * VOL[name]!, 0);
-    return;
+  if (now - (last.get(key) ?? -Infinity) < 60) return;
+  last.set(key, now);
+  if (tap) {
+    alternate = !alternate;
+    return wood(alternate ? .686 : .865, .085, gain * .95);
   }
   const buf = await load(name); if (!buf || !master) return;
   const src = c.createBufferSource(); src.buffer = buf;
@@ -103,8 +97,6 @@ export function duck(db: number, ms: number) {
   const g = ambientGain.gain, now = ctx.currentTime, low = settings.music * Math.pow(10, db / 20);
   g.cancelScheduledValues(now); g.setTargetAtTime(low, now, 0.08); g.setTargetAtTime(settings.music, now + ms / 1000, 0.3);
 }
-/** Ticks for count-ups: pitch rises with each step. */
-export function tick(step: number) { play('click', 0.6, undefined, 1 + 0.04 * step); }
 export function audioSettings() { return { ...settings }; }
 export function setAudio(p: Partial<typeof settings>) {
   Object.assign(settings, p); apply();
@@ -114,7 +106,7 @@ export function setAudio(p: Partial<typeof settings>) {
 
 // Unlock audio on the first gesture (browsers require it), then UI sounds on buttons.
 if (typeof document !== 'undefined') {
-  addEventListener('pointerdown', () => { ensure(); ctx?.resume().catch(() => {}); startAmbient(); }, { once: true });
+  addEventListener('pointerdown', () => { ensure(); void load('dice'); ctx?.resume().catch(() => {}); startAmbient(); }, { once: true });
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b || b.disabled) return;
