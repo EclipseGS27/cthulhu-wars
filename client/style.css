@@ -93,3 +93,60 @@ input[type=number] { width: 64px; font: inherit; font-size: 16px; color: var(--i
 #tip b { font-family: Cinzel, serif; }
 
 @media (max-width: 900px) { #factions { left: 12px; right: 12px; transform: none; overflow-x: auto; top: 76px; } .fc { min-width: 160px; } #chron { display: none; } }
+
+
+/* Drowned Atlas */
+:root {--panel:#09191cf7;--edge:#917d50a1;--ink:#fff2d8;--dim:#becac4;--gold:#f2ce88}
+body {background:#071618;font:14px/1.35 Inter,system-ui,sans-serif}
+#setup {background:#071618 url('./chart.svg') center/cover}
+#setup .mbox {width:min(920px,94vw);padding:clamp(16px,3vw,46px);background:linear-gradient(#0b2326f7,#071417fa);border:1px solid #bba16b;outline:1px solid #ae906d88;outline-offset:6px}
+.edition,.group {letter-spacing:.2em;font-size:11px;color:var(--gold)}
+#setup h1 {font-size:clamp(32px,5vw,72px);color:#fae7bc;text-shadow:0 4px 18px #000;margin:.15em 0}
+button,.mbox,#dock,#turn,#chron,.fc,#tip {border-radius:3px;background-color:var(--panel)}
+button {background:linear-gradient(#1b3538,#102528);min-height:42px}
+button:hover {background:#284244}
+button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shadow:inset 0 0 0 2px #583e2980;padding:10px 24px}
+.pick {grid-template-columns:repeat(4,1fr);margin:30px 0}
+.pick button {position:relative;background:radial-gradient(ellipse at top,color-mix(in srgb,var(--c) 18%,#071518),#071518);border:1px solid var(--c);padding:22px 8px;opacity:.56}
+.pick button.on {box-shadow:inset 0 -3px var(--c)}
+.pick button.on:before {content:'✓';position:absolute;top:6px;right:10px;color:var(--c)}
+.pick .nm {font-size:16px}
+.seal {color:var(--c);width:100%;display:block}
+.pick .seal {width:clamp(58px,8vw,120px);margin:0 auto 18px;filter:drop-shadow(0 3px 9px #000)}
+.sig {background:none}
+#factions {left:255px;right:10px;transform:none;justify-content:end;gap:5px}
+.fc {flex:1;max-width:285px;min-width:0;padding:8px;border-top:1px solid var(--edge);gap:0 6px}
+.fc.on {box-shadow:inset 0 -3px var(--c);border-color:var(--c);background:linear-gradient(105deg,color-mix(in srgb,var(--c) 19%,#081518),#09191c)}
+.fc.on .nm {color:var(--c)}
+.stats {font-variant-numeric:tabular-nums;gap:7px}
+#turn {width:232px}
+#chron {top:104px;width:310px}
+#chron.closed {width:auto}
+#chron.closed .title {display:none}
+#dock {width:min(1300px,98vw);bottom:6px;max-height:34dvh;padding:9px 16px;border-top:1px solid var(--c);box-shadow:0 -6px 28px #0007}
+#stage {top:94px;bottom:22dvh}
+.cards {flex-wrap:nowrap;overflow:auto}
+.card {flex:none}
+.targets,.plans {margin-top:6px}
+.target {border:1px dashed var(--gold);color:var(--gold)}
+.remove {color:#ffe1ac}
+.err {color:#ff9d88}
+@media(max-width:1100px){
+ #factions {left:8px;right:8px;overflow:auto}
+ .fc {min-width:204px}
+ #turn {top:86px;padding:4px 8px;width:auto}
+ #turn .title,#turn .ph {display:inline;margin-right:8px}
+ #chron {top:86px}
+ #stage {top:142px}
+}
+@media(max-width:680px){
+ .pick {grid-template-columns:repeat(2,1fr);margin:12px 0}
+ .pick button {padding:10px 4px}
+ .pick .seal {margin-bottom:6px}
+ #chron {top:144px}
+ #chron.closed header {padding:0}
+ #stage {bottom:28dvh}
+ #dock {max-height:37dvh}
+ #factions {justify-content:start}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
