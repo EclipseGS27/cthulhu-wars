@@ -1,56 +1,13 @@
-// The Codex: complete in-game rules reference, faction pages and FAQ (written for this game, in our own words).
+// The Codex: complete in-game rules reference, faction pages (full card text, see cards.ts) and FAQ.
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
 import type { GameState } from '../src/engine/types';
+import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
 
 type Entry = { id: string; title: string; tags: string; body: string };
 
-const COMBAT_NOTE: Partial<Record<string, string>> = {
-  Undead: '1 less than the number of Undead in the battle', Byakhee: '1 more than the number of Byakhee in the battle',
-  Cthulhu: '6', Nyarlathotep: 'his Spellbooks + his opponent\'s Spellbooks', ShubNiggurath: 'your Cultists on the map + your controlled Gates (+1 per Dark Young with Red Sign)',
-  KingInYellow: '0', Hastur: 'the current Ritual cost',
-};
-
-const AWAKEN: Record<string, string> = {
-  Cthulhu: '10 Power the first time, 4 after. Only in the South Pacific, at a Gate there (anyone\'s). Each Awakening gives an Elder Sign (Immortal).',
-  Nyarlathotep: '10 Power, at a Gate you control.',
-  ShubNiggurath: '8 Power, at a Gate you control, and you remove 2 of your Cultists from anywhere on the map.',
-  KingInYellow: '4 Power, in an Area with any of your Units and no Gate.',
-  Hastur: '10 Power, at a Gate you control where the King in Yellow stands.',
-};
-
-const ABILITY: Record<FactionId, string> = {
-  GC: '<b>Immortal.</b> After the first Awakening, Cthulhu costs only 4 to Awaken again, and every Awakening gives you an Elder Sign. <b>Devour</b> (Cthulhu, Pre-Battle): the enemy removes one of their Monsters or Cultists in the battle.',
-  CC: '<b>Flight.</b> All your Units, even Cultists, move up to 2 Areas for 1 Power, passing over anything. <b>Harbinger</b> (Nyarlathotep, Post-Battle): if an enemy Great Old One is Pained or Killed in his battle, take Power equal to half its Awaken cost, or 2 Elder Signs.',
-  BG: '<b>Fertility Cult.</b> Summoning is an Unlimited Action for you: Summon as many times as you like in a turn, on top of your one normal Action. <b>Avatar</b> (Shub-Niggurath, 1 Power): swap Shub with a Monster or Cultist in another Area; that Unit\'s owner picks which.',
-  YS: '<b>Feast.</b> Gather 1 extra Power per Area holding a Desecration token and one of your Units. <b>Desecrate</b> (King in Yellow, 2 Power): roll a die; if it is at most your Units in the Area, place a Desecration token. Either way, gain a Cultist or Monster there. <b>Vengeance</b> (Hastur): you choose which enemy Units take Hastur\'s side\'s Kills and Pains.',
-};
-
-export const BOOK_FULL: Record<SpellbookId, string> = {
-  Devolve: 'At the end of any player\'s Action, you may turn any of your Acolytes on the map into Deep Ones from your pool. Keep a Deep One in reserve and you cannot be robbed of Cultists by Capture.',
-  Absorb: 'Pre-Battle: if a Shoggoth fights, remove any of your other non-Great-Old-One Units there. The Shoggoth gains 3 dice per Unit removed.',
-  Regenerate: 'A Starspawn may take up to 2 battle results. Only two Kills destroy it; any other pair just Pains it.',
-  Submerge: '1 Power, Cthulhu in an Ocean: lift him and any of your Units with him off the board. On a later Action (free), place them all in any Area. Submerged Cthulhu still counts as in play.',
-  Dreams: '2 Power: pick an Area with an enemy Acolyte. Its owner chooses one to replace with one of yours from your pool. If it was holding a Gate, your Acolyte now holds it.',
-  YhaNthlei: 'While Cthulhu is in play, gain 1 Power at Gather Power for each Ocean Gate controlled by an enemy.',
-  Abduct: 'Pre-Battle: sacrifice any of your Nightgaunts in the battle. For each, the enemy removes one of their Monsters or Cultists there.',
-  Invisibility: 'Pre-Battle: each Flying Polyp may pick one Monster or Cultist (either side, itself included). Picked Units sit out the battle entirely.',
-  SeekAndDestroy: 'Pre-Battle: in any battle you are part of, move any of your Hunting Horrors from anywhere on the map into it.',
-  Madness: 'In every battle on the map, yours or not, you choose where Pained Units retreat and which side retreats first. Owners still pick which Units are Pained.',
-  Emissary: 'While Nyarlathotep is in play he cannot be chosen for a Kill unless an enemy Great Old One is in the battle, and he is never lost to being surrounded.',
-  ThousandForms: 'Once per Action phase, free, Nyarlathotep in play: roll a die. Your enemies may together give up that much Power. If they don\'t, you gain it.',
-  Frenzy: 'Your Cultists roll 1 die each in battle.',
-  Necrophagy: 'After any battle on the map, move any of your Ghouls that did not fight into it. Each Ghoul adds one extra Pain to both sides.',
-  Ghroth: '2 Power: roll a die. If it is at most the number of Areas holding your Fungi, your enemies must together lose that many Acolytes.',
-  RedSign: 'Dark Young each give 1 Power at Gather Power, can build and hold Gates, and add 1 die each to Shub-Niggurath.',
-  BloodSacrifice: 'In each Doom phase, while Shub-Niggurath is in play, you may remove one of your Cultists to gain an Elder Sign.',
-  ThousandYoung: 'While Shub-Niggurath is in play, Ghouls, Fungi and Dark Young cost 1 less to Summon.',
-  Passion: 'When an enemy Action removes your Cultists (Capture, battle, Dreams and so on), gain 1 Power.',
-  Zingaya: '1 Power: in an Area with your Undead and an enemy Acolyte, that Acolyte becomes one of your Undead.',
-  Shriek: '1 Power: move any of your Byakhee from anywhere to one Area.',
-  ScreamingDead: '1 Power: the King and any Undead with him move to a neighbouring Area. Then take a second, different Action (paid as normal).',
-  HeWhoMustNotBeNamed: '1 Power: Hastur jumps to any Area with a Cultist (anyone\'s). Then take a second, different Action (paid as normal).',
-  ThirdEye: 'While Hastur is in play, Desecrate costs 1 and every success also gives an Elder Sign.',
-};
+export const BOOK_FULL = BOOK_TEXT;
+// Bold the card heading ("Name (Timing):") and keep every word of the text.
+export const fmt = (t: string) => { const i = t.indexOf(': '); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
 
 const pretty = (b: string) => b.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Yha Nthlei', "Y'ha Nthlei");
 
@@ -121,18 +78,21 @@ const FAQ: [string, string][] = [
 ];
 
 export function factionPage(s: GameState | null, f: FactionId): string {
-  const d = FACTIONS[f];
+  const d = FACTIONS[f], ft = FACTION_TEXT[f];
   const st = s?.f[f];
   const units = d.units.map((t) => {
     const u = UNIT_DEFS[t];
-    const combat = COMBAT_NOTE[t] ?? String(u.combat);
-    const cost = u.kind === 'goo' ? AWAKEN[t] : `${u.cost} Power`;
+    const goo = ft.goos.find((g) => g.name.replace(/^The /, '') === u.name.replace(/^The |^Great /, '')) ?? (u.kind === 'goo' ? ft.goos[0] : undefined);
+    const combat = u.kind === 'goo' ? goo!.combat : UNIT_COMBAT_TEXT[t] ?? `Combat: ${u.combat}`;
+    const cost = u.kind === 'goo' ? 'Awakened (see below)' : `${u.cost} Power`;
     return `<tr><td><img src="./units/${t === 'Acolyte' ? `${f}-Acolyte` : t}.webp" alt=""></td><td><b>${u.name}</b> <span class="muted">×${u.count}</span></td><td>${cost}</td><td>${combat}</td></tr>`;
   }).join('');
+  const goos = ft.goos.map((g) => `<div class="cbook"><h4>${g.name}</h4><p>${fmt(g.awaken)}</p><p>${fmt(g.combat)}</p>${g.abilities.map((x) => `<p>${fmt(x)}</p>`).join('')}</div>`).join('');
   const reqs = d.reqs.map((r) => `<li class="${st?.reqsMet.includes(r.id) ? 'done' : ''}">${r.text}</li>`).join('');
-  const books = d.spellbooks.map((b) => `<div class="cbook ${st?.spellbooks.includes(b) ? 'done' : ''}"><b>${pretty(b)}</b><p>${BOOK_FULL[b]}</p></div>`).join('');
-  return `<h2 style="color:var(--c)">${d.name}</h2><p>${ABILITY[f]}</p>
+  const books = d.spellbooks.map((b) => `<div class="cbook ${st?.spellbooks.includes(b) ? 'done' : ''}"><p>${fmt(BOOK_TEXT[b])}</p></div>`).join('');
+  return `<h2 style="color:var(--c)">${d.name}</h2><p>${fmt(ft.ability)}</p>
     <h3>Units</h3><table class="unitsT"><tr><th></th><th>Unit</th><th>Cost</th><th>Combat</th></tr>${units}</table>
+    <h3>Great Old Ones</h3><div class="cbooks">${goos}</div>
     <h3>Spellbook requirements</h3><ul class="reqs">${reqs}</ul>
     <h3>Spellbooks</h3><div class="cbooks">${books}</div>`;
 }
@@ -145,7 +105,7 @@ export function codex(s: GameState | null, tab: string, query: string): string {
     const hit = (t: string) => t.toLowerCase().includes(q);
     const r = RULES.filter((e) => hit(e.title + e.tags + e.body)).map((e) => `<article><h3>${e.title}</h3>${e.body}</article>`);
     const fq = FAQ.filter(([a, b]) => hit(a + b)).map(([a, b]) => `<details open><summary>${a}</summary><p>${b}</p></details>`);
-    const bk = (Object.keys(BOOK_FULL) as SpellbookId[]).filter((b) => hit(pretty(b) + BOOK_FULL[b])).map((b) => `<div class="cbook"><b>${pretty(b)}</b><p>${BOOK_FULL[b]}</p></div>`);
+    const bk = (Object.keys(BOOK_FULL) as SpellbookId[]).filter((b) => hit(pretty(b) + BOOK_FULL[b])).map((b) => `<div class="cbook"><p>${fmt(BOOK_FULL[b])}</p></div>`);
     body = r.join('') + (bk.length ? `<h3>Spellbooks</h3><div class="cbooks">${bk.join('')}</div>` : '') + (fq.length ? `<h3>FAQ</h3>${fq.join('')}` : '') || `<p class="muted">Nothing found for "${query.replace(/[<>&"]/g, '')}".</p>`;
   } else if (tab === 'faq') body = FAQ.map(([a, b]) => `<details><summary>${a}</summary><p>${b}</p></details>`).join('');
   else if (tab in FACTIONS) body = factionPage(s, tab as FactionId);

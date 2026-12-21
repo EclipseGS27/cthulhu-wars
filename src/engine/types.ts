@@ -61,6 +61,7 @@ export type Prompt =
   | { kind: 'bloodSacrifice'; faction: FactionId }
   | { kind: 'ghrothPledge'; faction: FactionId; need: number }
   | { kind: 'ghrothAssign'; faction: FactionId; need: number }
+  | { kind: 'ghrothPlace'; faction: FactionId }
   | { kind: 'loseAcolytes'; faction: FactionId; count: number }
   | { kind: 'pledge'; faction: FactionId; roll: number; source: FactionId }
   | { kind: 'gameOver'; faction: null };

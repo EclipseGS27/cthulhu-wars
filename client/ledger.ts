@@ -2,17 +2,15 @@ import {FACTIONS,UNIT_DEFS,type FactionId,type UnitType,type SpellbookId} from '
 import {AREAS,isArea} from '../src/engine/map';
 import type {GameState} from '../src/engine/types';
 import {glyph,medal} from './insignia';
+import {FACTION_TEXT} from './cards';
+const fmt=(t:string)=>{const i=t.indexOf(': ');return i>0?`<b>${t.slice(0,i)}:</b> ${t.slice(i+2)}`:t;};
 
 export const portrait=(f:FactionId,t:UnitType)=>`<img class="portrait" alt="" src="./units/${t==='Acolyte'?f+'-Acolyte':t}.webp">`;
 export const patron:Record<FactionId,UnitType>={GC:'Cthulhu',BG:'ShubNiggurath',CC:'Nyarlathotep',YS:'Hastur'};
 export const held=(s:GameState,f:FactionId)=>s.gates.filter(g=>g.controller&&s.units[g.controller].faction===f);
 const art={GC:['wave','shell'],CC:['wing','vortex'],BG:['claw','heart'],YS:['flower','moon']};
-const awaken={
- GC:'Cthulhu · 10 Power at a South Pacific Gate. Reawaken for 4 Power. Each awakening earns an Elder Sign.',
- CC:'Nyarlathotep · 10 Power at a Gate you control. His Combat is the combined Spellbook count of both sides.',
- BG:'Shub-Niggurath · 8 Power at a controlled Gate. Eliminate two of your Cultists anywhere on the map.',
- YS:'King in Yellow · 4 Power with your Cultist and no Gate. Hastur · 10 Power at your controlled Gate with the King.'
-};
+// Full card text: faction ability, then each Great Old One's Awaken, Combat and abilities. Never shortened.
+const awaken=Object.fromEntries((Object.keys(FACTION_TEXT) as FactionId[]).map(f=>[f,[FACTION_TEXT[f].ability,...FACTION_TEXT[f].goos.flatMap(g=>[g.awaken,g.combat,...g.abilities])].map(fmt).join('<br>')])) as Record<FactionId,string>;
 const advice={
  GC:'A Deep One in reserve gives Devolve a target. Check your Pool before relying on it to escape Capture.',
  CC:'Flight reaches up to two Areas for 1 Power per Unit. Look past the nearest Gate before committing.',

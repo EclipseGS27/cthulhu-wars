@@ -1,7 +1,8 @@
 import {showRoll} from './dice';
 import {glyph,medal,actionMark} from './insignia';
 import {guide,held,ledger,patron,portrait} from './ledger';
-import { codex } from './codex';
+import { codex, fmt } from './codex';
+import { BOOK_TEXT, FACTION_TEXT } from './cards';
 import { play, audioSettings, setAudio } from './audio';
 import { moments } from './fx';
 import { seal } from "./seals";
@@ -12,20 +13,7 @@ import { AREAS, isArea, within, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
 
-const BOOK: Record<SpellbookId, string> = {
-  Devolve: 'Between any Actions, turn your Acolytes into Deep Ones.', Absorb: 'Pre-Battle: a Shoggoth eats your Units for +3 dice each.',
-  Regenerate: 'Starspawn take 2 results; only 2 Kills destroy one.', Submerge: 'Cthulhu dives with his army and rises anywhere.',
-  Dreams: '2 Power: an enemy Acolyte becomes yours.', YhaNthlei: '+1 Power per enemy Gate in the Ocean while Cthulhu lives.',
-  Abduct: 'Pre-Battle: each Nightgaunt you sacrifice takes an enemy with it.', Invisibility: 'Pre-Battle: each Polyp removes a Unit from the fight.',
-  SeekAndDestroy: 'Pre-Battle: Hunting Horrors fly in from anywhere.', Madness: 'You decide where Pained Units flee, in every battle.',
-  Emissary: 'Nyarlathotep cannot be Killed unless a Great Old One fights him.', ThousandForms: 'Roll a die: enemies pay that much Power, or you gain it.',
-  Frenzy: 'Your Cultists roll 1 die in Battle.', Necrophagy: 'After any Battle, Ghouls feast: +1 Pain to both sides each.',
-  Ghroth: '2 Power: roll vs Areas with Fungi; enemies lose Acolytes.', RedSign: 'Dark Young give Power and hold Gates.',
-  BloodSacrifice: 'Doom phase: sacrifice a Cultist for an Elder Sign.', ThousandYoung: 'With Shub-Niggurath in play, Monsters cost 1 less.',
-  Passion: '+1 Power when an enemy Action takes your Cultists.', Zingaya: '1 Power: an enemy Acolyte beside your Undead rises as Undead.',
-  Shriek: '1 Power: all chosen Byakhee fly to one Area.', ScreamingDead: '1 Power: the King and his Undead march, then act again.',
-  HeWhoMustNotBeNamed: '1 Power: Hastur appears beside any Cultist, then act again.', ThirdEye: 'With Hastur in play, Desecrate costs 1 and grants an Elder Sign.',
-};
+const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'Choosing first player', doom: 'Doom phase', action: 'Action phase', over: 'Game over' };
 
 // ---------------------------------------------------------------- state
@@ -84,8 +72,14 @@ const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const esc = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const on = (fn: () => void) => `data-h="${H.push(fn) - 1}"`;
 const B = (label: string, fn: () => void, cls = '', sub = '') => `<button class="${cls}" ${on(fn)}>${label}${sub}</button>`;
-const card = (t: string, s1: string, cost: number | string | null, fn: () => void, cls = '', image = '') =>
-  B(`${image || (actionMark(t)==="gate"?medal("build"):glyph(actionMark(t)))}<span class="t">${esc(t)}</span>${s1 ? `<span class="s">${esc(s1)}</span>` : ''}${cost !== null ? `<span class="cost">${typeof cost==='number'?cost+' Power':cost}</span>` : ''}`, fn, `card ${cls}`);
+// Hovering an order that comes from a card shows that card's full text.
+const CARD_TEXTS = [...Object.values(BOOK_TEXT), ...Object.values(FACTION_TEXT).flatMap((x) => [x.ability, ...x.goos.flatMap((g) => g.abilities)])];
+const fullFor = (t: string) => CARD_TEXTS.find((x) => { const h = x.slice(0, x.indexOf(' (')); return h.length > 3 && (t.startsWith(h) || t.startsWith(h.replace(/^The /, ''))); });
+const card = (t: string, s1: string, cost: number | string | null, fn: () => void, cls = '', image = '') => {
+  const html = B(`${image || (actionMark(t)==="gate"?medal("build"):glyph(actionMark(t)))}<span class="t">${esc(t)}</span>${s1 ? `<span class="s">${esc(s1)}</span>` : ''}${cost !== null ? `<span class="cost">${typeof cost==='number'?cost+' Power':cost}</span>` : ''}`, fn, `card ${cls}`);
+  const full = fullFor(t);
+  return full ? html.replace('<button ', `<button title="${esc(full)}" `) : html;
+};
 const C = (f: FactionId) => ({GC:'#7bdfae',CC:'#89bcff',BG:'#ff9283',YS:'#f6ce60'})[f];
 const unitsAt = (a: string, f?: FactionId) => Object.values(s!.units).filter((u) => u.loc === a && (!f || u.faction === f));
 const mapUnits = (f: FactionId) => Object.values(s!.units).filter((u) => u.faction === f && isArea(u.loc));
@@ -398,7 +392,7 @@ function body(p: Prompt): string {
   switch (p.kind) {
     case 'action': return actionDock(f);
     case 'chooseSpellbook': return modal(f, 'A Spellbook is earned', esc(FACTIONS[f].reqs.find((r) => r.id === p.req)!.text),
-      `<div class="books-pick">${FACTIONS[f].spellbooks.filter((b) => !S.f[f].spellbooks.includes(b)).map((b) => `<button class="book" ${on(() => send(f, { type: 'chooseSpellbook', spellbook: b }))}>${medal(b)}<b>${b.replace(/([a-z])([A-Z])/g, '$1 $2')}</b><span class="muted">${BOOK[b]}</span></button>`).join('')}</div>`);
+      `<div class="books-pick">${FACTIONS[f].spellbooks.filter((b) => !S.f[f].spellbooks.includes(b)).map((b) => `<button class="book" ${on(() => send(f, { type: 'chooseSpellbook', spellbook: b }))}>${medal(b)}<span class="muted">${fmt(BOOK[b])}</span></button>`).join('')}</div>`);
     case 'direction': return modal(f, 'You are First Player', 'Choose the direction of play for this turn.',
       `<div class="row" style="margin-top:12px">${B('Clockwise', () => send(f, { type: 'direction', dir: 1 }), 'main')}${B('Counter-clockwise', () => send(f, { type: 'direction', dir: -1 }))}</div>`);
     case 'firstPlayerTie': return modal(f, 'Tie for First Player', 'You held the token: choose who goes first.',
@@ -423,6 +417,12 @@ function body(p: Prompt): string {
       const us = unitsAt(p.area, f).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
       if (us.length === 1) { const only = us[0].id; queueMicrotask(() => send(f, { type: 'chooseCaptive', unit: only })); }
       return dock(f, `Choose which of your Units in ${AREAS[p.area].name} ${what}`, `<div class="cards">${us.map((u) => card(name(u), '', null, () => send(f, { type: 'chooseCaptive', unit: u.id }))).join('')}</div>`);
+    }
+    case 'ghrothPlace': {
+      const owners = S.seats.filter((x) => Object.values(S.units).some((u) => u.faction === x && u.type === 'Acolyte' && u.loc === 'pool'));
+      return dock(f, 'Ghroth failed: "If the die roll is a failure, instead place one Acolyte (of any faction) anywhere on the map."',
+        ui.sel ? `<div class="cards">${owners.map((x) => card(`${FACTIONS[x].name} Acolyte`, `into ${AREAS[ui.sel!].name}`, null, () => send(f, { type: 'ghrothPlace', owner: x, area: ui.sel! }))).join('')}</div>`
+          : '<p class="coach">Click any Area on the map, then choose whose Acolyte appears there.</p>');
     }
     case 'bloodSacrifice': return dock(f, 'Blood Sacrifice: give a Cultist for an Elder Sign?', `<div class="cards">${mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist').map((u) => card(name(u), AREAS[u.loc as AreaId].name, null, () => send(f, { type: 'bloodSacrifice', unit: u.id }))).join('')}${card('Decline', '', null, () => send(f, { type: 'bloodSacrifice', unit: null }))}</div>`);
     default: return battleDock(p, f);
@@ -506,7 +506,7 @@ function coach(f: FactionId) {
   const open = FACTIONS[f].reqs.filter((r) => !st.reqsMet.includes(r.id)).slice(0, 3);
   const goal = S.turn <= 2 ? `<p><b>Goal:</b> all 6 Spellbooks and the most Doom; 30 Doom ends the game. <b>Now:</b> pick a region with your Units.</p>` : '';
   return `${goal}
-    ${open.length ? `<div class="next">${open.map((r) => `<span>◇ ${REQ_HINT[r.id] ?? r.text}</span>`).join('')}</div>` : ''}`;
+    ${open.length ? `<div class="next">${open.map((r) => `<span>◇ ${r.text}</span>`).join('')}</div>` : ''}`;
 }
 
 function actionDock(f: FactionId): string {

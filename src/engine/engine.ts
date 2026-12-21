@@ -44,6 +44,7 @@ export type Command =
   // Black Goat
   | { type: 'avatar'; area: AreaId; faction: FactionId }
   | { type: 'ghroth' }
+  | { type: 'ghrothPlace'; owner: FactionId; area: AreaId } // Ghroth failed: place one Acolyte of any faction anywhere
   | { type: 'sacrificeTwo'; units: string[] }
   | { type: 'necrophagy'; ghouls: string[] }
   | { type: 'extraPain'; units: string[] }
@@ -433,6 +434,15 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       pl.offers[fid] = amt; s.queue.shift(); return;
     }
     case 'chooseCaptive': return handleCaptive(s, fid, p, cmd);
+    case 'ghrothPlace': {
+      need(cmd.type === 'ghrothPlace', 'place an Acolyte');
+      const c = cmd as { owner: FactionId; area: AreaId };
+      need(s.seats.includes(c.owner) && isArea(c.area), 'pick a faction and an Area');
+      const u = poolUnit(s, c.owner, 'Acolyte') ?? fail('that faction has no Acolyte in its pool');
+      s.queue.shift(); placeUnit(s, u, c.area);
+      log(s, `Ghroth fails: an Acolyte of ${FACTIONS[c.owner].name} appears in ${AREAS[c.area].name}`);
+      return;
+    }
     case 'bloodSacrifice': {
       need(cmd.type === 'bloodSacrifice', 'choose a Cultist or none');
       const id = (cmd as { unit: string | null }).unit;
@@ -679,6 +689,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       const roll = d6(s);
       log(s, `Ghroth: rolled ${roll} vs ${fungiAreas} Area(s) with Fungi`);
       if (roll <= fungiAreas) s.ghroth = { need: roll, offers: {}, remaining: order(s).filter((x) => x !== fid && acolytesOnMap(s, x) > 0), lose: null };
+      else if (s.seats.some((x) => poolUnit(s, x, 'Acolyte'))) push(s, { kind: 'ghrothPlace', faction: fid });
       return;
     }
     case 'sacrificeTwo': {
