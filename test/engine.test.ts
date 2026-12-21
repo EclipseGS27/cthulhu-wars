@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activePrompt, apply, createGame, preOptions, type Command } from '../src/engine/engine';
+import { moveTargets, activePrompt, apply, createGame, preOptions, type Command } from '../src/engine/engine';
 import { FACTIONS, ritualTrack, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import { MAPS, type AreaId } from '../src/engine/map';
 const ADJ = MAPS['4p'].adj; const AREA_IDS = MAPS['4p'].areas; // most tests use 2/4-faction games
@@ -34,6 +34,7 @@ it('records the failed Desecrate roll before placing the bonus Unit', () => {
   const s = createGame(['YS', 'CC'], 3);
   put(s, 'YS', 'KingInYellow', 'Asia');
   s.diceQueue = [2];
+  expect(apply(s, 'YS', { type: 'desecrate', gain: 'Acolyte' }).ok).toBe(false);
   const next = act(s, 'YS', { type: 'desecrate', gain: 'Undead' });
   expect(next.lastDesecrate).toEqual({ area: 'Asia', roll: 2, target: 1, success: false });
   expect(next.desecrated).not.toContain('Asia');
@@ -137,7 +138,7 @@ describe('battle', () => {
     expect(activePrompt(s)).toMatchObject({ kind: 'chooseSpellbook', faction: 'GC', req: 'GC_Kill2' });
   });
 
-  it('Regenerate: Starspawn absorbs two results; Emissary blocks Kills on Nyarlathotep', () => {
+  it('Regenerate: Starspawn absorbs two results; Emissary converts Kills into Pain on Nyarlathotep', () => {
     let s = duel();
     s.f.GC.spellbooks = ['Regenerate']; s.f.GC.reqsMet = ['GC_Awaken'];
     s.f.CC.spellbooks = ['Emissary']; s.f.CC.reqsMet = ['CC_Awaken'];
@@ -146,12 +147,12 @@ describe('battle', () => {
     // GC rolls 3 dice: kill, kill, miss. Nyarl combat 2 (1+1 spellbooks): pain, kill
     s.diceQueue = [6, 6, 1, 5, 6];
     s = act(s, 'GC', { type: 'battle', area: 'Arabia', enemy: 'CC' });
-    // Nyarlathotep alone, Emissary, no enemy GOO -> 0 kills must be assigned
+    // Nyarlathotep alone, Emissary, no enemy GOO -> assign one Kill, then retreat
     expect(activePrompt(s)).toMatchObject({ kind: 'assign', faction: 'GC' });
     s = act(s, 'GC', { type: 'assign', results: { 'GC-Starspawn-1': ['kill', 'pain'] } });
     expect(s.units['GC-Starspawn-1'].loc).toBe('Arabia'); // survives, pained
-    expect(apply(s, 'CC', { type: 'assign', results: { 'CC-Nyarlathotep-1': ['kill'] } }).ok).toBe(false);
-    s = act(s, 'CC', { type: 'assign', results: {} });
+    s = act(s, 'CC', { type: 'assign', results: { 'CC-Nyarlathotep-1': ['kill'] } });
+    expect(s.battle!.pained.D).toContain('CC-Nyarlathotep-1');
     s = act(s, 'GC', { type: 'retreat', dest: { 'GC-Starspawn-1': 'Europe' } });
     expect(s.units['GC-Starspawn-1'].loc).toBe('Europe');
   });
@@ -278,7 +279,7 @@ function randomPlay(seed: number, seats: FactionId[], maxSteps = 20000) {
           const out: Record<string, ('kill' | 'pain')[]> = {};
           const caps = (u: { type: string }) => (u.type === 'Starspawn' && s.f[owner].spellbooks.includes('Regenerate') ? 2 : 1);
           let k = res.kills, pn = res.pains;
-          for (const u of us) { const c = caps(u); const arr: ('kill' | 'pain')[] = []; while (arr.length < c && k > 0 && !(u.type === 'Nyarlathotep' && s.f[owner].spellbooks.includes('Emissary'))) { arr.push('kill'); k--; } if (arr.length) out[u.id] = arr; }
+          for (const u of us) { const c = caps(u); const arr: ('kill' | 'pain')[] = []; while (arr.length < c && k > 0) { arr.push('kill'); k--; } if (arr.length) out[u.id] = arr; }
           for (const u of us) { const arr = out[u.id] ?? []; const dead = arr.filter((x) => x === 'kill').length >= caps(u); while (!dead && arr.length < caps(u) && pn > 0) { arr.push('pain'); pn--; } if (arr.length) out[u.id] = arr; }
           tries.push({ type: 'assign', results: out });
         }
@@ -471,3 +472,28 @@ describe('Yellow Sign', () => {
   });
 });
 
+
+it('checks every unit from every origin on both boards, allowing only CC a second edge', () => {
+  for (const seats of [['GC','YS','CC'], ['BG','YS','CC'], ['GC','CC','YS','BG']] as FactionId[][]) {
+    const s = createGame(seats), map = MAPS[s.map];
+    for (const u of Object.values(s.units)) for (const origin of map.areas) {
+      u.loc = origin;
+      const next = map.adj[origin];
+      const expected = new Set(next);
+      if (u.faction === 'CC') for (const a of next) for (const b of map.adj[a]) expected.add(b);
+      expected.delete(origin);
+      expect(moveTargets(s, u)).toEqual(expected);
+    }
+  }
+});
+
+it('rejects a third edge, duplicate moves and unpaid moves without changing the board', () => {
+  const s = createGame(['CC','YS']);
+  const unit = 'CC-Acolyte-2', to = 'NorthPacific';
+  for (const dest of MAPS[s.map].areas.filter(a => !moveTargets(s,s.units[unit]).has(a)))
+    expect(apply(s,'CC',{type:'move',moves:[{unit,to:dest}]}).ok).toBe(false);
+  expect(apply(s,'CC',{type:'move',moves:[{unit,to},{unit,to:'EastAfrica'}]}).ok).toBe(false);
+  s.f.CC.power = 1;
+  expect(apply(s,'CC',{type:'move',moves:[{unit,to},{unit:'CC-Acolyte-3',to}]}).ok).toBe(false);
+  expect(s.units[unit].loc).toBe('SouthAsia');
+});

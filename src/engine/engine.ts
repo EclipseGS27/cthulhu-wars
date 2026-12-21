@@ -116,6 +116,12 @@ const has = (s: GameState, id: FactionId, b: SpellbookId) => !!s.f[id]?.spellboo
 const kind = (u: Unit) => UNIT_DEFS[u.type].kind;
 const onMap = (u: Unit): u is Unit & { loc: AreaId } => isArea(u.loc);
 const unitsOf = (s: GameState, fid: FactionId) => Object.values(s.units).filter((u) => u.faction === fid);
+/** Only ordinary Move uses Flight. Retreat and spellbooks have separate destinations. */
+export function moveTargets(s: GameState, u: Unit): Set<AreaId> {
+  if (!onMap(u) || !M(s).areas.includes(u.loc)) return new Set();
+  return within(M(s), u.loc, u.faction === 'CC' ? 2 : 1);
+}
+
 const mapUnits = (s: GameState, fid?: FactionId) => Object.values(s.units).filter((u) => onMap(u) && (!fid || u.faction === fid));
 const unitsIn = (s: GameState, area: AreaId, fid?: FactionId) => mapUnits(s, fid).filter((u) => u.loc === area);
 const poolUnit = (s: GameState, fid: FactionId, t: UnitType) => unitsOf(s, fid).find((u) => u.type === t && u.loc === 'pool');
@@ -437,7 +443,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
     case 'ghrothPlace': {
       need(cmd.type === 'ghrothPlace', 'place an Acolyte');
       const c = cmd as { owner: FactionId; area: AreaId };
-      need(s.seats.includes(c.owner) && isArea(c.area), 'pick a faction and an Area');
+      need(s.seats.includes(c.owner) && M(s).areas.includes(c.area), 'pick a faction and an Area');
       const u = poolUnit(s, c.owner, 'Acolyte') ?? fail('that faction has no Acolyte in its pool');
       s.queue.shift(); placeUnit(s, u, c.area);
       log(s, `Ghroth fails: an Acolyte of ${FACTIONS[c.owner].name} appears in ${AREAS[c.area].name}`);
@@ -506,6 +512,8 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
   const pay = (n: number) => { need(f.power >= n, `needs ${n} Power`); f.power -= n; };
   const done = () => { s.queue.shift(); };
 
+  if ('area' in cmd) need(M(s).areas.includes(cmd.area), 'bad area');
+  if ('to' in cmd) need(M(s).areas.includes(cmd.to), 'bad destination');
   switch (cmd.type) {
     case 'pass': f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
     case 'endTurn': need(ts.mainDone || ts.battled.length > 0, 'take an Action first'); ts.ended = true; return done();
@@ -581,8 +589,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         need(u.faction === fid && onMap(u), 'invalid Unit');
         need(!ids.has(u.id), 'a Unit moves once per Action'); ids.add(u.id);
         need(isArea(m.to), 'bad destination');
-        const reach = fid === 'CC' ? within(M(s), u.loc as AreaId, 2) : new Set(M(s).adj[u.loc as AreaId]);
-        need(reach.has(m.to), `${u.type} cannot reach ${m.to}`);
+        need(moveTargets(s, u).has(m.to), `${u.type} cannot reach ${m.to}`);
       }
       pay(cmd.moves.length);
       for (const m of cmd.moves) placeUnit(s, s.units[m.unit], m.to);
@@ -723,10 +730,10 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
         for (const [r, as] of groups) if (as.includes(area)) s.events.push({ faction: fid, req: r });
         if (thirdEye) gainElder(s, fid);
       } else log(s, `Desecration of ${AREAS[area].name} fails (rolled ${roll} vs ${n})`);
-      if (cmd.gain) {
-        need(['Acolyte', 'Undead', 'Byakhee'].includes(cmd.gain), 'gain a Cultist or Monster');
-        const u = poolUnit(s, fid, cmd.gain);
-        if (u) placeUnit(s, u, area);
+      const choices = unitsOf(s, fid).filter(u => u.loc === 'pool' && UNIT_DEFS[u.type].cost <= 2);
+      if (choices.length || cmd.gain) {
+        const free = choices.find(u => u.type === cmd.gain) ?? fail('choose an available Cultist or Monster');
+        placeUnit(s, free, area);
       }
       return done();
     }
@@ -743,8 +750,9 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
     case 'shriek': {
       main();
       need(has(s, fid, 'Shriek') && isArea(cmd.to), 'needs Shriek of the Byakhee');
+      need(new Set(cmd.byakhee).size === cmd.byakhee.length, 'each Byakhee moves once');
       need(cmd.byakhee.length > 0, 'choose Byakhee');
-      for (const id of cmd.byakhee) { const u = U(s, id); need(u.type === 'Byakhee' && u.faction === fid && onMap(u), 'invalid Byakhee'); }
+      for (const id of cmd.byakhee) { const u = U(s, id); need(u.type === 'Byakhee' && u.faction === fid && onMap(u) && u.loc !== cmd.to, 'invalid Byakhee'); }
       pay(1);
       for (const id of cmd.byakhee) placeUnit(s, s.units[id], cmd.to);
       log(s, `Shriek of the Byakhee: ${cmd.byakhee.length} Byakhee to ${AREAS[cmd.to].name}`);
@@ -755,6 +763,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(has(s, fid, 'ScreamingDead'), 'needs The Screaming Dead');
       const king = unitsOf(s, fid).find((u) => u.type === 'KingInYellow' && onMap(u)) ?? fail('the King must be on the map');
       need(M(s).adj[king.loc as AreaId].includes(cmd.to), 'move to an adjacent Area');
+      need(new Set(cmd.undead).size === cmd.undead.length, 'each Undead moves once');
       for (const id of cmd.undead) { const u = U(s, id); need(u.type === 'Undead' && u.faction === fid && u.loc === king.loc, 'Undead must be with the King'); }
       pay(1);
       for (const id of [king.id, ...cmd.undead]) placeUnit(s, s.units[id], cmd.to);
@@ -766,7 +775,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(!ts.chained, 'no second chained Action'); main();
       need(has(s, fid, 'HeWhoMustNotBeNamed'), 'needs He Who Must Not Be Named');
       const h = unitsOf(s, fid).find((u) => u.type === 'Hastur' && onMap(u)) ?? fail('Hastur must be on the map');
-      need(isArea(cmd.to) && mapUnits(s).some((u) => u.loc === cmd.to && kind(u) === 'cultist'), 'Hastur goes to an Area with a Cultist');
+      need(h.loc !== cmd.to && isArea(cmd.to) && mapUnits(s).some((u) => u.loc === cmd.to && kind(u) === 'cultist'), 'Hastur goes to an Area with a Cultist');
       pay(1); placeUnit(s, h, cmd.to);
       log(s, `Hastur appears in ${AREAS[cmd.to].name}`);
       ts.chained = true; ts.mainDone = false;
@@ -1135,7 +1144,7 @@ function handleAssign(s: GameState, fid: FactionId /* owner of the units */, b: 
   const enemy = sideFaction(b, otherSide(side));
   const enemyGoo = inBattle(s, b, enemy).some((u) => kind(u) === 'goo');
   const regen = (u: Unit) => u.type === 'Starspawn' && has(s, fid, 'Regenerate');
-  const noKill = (u: Unit) => u.type === 'Nyarlathotep' && has(s, fid, 'Emissary') && !enemyGoo;
+  const convertsKill = (u: Unit) => u.type === 'Nyarlathotep' && has(s, fid, 'Emissary') && !enemyGoo;
   const cap = (u: Unit) => (regen(u) ? 2 : 1);
   const { kills, pains } = b.results[side]!;
 
@@ -1143,12 +1152,11 @@ function handleAssign(s: GameState, fid: FactionId /* owner of the units */, b: 
   for (const [id, rs] of Object.entries(res)) {
     const u = units.find((x) => x.id === id) ?? fail(`${id} is not in the Battle`);
     need(rs.length <= cap(u), `${u.type} takes at most ${cap(u)} result(s)`);
-    if (noKill(u)) need(!rs.includes('kill'), 'Emissary: Nyarlathotep cannot take a Kill');
     kAssigned += rs.filter((r) => r === 'kill').length; pAssigned += rs.filter((r) => r === 'pain').length;
   }
-  const killCap = units.reduce((a, u) => a + (noKill(u) ? 0 : cap(u)), 0);
+  const killCap = units.reduce((a, u) => a + cap(u), 0);
   need(kAssigned === Math.min(kills, killCap), `assign ${Math.min(kills, killCap)} Kills`);
-  const dead = (u: Unit) => { const k = (res[u.id] ?? []).filter((r) => r === 'kill').length; return regen(u) ? k >= 2 : k >= 1; };
+  const dead = (u: Unit) => { const k = (res[u.id] ?? []).filter((r) => r === 'kill').length; return !convertsKill(u) && (regen(u) ? k >= 2 : k >= 1); };
   const painCap = units.filter((u) => !dead(u)).reduce((a, u) => a + cap(u) - (res[u.id] ?? []).filter((r) => r === 'kill').length, 0);
   need(pAssigned === Math.min(pains, painCap), `assign ${Math.min(pains, painCap)} Pain(s)`);
 

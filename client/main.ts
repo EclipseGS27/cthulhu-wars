@@ -13,13 +13,13 @@ import { glyph, medal, actionMark } from './insignia';
 import { held, ledger, patron, portrait } from './ledger';
 import { codex, fmt } from './codex';
 import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
-import { rollSound, play, audioSettings, setAudio, duck } from './audio';
+import { setBattleMusic, rollSound, play, audioSettings, setAudio, duck } from './audio';
 import { moments, titleCard } from './fx';
 import { juice, burst } from './juice';
 import { seal } from './seals';
-import { activePrompt, apply, combatOf, createGame, M, preOptions, type Command } from '../src/engine/engine';
+import { activePrompt, moveTargets, apply, combatOf, createGame, M, preOptions, type Command } from '../src/engine/engine';
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
-import { AREAS, isArea, within, type AreaId } from '../src/engine/map';
+import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
 import { AID } from './aid';
@@ -62,6 +62,7 @@ function send(f: FactionId, cmd: Command) {
   };
   const roll = current.lastRoll;
   if (roll && roll.sequence !== prev.lastRoll?.sequence) {
+    setBattleMusic(true);
     return reveal(tray(roll, true), 2900, finish);
   }
   if (cmd.type === 'desecrate' && current.lastDesecrate) {
@@ -245,10 +246,7 @@ function updateBoard() {
   scene.sync(s, highlights());
   syncLabels();
 }
-function reach(u: Unit): Set<AreaId> {
-  if (!isArea(u.loc)) return new Set();
-  return u.faction === 'CC' ? within(M(s!), u.loc, 2) : new Set(M(s!).adj[u.loc] ?? []);
-}
+function reach(u: Unit) { return moveTargets(s!, u); }
 function targets(): Set<AreaId> {
   const t = new Set<AreaId>();
   if (!s || !ui.moving || !ui.picked.size) return t;
@@ -281,7 +279,7 @@ function clickArea(a: AreaId) {
     const ok = [...ui.picked].every((id) => reach(s!.units[id]).has(a));
     ui.err = '';
     if (ok) { for (const id of ui.picked) { ui.moves = ui.moves.filter((m) => m.unit !== id); ui.moves.push({ unit: id, to: a }); } ui.picked.clear(); play('click', 0.6); return render(); }
-    ui.err = 'Out of reach. Choose a glowing Area, or deselect the Unit.';
+    ui.err = 'Out of range. Each unit moves once per Action. Choose a highlighted destination.';
     return render();
   }
   ui.err = '';
@@ -322,6 +320,7 @@ scene.onFrame = placeLabels;
 // ---------------------------------------------------------------- render
 
 function render() {
+  setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
     for (const id of ['cartL', 'altar', 'cartR', 'sys', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
@@ -354,7 +353,7 @@ function setup() {
   const n = ui.setup.size;
   const begin = () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; ui.handed = null; save(); render(); scene.home_(); };
   return `<div class="titleScreen">
-    <div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
+    <label class="chooseMusic">Gameplay soundtrack · Choose the Dreamescape MP3<input type="file" class="soundtrack" accept="audio/mpeg"></label><div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
     <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); play('select'); render(); })}>
       <img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>`).join('')}</div>
     <div class="titleActions">
@@ -438,9 +437,9 @@ function pauseMenu() {
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
     ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}
-    <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Ambience', a.music)}
+    <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
-      <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
+      <label>Gameplay soundtrack <input type="file" class="soundtrack" accept="audio/mpeg"></label><h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
     <button class="abandon" ${hold(() => { ui.menu = false; s = null; ui.sel = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); }, 1200)}>Hold to abandon this game</button></div>`;
 }
 document.addEventListener('input', (e) => {
@@ -680,6 +679,7 @@ function buildOrders(f: FactionId) {
   const cth = mapUnits(f).find((u) => u.type === 'Cthulhu');
   if (cth) add(anywhere, { title: 'Submerge', icon: medal('Submerge'), cost: 1, cmd: { type: 'submerge', units: unitsAt(cth.loc, f).filter((u) => u.id !== cth.id).map((u) => u.id) } });
   const third = S.f[f].spellbooks.includes('ThirdEye') && gooInPlay(f, 'Hastur') ? 1 : 2;
+  if (f === 'YS') add(anywhere, { title: 'Desecrate', icon: glyph('ritual'), cost: third, cmd: { type: 'desecrate' } });
   for (const t of ['Undead', 'Byakhee', 'Acolyte'] as UnitType[]) add(anywhere, { title: `Desecrate (gain ${UNIT_DEFS[t].name})`, icon: glyph('ritual'), cost: third, cmd: { type: 'desecrate', gain: t } });
   add(anywhere, { title: 'The Thousand Forms', icon: medal('ThousandForms'), cost: 0, cmd: { type: 'thousandForms' } });
   add(anywhere, { title: 'Ghroth', icon: medal('Ghroth'), cost: 2, cmd: { type: 'ghroth' } });
@@ -712,7 +712,7 @@ function marchBar(f: FactionId, err: string) {
   const from = ui.sel ? AREAS[ui.sel].name : 'your armies';
   const abandoned = S.gates.filter((g) => ui.moves.some((m) => m.unit === g.controller)).map((g) => `<p class="err">The Gate in ${AREAS[g.area].name} will be uncontrolled.</p>`).join('');
   const ok = !ui.picked.size && ui.moves.length && legal(f, { type: 'move', moves: ui.moves });
-  return `<p class="ctx">Moving from ${from} · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}
+  return `<p class="ctx">${from} · ${f === "CC" ? "Flight up to 2 Areas" : "1 adjacent Area"} · 1 Power per unit · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}
     <div class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('') || '<span class="muted">No Units picked</span>'}</span>
     <span class="ticker">${glyph('power')}<s>${power}</s> → <b>${power - pending}</b></span>
     ${ok ? `<button class="med gold" data-hk="1" ${on(() => send(f, { type: 'move', moves: ui.moves }))}><span class="sock">${glyph('move')}</span><span class="hk">↵</span><span class="lb">Confirm march (${ui.moves.length} Power)</span></button>` : ''}
@@ -868,9 +868,8 @@ function autoAssign(owner: FactionId, kills: number, pains: number): Record<stri
   const us = inBattle(owner).sort((x, y) => lossRank(x) - lossRank(y));
   const out: Record<string, string[]> = {};
   const cap = (u: Unit) => (u.type === 'Starspawn' && regen ? 2 : 1);
-  const noKill = (u: Unit) => u.type === 'Nyarlathotep' && s!.f[owner].spellbooks.includes('Emissary') && !inBattle(owner === s!.battle!.attacker ? s!.battle!.defender : s!.battle!.attacker).some((x) => UNIT_DEFS[x.type].kind === 'goo');
   const kc = (u: Unit) => (out[u.id] ?? []).filter((x) => x === 'kill').length;
-  for (let pass = 1; pass <= 2; pass++) for (const u of us) if (kills > 0 && !noKill(u) && cap(u) >= pass && kc(u) === pass - 1) { (out[u.id] ??= []).push('kill'); kills--; }
+  for (let pass = 1; pass <= 2; pass++) for (const u of us) if (kills > 0 && cap(u) >= pass && kc(u) === pass - 1) { (out[u.id] ??= []).push('kill'); kills--; }
   for (const u of us) {
     const r = out[u.id] ?? [];
     if (kc(u) >= cap(u)) continue;

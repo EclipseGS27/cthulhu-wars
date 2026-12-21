@@ -542,3 +542,10 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 #aid ol { list-style: none; counter-reset: s; margin: 2px 0 0 26px; text-indent: 0; }
 #aid ol li { counter-increment: s; padding-left: 20px; text-indent: -20px; }
 #aid ol li::before { content: counter(s) '. '; font-weight: 700; }
+
+/* Keep the roster scrollable without native scrollbar chrome. */
+.roster, .armies, .ports { scrollbar-width: none; }
+.roster::-webkit-scrollbar, .armies::-webkit-scrollbar, .ports::-webkit-scrollbar { display: none; }
+.chooseMusic { position:absolute; right:24px; bottom:24px; background:#111b; padding:12px; color:var(--bronze-hi); }
+.soundtrack { display:block; margin-top:6px; max-width:310px; font:15px var(--f-label); }
+.soundtrack::file-selector-button { border:0; padding:8px 14px; color:var(--ink); background:url(../hud/ui/btn.webp) center/100% 100%; cursor:pointer; }
