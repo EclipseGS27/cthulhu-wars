@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 900" preserveAspectRatio="xMidYMid slice">
+<defs>
+<pattern id="net" width="75" height="75" patternUnits="userSpaceOnUse"><path stroke="#92bfad" opacity=".18" fill="none" d="M75 0H0V75"/></pattern>
+<radialGradient id="sea"><stop stop-color="#22625e"/><stop offset="1" stop-color="#071417"/></radialGradient>
+<g id="arm" fill="none" stroke="#80b7a6">
+<path fill="#08191c" d="M-90 920C460 541 -64 411 155 156C251 46 380 137 284 215C328 134 238 115 199 203C121 381 655 622 151 946Z"/>
+<path d="M-47 920C450 566 -31 416 165 163Q247 70 304 149M45 920C465 591 57 380 177 184M107 920C600 586 6 334 228 149"/>
+<path stroke-width="17" stroke-dasharray="1 26" stroke-linecap="round" d="M65 919C506 582 51 370 189 180"/>
+<path stroke-width="13" stroke="#08191c" stroke-dasharray="1 26" stroke-linecap="round" d="M65 919C506 582 51 370 189 180"/>
+</g></defs>
+<path fill="url(#sea)" d="M0 0H1500V900H0Z"/><path fill="url(#net)" d="M0 0H1500V900H0Z"/>
+<g fill="none" stroke="#d3b678" opacity=".36"><circle cx="750" cy="450" r="410"/><circle cx="750" cy="450" r="396" stroke-width="16" stroke-dasharray="1 9"/><circle cx="750" cy="450" r="380"/><path d="M0 0L1500 900M0 900L1500 0M750 0V900M0 450H1500"/></g>
+<g opacity=".48"><use href="#arm"/><use href="#arm" transform="translate(1500 900) rotate(180)"/></g></svg>

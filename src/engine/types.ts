@@ -66,6 +66,7 @@ export type Prompt =
   | { kind: 'gameOver'; faction: null };
 
 export interface GameState {
+  lastRoll?: { sequence:number; area:AreaId; attacker:FactionId; defender:FactionId; attack:number[]; defense:number[] };
   rng: number;
   map: MapId;
   diceQueue?: number[];
@@ -93,3 +94,4 @@ export interface GameState {
   log: string[];
   winners: FactionId[] | null;
 }
+

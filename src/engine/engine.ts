@@ -905,6 +905,7 @@ function stepBattle(s: GameState) {
       b.rolls[side] = rolls;
       b.results[otherSide(side)] = { kills: rolls.filter((r) => r === 6).length, pains: rolls.filter((r) => r === 4 || r === 5).length };
     }
+    s.lastRoll = { sequence:(s.lastRoll?.sequence ?? 0)+1, area:b.area, attacker:b.attacker, defender:b.defender, attack:[...b.rolls.A!], defense:[...b.rolls.D!] };
     log(s, `Rolls: ${FACTIONS[b.attacker].name} [${b.rolls.A!.join(',')}] vs ${FACTIONS[b.defender].name} [${b.rolls.D!.join(',')}]`);
     b.step = 'assign';
     return;
@@ -1146,3 +1147,4 @@ function handleAssign(s: GameState, fid: FactionId /* owner of the units */, b: 
   b.pained[side] = pained; b.assigned[side] = true; s.queue.shift();
   log(s, `${FACTIONS[fid].name}: ${units.filter(dead).length} killed, ${pained.length} pained`);
 }
+
