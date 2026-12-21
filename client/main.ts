@@ -23,6 +23,7 @@ import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } 
 import { AREAS, isArea, within, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
+import { AID } from './aid';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
@@ -361,7 +362,7 @@ function moveMarkers() {
 
 function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
-    <div class="sysR"><button class="medal-btn" title="Codex (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
+    <div class="sysR"><button class="medal-btn" title="Codex (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
 }
 function feed() {
   if (ui.chron) return '';
@@ -381,7 +382,7 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Chronicle', () => { ui.chron = true; render(); })}${item('Replay last roll', () => s!.lastRoll && showRoll(s!.lastRoll))}${item('Reset camera', () => { scene.home_(); render(); })}
+    ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${item('Replay last roll', () => s!.lastRoll && showRoll(s!.lastRoll))}${item('Reset camera', () => { scene.home_(); render(); })}
     <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Ambience', a.music)}
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
@@ -395,6 +396,19 @@ document.addEventListener('input', (e) => {
 });
 
 // ---------------------------------------------------------------- Codex and sheets
+
+// ---------------------------------------------------------------- player aid (BJ Player Aid v2.1, verbatim)
+const aidEl = document.createElement('div'); aidEl.id = 'aid'; document.body.append(aidEl);
+function toggleAid(show = !aidEl.classList.contains('show')) {
+  if (!show) { aidEl.classList.remove('show'); play('click'); return; }
+  const now = s?.phase === 'over' ? '' : s?.phase ?? '';
+  const sec = (x: (typeof AID)[number]) => `<section class="${x.phase === now ? 'now' : ''}"><h3><span class="n">${x.n}</span>${x.title}${x.note ? ` <i>${x.note}</i>` : ''}${x.phase === now ? '<span class="here">You are here</span>' : ''}</h3>${x.body}</section>`;
+  aidEl.innerHTML = `<div class="aidVeil"></div><div class="aidPage"><header><h2>Player Aid</h2><span class="src">Cthulhu Wars · BJ Player Aid v2.1</span><button class="aidX" title="Close (Esc)">Close</button></header>
+    <div class="cols"><div class="col">${AID.slice(0, 3).map(sec).join('')}</div><div class="col">${sec(AID[3])}</div></div></div>`;
+  aidEl.querySelector('.aidVeil')!.addEventListener('click', () => toggleAid(false));
+  aidEl.querySelector('.aidX')!.addEventListener('click', () => toggleAid(false));
+  aidEl.classList.add('show'); play('book', 0.6);
+}
 
 function openCodex(tab = 'rules', q = '') {
   document.querySelector('dialog.codex')?.remove();
@@ -869,6 +883,7 @@ document.addEventListener('keydown', (e) => {
   if (cer.classList.contains('show') && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); endCeremony(); return; }
   if (!s) return;
   const p = activePrompt(s);
+  if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
     if (ui.menu) ui.menu = false;
     else if (ui.moving) { if (ui.picked.size) ui.picked.clear(); else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
@@ -886,6 +901,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'm') clickSel('#z-orders .med[data-key="move"]');
   else if (k === 'b') clickSel('#z-orders .med[data-key="battle"]');
   else if (k === 'l') { ui.chron = !ui.chron; render(); }
+  else if (k === 'p') toggleAid();
   else if (e.key === 'Tab' && p?.kind === 'action' && !ui.moving) {
     e.preventDefault();
     const occ = M(s).areas.filter((x) => unitsAt(x, p.faction).length);
