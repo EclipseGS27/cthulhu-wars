@@ -96,6 +96,28 @@ export class BoardScene {
   hovered: AreaId | null = null;
   clock = new THREE.Clock();
 
+  private panKeys = new Set<string>();
+  private panCamera(dt: number) {
+    const keys = this.panKeys;
+    if (!keys.size) return;
+    if (document.querySelector('dialog[open], body.title, body.paused, body.handoff, #aid.show, .decree, input:focus')) {
+      keys.clear();
+      return;
+    }
+    const x = Number(keys.has('d')) - Number(keys.has('a'));
+    const z = Number(keys.has('w')) - Number(keys.has('s'));
+    const delta = new THREE.Vector3(x, 0, -z).normalize()
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), this.controls.getAzimuthalAngle())
+      .multiplyScalar(dt * this.controls.getDistance() * 0.55);
+    this.tween = null;
+    const target = this.controls.target;
+    delta.x = THREE.MathUtils.clamp(target.x + delta.x, -W / 2, W / 2) - target.x;
+    delta.z = THREE.MathUtils.clamp(target.z + delta.z, -H / 2, H / 2) - target.z;
+    this.camera.position.add(delta);
+    target.add(delta);
+    if (this.hovered) { this.hovered = null; this.hoverUnit = null; this.onHover(null, 0, 0); }
+  }
+
   constructor(private el: HTMLElement, private onClick: (a: AreaId) => void, private onHover: (a: AreaId | null, x: number, y: number) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -105,7 +127,7 @@ export class BoardScene {
     el.appendChild(this.renderer.domElement);
     this.overlay.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
     el.appendChild(this.overlay);
-    this.renderer.domElement.addEventListener('pointerleave',()=>{this.hovered=null;this.onHover(null,0,0);});
+    this.renderer.domElement.addEventListener('pointerleave',()=>{this.hoverUnit=null;this.hovered=null;this.onHover(null,0,0);});
 
     this.scene.background = new THREE.Color('#050607');
     this.scene.fog = new THREE.Fog('#07080b', 30, 70);
@@ -143,6 +165,13 @@ export class BoardScene {
     let down = { x: 0, y: 0 };
     this.renderer.domElement.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY }; });
     this.renderer.domElement.addEventListener('pointerup', (e) => { if (Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) this.pointer(e, true); });
+    window.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[wasd]$/i.test(e.key) ||
+          (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable]'))) return;
+      this.panKeys.add(e.key.toLowerCase());
+    });
+    window.addEventListener('keyup', e => this.panKeys.delete(e.key.toLowerCase()));
+    window.addEventListener('blur', () => this.panKeys.clear());
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
@@ -519,6 +548,7 @@ export class BoardScene {
     this.shock = this.shock.filter((q) => q.t <= 0.5);
     for (const [i, c] of this.candles.entries()) c.intensity = 26 * (1 + 0.06 * Math.sin(t * 7.3 + i * 2) + 0.04 * Math.sin(t * 13.1 + i));
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
+    this.panCamera(dt);
     if (this.tween) {
       const tw = this.tween; tw.t += dt; const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);

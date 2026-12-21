@@ -652,7 +652,8 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       const unlimited = f.spellbooks.length === 6;
       if (!unlimited) main(); else ts.acted = true;
       need(!ts.battled.includes(cmd.area), 'one Battle per Area per Action');
-      need(battleTargets(s, fid, cmd.area).includes(cmd.enemy), 'cannot Battle there');
+      need(s.seats.includes(cmd.enemy) && cmd.enemy !== fid && unitsIn(s, cmd.area, cmd.enemy).length > 0, 'no enemy Units there');
+      need(combatOf(s, fid, cmd.area, cmd.enemy) >= 1, 'Battle requires at least 1 Combat die in this Area');
       pay(1); ts.battled.push(cmd.area);
       done();
       startBattle(s, fid, cmd.enemy, cmd.area);
@@ -710,7 +711,8 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       const thirdEye = has(s, fid, 'ThirdEye') && gooInPlay(s, fid).some((u) => u.type === 'Hastur');
       pay(thirdEye ? 1 : 2);
       const roll = d6(s), n = unitsIn(s, area, fid).length;
-      if (roll <= n && s.desecrated.length < 12) {
+      s.lastDesecrate = { area, roll, target: n, success: roll <= n && s.desecrated.length < 12 };
+      if (s.lastDesecrate.success) {
         s.desecrated.push(area);
         log(s, `The King DESECRATES ${AREAS[area].name} (rolled ${roll} vs ${n})`);
         const groups: [ReqId, AreaId[]][] = [

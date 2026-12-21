@@ -67,6 +67,7 @@ export type Prompt =
   | { kind: 'gameOver'; faction: null };
 
 export interface GameState {
+  lastDesecrate?: { area: AreaId; roll: number; target: number; success: boolean };
   lastRoll?: { sequence:number; area:AreaId; attacker:FactionId; defender:FactionId; attack:number[]; defense:number[] };
   rng: number;
   map: MapId;
