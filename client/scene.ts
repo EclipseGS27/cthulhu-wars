@@ -9,7 +9,7 @@ import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
-const FIG = 1.7; // miniature scale
+const FIG = 1; // standee scale
 // Area anchors in board pixels (3000 x 1497).
 export const ANCHOR: Record<AreaId, [number, number]> = {
   NorthPacific: [230, 600], ArcticOcean: [1369, 250], NorthAtlantic: [1250, 760], SouthAtlantic: [1580, 1130],
@@ -43,35 +43,40 @@ function part(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, s
   o.castShadow = true; o.receiveShadow = true; return o;
 }
 
-function sculpt(type: UnitType, f: FactionId): THREE.Group {
-  const c = FACTIONS[f].color, m = mat(c), dark = mat('#1a1a1f', 0, 0.8), glow = mat(c, 0.6);
-  const g = new THREE.Group();
-  const goo = UNIT_DEFS[type].kind === 'goo';
-  g.add(part(goo ? geo.bigBase : geo.base, dark, 0, 0.02));
-  switch (type) {
-    case 'Acolyte': g.add(part(geo.robe, m, 0, 0.2), part(geo.head, dark, 0, 0.38)); break;
-    case 'DeepOne': case 'Ghoul': g.add(part(geo.body, m, 0, 0.24, 0, 1, 0.35), part(geo.head, m, 0, 0.42, 0.08, 1.2)); break;
-    case 'Shoggoth': case 'Fungi': g.add(part(geo.blob, m, 0, 0.22, 0, 1.1), part(geo.blob, glow, 0.08, 0.36, 0.05, 0.45)); break;
-    case 'Starspawn': case 'DarkYoung':
-      g.add(part(geo.body, m, 0, 0.34, 0, 1.4));
-      for (let i = 0; i < 4; i++) g.add(part(geo.tent, m, Math.cos(i * 1.57) * 0.12, 0.14, Math.sin(i * 1.57) * 0.12, 1, Math.PI, 0));
-      break;
-    case 'Nightgaunt': case 'Byakhee':
-      g.add(part(geo.body, m, 0, 0.3, 0, 0.9), part(geo.wing, m, 0.16, 0.4, 0, 1, 0, -1.1), part(geo.wing, m, -0.16, 0.4, 0, 1, 0, 1.1)); break;
-    case 'FlyingPolyp': g.add(part(geo.blob, m, 0, 0.36, 0, 0.9), part(geo.tent, glow, 0, 0.12, 0, 1.2, Math.PI)); break;
-    case 'HuntingHorror': g.add(part(geo.body, m, 0, 0.3, 0, 1.1, 0, 1.4), part(geo.wing, m, 0, 0.42, 0, 1.2, 0, 0)); break;
-    case 'Undead': g.add(part(geo.body, mat('#c9c2a8'), 0, 0.24, 0, 0.9), part(geo.head, m, 0, 0.42)); break;
-    default: { // Great Old Ones
-      const s = type === 'KingInYellow' ? 0.85 : 1.6;
-      g.add(part(geo.body, m, 0, 0.5 * s, 0, 1.9 * s));
-      g.add(part(geo.head, glow, 0, 0.98 * s, 0.06, 2.2 * s));
-      if (type === 'Cthulhu' || type === 'Hastur') g.add(part(geo.wing, m, 0.35 * s, 0.75 * s, -0.05, 1.6 * s, 0, -1.2), part(geo.wing, m, -0.35 * s, 0.75 * s, -0.05, 1.6 * s, 0, 1.2));
-      if (type === 'Cthulhu' || type === 'ShubNiggurath') for (let i = 0; i < 6; i++) g.add(part(geo.tent, glow, Math.cos(i) * 0.22 * s, 0.85 * s, 0.12 * s + Math.sin(i) * 0.05, 1.3 * s, 0.4, 0));
-      if (type === 'KingInYellow') g.add(part(geo.crown, mat('#ffd34d', 0.5), 0, 0.98, 0, 1, Math.PI / 2));
-      if (type === 'Nyarlathotep') g.add(part(geo.robe, dark, 0, 0.35, 0, 2.4));
-      const light = new THREE.PointLight(c, 3, 3); light.position.set(0, 1.2 * s, 0.3); g.add(light);
-    }
+// Painted standees (art in client/public/units, cut out by tools/cutout.py).
+const HEIGHT: Partial<Record<UnitType, number>> = {
+  Acolyte: 0.8, DeepOne: 0.9, Ghoul: 0.9, Undead: 0.9, Nightgaunt: 1.0, Byakhee: 1.0, FlyingPolyp: 0.95, Fungi: 0.95,
+  Shoggoth: 1.15, Starspawn: 1.25, DarkYoung: 1.2, HuntingHorror: 1.2, KingInYellow: 1.5,
+};
+const loader = new THREE.TextureLoader();
+const texCache = new Map<string, THREE.Texture>();
+function tex(name: string) {
+  if (!texCache.has(name)) {
+    const t = loader.load(`./units/${name}.webp`, (t) => { t.userData.ready = true; });
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texCache.set(name, t);
   }
+  return texCache.get(name)!;
+}
+const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+
+function sculpt(type: UnitType, f: FactionId): THREE.Group {
+  const c = FACTIONS[f].color;
+  const goo = UNIT_DEFS[type].kind === 'goo';
+  const g = new THREE.Group();
+  const baseScale = goo ? 1.6 : 1;
+  g.add(part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale));
+  const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
+  const name = type === 'Acolyte' ? `${f}-Acolyte` : type;
+  const t = tex(name);
+  const h = (HEIGHT[type] ?? 2.1) * 1.5;
+  const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }); // painted art is shown unlit
+  const card = new THREE.Mesh(plane, m);
+  card.castShadow = true;
+  const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
+  card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) setTimeout(fit, 800);
+  card.position.y = 0.04;
+  g.add(card);
+  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.6, 0.6); g.add(light); }
   return g;
 }
 
@@ -201,7 +206,7 @@ export class BoardScene {
       const c = toWorld(area as AreaId);
       ids.forEach((id, i) => {
         live.add(id);
-        const r = i === 0 ? 0 : 0.42 + 0.3 * Math.sqrt(i), t = i * 2.4;
+        const r = i === 0 ? 0 : 0.45 + 0.3 * Math.sqrt(i), t = i * 2.4;
         const pos = new THREE.Vector3(c.x + Math.cos(t) * r, 0, c.z + Math.sin(t) * r * 0.8);
         let f = this.figs.get(id);
         if (!f) {
@@ -251,6 +256,7 @@ export class BoardScene {
       o.position.lerp(f.target, Math.min(1, dt * 5));
       o.position.y = Math.min(1.2, d * 0.6); // hop while travelling
       const sc = o.scale.x + (FIG - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
+      o.rotation.y = Math.atan2(this.camera.position.x - o.position.x, this.camera.position.z - o.position.z); // face the camera
     }
     for (const g of this.gates.values()) g.rotation.y = t * 0.4;
     this.controls.update();
