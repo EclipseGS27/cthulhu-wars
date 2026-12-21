@@ -248,11 +248,11 @@ button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shado
  #factions {scrollbar-width:thin}
 }
 /* Drowned Atlas • Higgsfield edition */
-#setup { background:linear-gradient(#02101318,#02101355),url('./hud/abyss.webp') center/cover }
+#setup { background:linear-gradient(#02101318,#02101355),url('../hud/abyss.webp') center/cover }
 #setup .mbox { background:linear-gradient(#061418ab,#041419e8);border:1px solid #bba16b7a;outline:none;box-shadow:0 24px 90px #0009 }
 #setup h1 { text-shadow:0 3px 14px #000,0 0 32px #091619 }
 #setup .pick button {background:radial-gradient(ellipse at 50% 35%,color-mix(in srgb,var(--c) 29%,#0b1616),#051316ef 75%)}
-.folio .banner {background:linear-gradient(90deg,#0312173b,#031217df 35%),url('./hud/abyss.webp') center 45%/cover}
+.folio .banner {background:linear-gradient(90deg,#0312173b,#031217df 35%),url('../hud/abyss.webp') center 45%/cover}
 .medal {display:inline-block;vertical-align:middle;object-fit:contain;width:30px;height:30px;margin-right:6px}
 .fc .stats {align-items:center}
 .fc .stats span {display:inline-flex;align-items:center;gap:3px}
@@ -266,7 +266,7 @@ button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shado
 @media(max-width:1280px){.stats span:nth-child(-n+2) .medal {display:none}}
 #dock,.folio,.mbox,#setup .mbox {
  border:15px solid transparent;
- border-image:url('./hud/panel.webp') 128 133 fill / 23px / 0 stretch;
+ border-image:url('../hud/panel.webp') 128 133 fill / 23px / 0 stretch;
  background:#061519;
 }
 #setup .mbox {border-width:24px;border-image-width:38px}
@@ -275,7 +275,7 @@ button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shado
 .folio header {background:#081518f5}
 @media(max-width:680px){#dock,.folio,#setup .mbox{border-width:10px;border-image-width:16px}}
 /* Pulp cover */
-#setup {background:linear-gradient(180deg,#090c0a2b 0%,#060b0880 45%,#050907ed 100%),url('./hud/abyss.webp') center 32%/cover;align-items:end}
+#setup {background:linear-gradient(180deg,#090c0a2b 0%,#060b0880 45%,#050907ed 100%),url('../hud/abyss.webp') center 32%/cover;align-items:end}
 #setup .mbox {max-height:100dvh;width:min(1050px,98vw);background:transparent;box-shadow:none;border:none;padding:16px 20px 4vh}
 #setup h1,#setup .edition,#setup .muted {text-shadow:0 2px 5px #000,0 0 12px #000}
 #setup h1 {font-size:clamp(38px,5.5vw,80px);letter-spacing:.045em;color:#f3e2b4}
@@ -295,7 +295,7 @@ button.main {background:linear-gradient(#ffdf9f,#c39955);color:#161b18;box-shado
 #dock .card .medal {width:44px;height:44px;top:calc(50% - 22px);left:4px}
 #dock .card:has(.medal){padding-left:53px}
 #dock .chip:not(.on),.folio header,#chron,#turn,.fc:not(.on) {background-color:#101713}
-.folio .banner {background:linear-gradient(90deg,#07100eda,#07100e94),url('./hud/abyss.webp') center 38%/cover}
+.folio .banner {background:linear-gradient(90deg,#07100eda,#07100e94),url('../hud/abyss.webp') center 38%/cover}
 .folio .columns {padding:0 8px 16px}
 @media(max-width:680px){#setup .pick .portrait{height:14vh}#dock,.folio,.mbox{border-image-width:18px}#dock{padding:8px 10px}}
 /* The grimoire */
@@ -503,3 +503,74 @@ button.quick .medal { width: 18px; height: 18px; vertical-align: -4px; margin-ri
 .dm.hi { top: -6px; } .dm.lo { top: 12px; }
 .dm.lo b { order: -1; margin: 0 0 -2px; }
 .coach p { margin: 0 0 4px; }
+
+/* ===== Painted HUD (Higgsfield art in hud/ui, made by tools/hud_assets.py) ===== */
+:root { --ink:#f3e6c8; --dim:#c2b79c; --gold:#e3c47e; --frame:url(../hud/ui/frame.webp); }
+#dock,#chron,#path,#altar,.mbox,#tools,#tip,dialog .mbox {
+  background:none !important; border-style:solid !important; border-radius:0 !important; box-shadow:0 10px 40px #000a !important;
+  border-width:22px !important; border-image:var(--frame) 64 fill / 22px / 0 stretch !important; padding:4px 8px !important; backdrop-filter:none !important; }
+#dock { border-image:var(--frame) 64 / 22px / 0 stretch !important; background:url(../hud/ui/leather.webp) center/cover !important; background-clip:padding-box !important; padding:2px 12px 4px !important; }
+#dock::before { content:""; position:absolute; left:50%; top:-24px; width:min(520px,60%); height:66px; transform:translateX(-50%);
+  background:url(../hud/ui/divider.webp) center/contain no-repeat; pointer-events:none; }
+#dock { overflow:visible !important; } #dock > * { position:relative; }
+#path header,#chron header { border-bottom:none !important; background:url(../hud/ui/divider.webp) center bottom/90% 16px no-repeat; padding-bottom:12px !important; }
+.mbox h2 { padding-bottom:16px; background:url(../hud/ui/divider.webp) left bottom/280px 18px no-repeat; }
+
+/* buttons: bronze-and-enamel plates */
+button,.card,.pick { background:none !important; border-style:solid !important; border-radius:0 !important; box-shadow:none !important;
+  border-width:9px !important; border-image:url(../hud/ui/btn.webp) 34 fill / 9px / 0 stretch !important; color:var(--ink) !important;
+  text-shadow:0 1px 2px #000; transition:filter .15s, transform .1s !important; }
+button:hover,.card:hover,.pick:hover { filter:brightness(1.3) saturate(1.15); }
+button.main,.card.main { border-image:url(../hud/ui/btn.webp) 34 fill / 9px / 0 stretch !important; color:#ffe7ad !important; font-weight:700;
+  filter:drop-shadow(0 0 7px #e3c47e88); }
+button.main .s,button.main .cost,.card.main .s,.card.main .cost,.card.main .glyph { color:#f6dca0 !important; }
+button.warn,.card.warn { border-image:url(../hud/ui/btn-red.webp) 34 fill / 9px / 0 stretch !important; }
+button.ghost,#chron header button,.trays button { border-width:0 !important; border-image:none !important; background:none !important; }
+.card.off { filter:grayscale(.85) brightness(.6); }
+.card .t { font-family:Cinzel,Georgia,serif !important; letter-spacing:.02em; }
+
+/* faction cartouches */
+#factions .fc { border-width:16px 34px !important; border-image:url(../hud/ui/cartouche.webp) 64 150 fill / 16px 34px / 0 stretch !important; padding:2px 0 !important; filter:brightness(.92); }
+#factions .fc.on { filter:brightness(1.15) drop-shadow(0 0 10px var(--c)); }
+#factions .fc .nm { font-family:Cinzel,Georgia,serif; color:var(--c); text-shadow:0 0 8px #000, 0 1px 0 #000; }
+#factions .books i { width:18px !important; height:17px !important; border:0 !important; border-radius:0 !important; background:url(../hud/ui/book.webp) center/contain no-repeat !important; filter:grayscale(1) brightness(.35); box-shadow:none !important; }
+#factions .books i.got { filter:none; }
+
+/* the Doom race: a glowing channel cut in basalt */
+#altar { padding:0 14px 2px !important; }
+#altar .hd .title { font-family:Cinzel,Georgia,serif; color:var(--gold); }
+.doomtrack { height:40px !important; background:url(../hud/ui/track.webp) center/100% 100% no-repeat !important; border:0 !important; border-radius:0 !important; box-shadow:inset 0 0 0 1px #0008; margin:14px 4px 22px !important; }
+.doomtrack i { border-left:1px solid #f3e6c855 !important; }
+.doomtrack i em { color:var(--gold) !important; font-family:Cinzel,Georgia,serif; text-shadow:0 1px 2px #000; }
+.doomtrack .end { width:30px; height:30px; right:-16px !important; top:5px !important; display:grid; place-items:center; font:700 11px Cinzel,serif; color:#fff !important;
+  background:url(../hud/ui/skull.webp) center/contain no-repeat; text-shadow:0 0 4px #000,0 0 4px #000; }
+.dm { width:34px; height:34px; display:grid !important; place-items:center; background:url(../hud/ui/ring.webp) center/contain no-repeat; filter:drop-shadow(0 0 6px var(--c)) drop-shadow(0 2px 3px #000); }
+.dm.hi { top:-14px !important; } .dm.lo { top:20px !important; }
+.dm .medal,.dm svg,.dm img { width:22px !important; height:22px !important; border-radius:50%; }
+.dm b { position:absolute; bottom:-9px; font:700 11px Cinzel,serif; color:#fff; text-shadow:0 0 3px #000,0 0 3px #000; }
+.rit span:not(.lbl) { width:26px !important; height:26px !important; border-radius:50%; background:url(../hud/ui/token.webp) center/contain no-repeat !important; color:#2a1a0c !important; font:700 12px Cinzel,serif; box-shadow:none !important; display:inline-grid; place-items:center; }
+.rit span.past { opacity:.3; }
+.rit span.now { filter:sepia(1) saturate(4) hue-rotate(-30deg) brightness(.9) drop-shadow(0 0 8px #ff3b2a); color:#fff !important; text-shadow:0 0 3px #000; }
+.rit span.death { background-image:url(../hud/ui/skull.webp) !important; }
+.rit span.death.now { filter:drop-shadow(0 0 10px #ff3b2a); }
+.rit .lbl { font-family:Cinzel,Georgia,serif; color:var(--dim); }
+.rit .lbl b { color:#ff6a5a; }
+
+/* region labels: riveted parchment plaques */
+#labels .rl { background:none !important; border-style:solid !important; border-radius:0 !important; border-width:6px 12px !important;
+  border-image:url(../hud/ui/plaque.webp) 52 70 fill / 6px 12px / 0 stretch !important; box-shadow:0 3px 8px #000c !important; padding:0 2px !important; }
+#labels .rl .an { color:#2b1a0b !important; text-shadow:none !important; font:700 11px Cinzel,Georgia,serif !important; }
+#labels .rl.sel { filter:brightness(1.15) drop-shadow(0 0 8px var(--gold)); }
+#labels .rl.war { filter:drop-shadow(0 0 8px #ff3b2a); }
+#labels .rl .gt { width:14px !important; height:14px !important; border:0 !important; background:url(../hud/gate.png) center/contain no-repeat !important; filter:drop-shadow(0 0 4px var(--g)) drop-shadow(0 0 2px var(--g)); }
+#labels .rl .ds { width:14px; height:14px; display:inline-block; background:url(../hud/YS.png) center/contain no-repeat; }
+#labels .rl .pr i { background:var(--c) !important; color:#000 !important; box-shadow:0 0 0 1px #2b1a0b; }
+#chron { top:6px !important; border-width:16px !important; border-image:var(--frame) 64 fill / 16px / 0 stretch !important; padding:0 2px !important; }
+#chron header { padding:0 !important; background:none !important; gap:3px; }
+#chron header button { min-height:32px !important; padding:2px 9px !important; border-width:7px !important; border-image:url(../hud/ui/btn.webp) 34 fill / 7px / 0 stretch !important; font-size:13px; }
+#chron:not(.closed) header { background:url(../hud/ui/divider.webp) center bottom/90% 14px no-repeat !important; padding-bottom:12px !important; }
+#path { top:74px !important; }
+#path .req i { width:18px !important; height:17px !important; flex:none; border:0 !important; border-radius:0 !important; background:url(../hud/ui/book.webp) center/contain no-repeat !important; filter:grayscale(1) brightness(.4); box-shadow:none !important; }
+#path .req i::after,#path .req i::before { display:none !important; }
+#path .req.done i { filter:drop-shadow(0 0 5px #6fd08c); }
+#path .req.done { color:#cfe9c9; }

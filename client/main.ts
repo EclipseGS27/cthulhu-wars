@@ -297,9 +297,9 @@ function altar() {
   const ticks = [0, 5, 10, 15, 20, 25, 30].map((t) => `<i style="left:${t / 30 * 100}%"><em>${t}</em></i>`).join('');
   const cost = r.instantDeath ? 10 : r.track[r.pos];
   return `<div id="altar"><div class="hd"><span class="title">Turn ${S.turn}</span><span>${PHASE[S.phase]}</span><span>First: <b style="color:${C(S.first)}">${FACTIONS[S.first].name}</b> ${S.direction === 1 ? '↻' : '↺'}</span></div>
-    <div class="doomtrack" title="Doom: the game ends after a Doom phase in which anyone reaches 30">${ticks}${marks}<span class="end">30 · End</span></div>
+    <div class="doomtrack" title="Doom: the game ends after a Doom phase in which anyone reaches 30">${ticks}${marks}<span class="end">30</span></div>
     <div class="rit" title="Ritual of Annihilation: pay the highlighted cost in the Doom phase for extra Doom and Elder Signs. Each Ritual moves the marker on.">
-      <span class="lbl">Ritual</span>${r.track.map((v, i) => `<span class="${r.instantDeath ? 'past' : i === r.pos ? 'now' : i < r.pos ? 'past' : ''}">${v}</span>`).join('')}<span class="death ${r.instantDeath ? 'now' : ''}" title="Instant Death: a Ritual on the last step ends the game">☠</span>
+      <span class="lbl">Ritual</span>${r.track.map((v, i) => `<span class="${r.instantDeath ? 'past' : i === r.pos ? 'now' : i < r.pos ? 'past' : ''}">${v}</span>`).join('')}<span class="death ${r.instantDeath ? 'now' : ''}" title="Instant Death: a Ritual on the last step ends the game"></span>
       <span class="lbl">next costs <b>${cost}</b></span></div></div>`;
 }
 
@@ -314,7 +314,7 @@ function drawLabels() {
     const gc = g ? (g.controller ? C(S.units[g.controller].faction) : '#9aa') : '';
     const pres = S.seats.map((f) => { const n = unitsAt(a, f).length; return n ? `<i style="--c:${C(f)}">${n}</i>` : ''; }).join('');
     const cls = [ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : ''].join(' ');
-    return `<div class="rl ${cls}" data-area="${a}">${g ? `<span class="gt" style="--g:${gc}" title="${g.controller ? 'Gate held by ' + FACTIONS[S.units[g.controller].faction].name : 'Abandoned Gate'}"></span>` : ''}<span class="an">${AREAS[a].name}</span>${S.desecrated.includes(a) ? '<span class="ds" title="Desecrated">✶</span>' : ''}${pres ? `<span class="pr">${pres}</span>` : ''}</div>`;
+    return `<div class="rl ${cls}" data-area="${a}">${g ? `<span class="gt" style="--g:${gc}" title="${g.controller ? 'Gate held by ' + FACTIONS[S.units[g.controller].faction].name : 'Abandoned Gate'}"></span>` : ''}<span class="an">${AREAS[a].name}</span>${S.desecrated.includes(a) ? '<span class="ds" title="Desecrated by the Yellow Sign"></span>' : ''}${pres ? `<span class="pr">${pres}</span>` : ''}</div>`;
   }).join('');
   placeLabels();
 }
