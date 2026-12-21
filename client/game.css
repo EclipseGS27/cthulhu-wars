@@ -463,3 +463,7 @@ body.battle #z-orders, body.battle #z-seal { z-index: 3; bottom: 86px; }
 body.battle #z-orders { height: 300px; }
 body.battle .pool { --size: 44px; gap: 6px; }
 .trayIn { padding: 8px 12px; background: linear-gradient(#0000, #000a 30%); }
+
+/* game over: the results own the screen */
+body.over #z-folio, body.over #z-orders, body.over #z-seal, body.over #labels { opacity: 0; pointer-events: none; transition: opacity var(--t-m); }
+body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0%, #000e 55%, #000 100%); }

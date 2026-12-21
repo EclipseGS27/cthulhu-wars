@@ -829,7 +829,7 @@ function ceremony(f: FactionId) {
     <div class="words"><h1>${FACTIONS[f].name}</h1><p>Turn ${s!.turn} · ${PHASE[s!.phase]}</p><p class="pw">${glyph('power')} <b data-num="${st.power}" data-key="cer-${f}-${s!.turn}-${history.length}">0</b> Power</p>${ui.handoff === 'click' ? '<p class="hint">Click to take command</p>' : ''}</div>`;
   cer.className = 'show'; document.body.classList.add('handoff'); cerAt = performance.now();
   juice(cer); const pw = cer.querySelector<HTMLElement>('.pw b'); if (pw) { pw.textContent = '0'; juice(cer); }
-  play('turn'); duck(-4, 1600);
+  play('turn', 0.5); play(`sting-${f}`); duck(-6, 2200);
   clearTimeout(cerTimer);
   if (ui.handoff === 'auto') cerTimer = window.setTimeout(endCeremony, 1500);
 }

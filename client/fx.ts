@@ -49,7 +49,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   }
   if (awakened.length) {
     const g = awakened[0];
-    play('roar'); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
+    play('roar'); play(`sting-${g.f}`, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
     flyTo(g.area, 0.7); st.punch();
     titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
     return;

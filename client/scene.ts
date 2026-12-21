@@ -167,8 +167,48 @@ export class BoardScene {
       if (same) same.count++;
       else this.routes.push({from,to,preview,count:1});
     };
-    for (const m of moves) if (!hover || !picked.has(m.unit)) add(m.unit,m.to,false);
-    if (hover) for (const id of picked) add(id,hover,true);
+    const ghostList:{unit:string;to:AreaId;preview:boolean}[]=[];
+    for (const m of moves) if (!hover || !picked.has(m.unit)) { add(m.unit,m.to,false); ghostList.push({unit:m.unit,to:m.to,preview:false}); }
+    if (hover) for (const id of picked) if (s.units[id].loc!==hover) { add(id,hover,true); ghostList.push({unit:id,to:hover,preview:true}); }
+    this.setGhosts(s, ghostList);
+  }
+
+  /** Translucent standees at each march destination: committed moves solid-ish, hover previews fainter. */
+  private ghosts = new THREE.Group();
+  private ghostKey = '';
+  private setGhosts(s:GameState, list:{unit:string;to:AreaId;preview:boolean}[]) {
+    const key = list.map(g=>g.unit+'>'+g.to+(g.preview?'?':'')).join(',');
+    if (key===this.ghostKey) return;
+    this.ghostKey = key;
+    if (!this.ghosts.parent) this.scene.add(this.ghosts);
+    for (const c of [...this.ghosts.children]) { this.ghosts.remove(c); c.traverse(o=>{ const m=(o as THREE.Mesh).material as THREE.Material|undefined; if (m && (m as any).userData?.ghost) m.dispose(); }); }
+    const byArea = new Map<AreaId,typeof list>();
+    for (const g of list) (byArea.get(g.to) ?? byArea.set(g.to,[]).get(g.to)!).push(g);
+    for (const [area, gs] of byArea) {
+      const centre = this.toWorld(area);
+      gs.forEach((g,k)=>{
+        const u = s.units[g.unit];
+        const obj = sculpt(u.type, u.faction);
+        const lights: THREE.Object3D[] = [];
+        obj.traverse(o=>{
+          if ((o as THREE.Light).isLight) { lights.push(o); return; }
+          const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
+          const m = (mesh.material as THREE.Material).clone() as THREE.MeshBasicMaterial;
+          m.transparent = true; m.opacity = g.preview ? 0.6 : 0.8; m.depthWrite = false; m.alphaTest = 0.05;
+          if ((m as any).color && !m.map) m.color.set('#ffda89');
+          m.userData.ghost = true; mesh.material = m; mesh.castShadow = false;
+        });
+        lights.forEach(l=>l.parent?.remove(l));
+        const glow = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: FACTIONS[u.faction].color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+        glow.material.userData.ghost = true; glow.material.userData.ring = true;
+        glow.rotation.x = -Math.PI / 2; glow.scale.setScalar(0.32); glow.position.y = 0.02; obj.add(glow);
+        // a fan behind the route marker, so the marker never hides them
+        const n = gs.length, spread = Math.min(0.42, 0.9 / Math.max(1, n - 1)), x0 = -spread * (n - 1) / 2;
+        obj.position.copy(centre).add(new THREE.Vector3(x0 + spread * k, 0, -0.55 - (k % 2) * 0.12));
+        obj.userData.ghost = { preview: g.preview, phase: k*0.7 };
+        this.ghosts.add(obj);
+      });
+    }
   }
 
   private paintRoutes() {
@@ -452,6 +492,13 @@ export class BoardScene {
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
       const want = FIG * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
+    }
+    for (const o of this.ghosts.children) {
+      const gd = o.userData.ghost as { preview: boolean; phase: number };
+      o.rotation.y = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
+      const pulse = calm ? 0 : Math.sin(t * 3 + gd.phase);
+      o.position.y = 0.04 + (calm ? 0 : 0.05 + pulse * 0.04);
+      o.traverse(c=>{ const m=(c as THREE.Mesh).material as THREE.MeshBasicMaterial|undefined; if (m?.userData?.ghost) m.opacity = m.userData.ring ? 0.55 + pulse * 0.35 : (gd.preview ? 0.6 : 0.8) + pulse * 0.1; });
     }
     for (const [area, g] of this.gates) {
       if (!calm) g.rotation.y = t * 0.4;

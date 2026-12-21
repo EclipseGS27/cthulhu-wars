@@ -1,9 +1,10 @@
 // Sound: Epidemic Sound effects in client/public/sfx (see tools/sfx.md). Missing files are skipped silently.
 export type Sfx =
   | 'click' | 'hover' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
-  | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit';
+  | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'
+  | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS';
 
-const VOL: Partial<Record<Sfx, number>> = { hover: 0.12, click: 0.35, select: 0.5, error: 0.4, move: 0.5, recruit: 0.45 };
+const VOL: Partial<Record<Sfx, number>> = { hover: 0.12, click: 0.35, select: 0.5, error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6 };
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<string, AudioBuffer | null>();

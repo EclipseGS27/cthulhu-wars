@@ -26,3 +26,10 @@ Trim each to the moment (ffmpeg `-ss/-t`, short fades) and keep one-shots under 
 | battle | d106e784-e06e-4673-ae48-a36e145a715d | Boom, Impact, Dark Cinematic Low Hit | full |
 | victory | bf28de33-75f1-44eb-b224-00815473b0e3 | Stinger, Choir Riser, Impact | full |
 | ambient | 76980552-94f8-4a38-a28b-6e35ccb808e7 | Ambient Horror, Loop (30 s) | full, loop |
+
+## Faction stingers (Epidemic Sound, via Higgsfield)
+Played on the turn hand-off and when that faction awakens a Great Old One. Trimmed, faded, normalised.
+- `sting-GC.mp3`: "Designed, Eerie, Evil Bass Swell, Short" (epidemic_sound:ad4ea3ad-3b35-4d5e-8e45-f87322071745)
+- `sting-CC.mp3`: "Designed, Eerie, Swell, Riser, Ghosty, Wobble Whisper" (epidemic_sound:373b0dd8-4f4d-49de-abc6-17e6d3a96a4e)
+- `sting-BG.mp3`: "Creatures, Monster, Alien, Dragon, Voice, Growl, Snarl, Big, Scary" (epidemic_sound:0f371bb5-9a91-461e-8adb-0a4d1217733c)
+- `sting-YS.mp3`: "Musical, Stinger, Warped Choir, Vocal Transition, Ghostly, Cinematic Imaging Element, Horror 04", first take only (epidemic_sound:1796cb13-7e16-4eb0-8936-519653c812b7)
