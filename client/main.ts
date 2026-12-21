@@ -1,6 +1,7 @@
 import {showRoll} from './dice';
 import {glyph,medal,actionMark} from './insignia';
 import {guide,held,ledger,patron,portrait} from './ledger';
+import { codex } from './codex';
 import { seal } from "./seals";
 // Game client: 3D board + HUD over the rules engine (hotseat for now; the server will slot in at apply()).
 import { activePrompt, apply, createGame, M, preOptions, type Command } from '../src/engine/engine';
@@ -129,7 +130,7 @@ function render() {
   if (!s) { hud.innerHTML = setup(); return; }
   const p = activePrompt(s);
   tip.style.display='none';
-  hud.innerHTML = top() + turnBox() + chronicle() + (p ? body(p) : '');
+  hud.innerHTML = top() + turnBox() + chronicle() + objectives(p) + (p ? body(p) : '');
   const rail=hud.querySelector('.fc.on');
   rail?.scrollIntoView({block:'nearest',inline:'nearest'});
   updateBoard();
@@ -152,8 +153,45 @@ function setup() {
     <div class="muted">${n < 2 ? 'Pick at least two.' : n === 3 ? '3 factions: 3-player Earth map.' : '2 or 4 factions: 4-player Earth map.'}</div>
     <div class="row" style="justify-content:center;margin-top:14px">
       ${n >= 2 ? B(medal('sail')+'Begin game', () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; save(); render(); }, 'main') : ''}
-      ${hasSave ? B('Continue', () => { load(); render(); }) : ''}</div></div></div>`;
+      ${hasSave ? B('Continue', () => { load(); render(); }) : ''}${B(medal('rules')+'How to play', () => openCodex(), 'ghost')}</div></div></div>`;
 }
+
+// The Codex: rules, faction pages, Spellbooks and FAQ, searchable. F1 or ? opens it.
+function openCodex(tab = 'rules', q = '') {
+  document.querySelector('dialog.codex')?.remove();
+  const dialog = document.createElement('dialog');
+  dialog.className = 'folio codex';
+  dialog.setAttribute('aria-label', 'Codex');
+  const draw = (focus = false) => {
+    dialog.innerHTML = `<header><b>Codex</b><button class="cxclose">Close ×</button></header>` + codex(s, tab, q);
+    dialog.querySelector<HTMLButtonElement>('.cxclose')!.onclick = () => dialog.close();
+    dialog.querySelectorAll<HTMLElement>('[data-cx]').forEach((b) => { b.onclick = () => { tab = b.dataset.cx!; q = ''; draw(); }; });
+    const inp = dialog.querySelector<HTMLInputElement>('#cxq')!;
+    inp.oninput = () => { q = inp.value; draw(true); };
+    if (focus) { const i = dialog.querySelector<HTMLInputElement>('#cxq')!; i.focus(); i.setSelectionRange(q.length, q.length); }
+  };
+  draw();
+  document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'F1' || (e.key === '?' && !(e.target instanceof HTMLInputElement))) { e.preventDefault(); openCodex(); }
+});
+
+// Spellbook path of the faction whose decision it is: the six requirements as a live checklist.
+function objectives(p: Prompt | undefined): string {
+  const f = p?.faction as FactionId | null | undefined;
+  if (!s || !f) return '';
+  const st = s.f[f];
+  return `<aside id="path" style="--c:${C(f)}"><header><b>${FACTIONS[f].name}</b><span>${st.spellbooks.length}/6 Spellbooks</span></header>
+    ${FACTIONS[f].reqs.map((r) => `<div class="req ${st.reqsMet.includes(r.id) ? 'done' : ''}"><i></i>${r.text}</div>`).join('')}
+    <footer>All 6 are needed to win · <a href="#" data-path="${f}">Faction page</a></footer></aside>`;
+}
+document.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest('[data-path]') as HTMLElement | null;
+  if (a) { e.preventDefault(); openCodex(a.dataset.path!); }
+});
 
 function sheet(title:string,html:string,color:string) {
   const dialog=document.createElement('dialog');
@@ -209,7 +247,7 @@ function turnBox() {
 
 function chronicle() {
   return `<div id="chron" class="${ui.chron ? '' : 'closed'}"><header><span class="title">Chronicle</span>
-    <span>${B(medal('rules')+'Rules',()=>sheet('Table reference',guide(s!),'var(--gold)'),'ghost')+B(medal('fit')+'Fit',()=>{scene.framed=false;scene.controls.target.set(0,0,.8);scene.resize();},'ghost')+B(medal('undo')+'Undo', () => { if (history.length) { s = history.pop()!; ui.picked.clear(); Object.assign(ui,{err:'',moving:false,moves:[],peek:false,sel:null,assign:{},retreat:{}}); save(); render(); } }, 'ghost')}${B(medal('log')+(ui.chron ? 'Hide' : 'Log'), () => { ui.chron = !ui.chron; render(); }, 'ghost')}</span></header>
+    <span>${B(medal('rules')+'Codex',()=>openCodex(),'ghost')+B(medal('fit')+'Fit',()=>{scene.framed=false;scene.controls.target.set(0,0,.8);scene.resize();},'ghost')+B(medal('undo')+'Undo', () => { if (history.length) { s = history.pop()!; ui.picked.clear(); Object.assign(ui,{err:'',moving:false,moves:[],peek:false,sel:null,assign:{},retreat:{}}); save(); render(); } }, 'ghost')}${B(medal('log')+(ui.chron ? 'Hide' : 'Log'), () => { ui.chron = !ui.chron; render(); }, 'ghost')}</span></header>
     <div class="lines">${s!.lastRoll?B(medal('battle')+'Replay last roll',()=>showRoll(s!.lastRoll!)):''}${s!.log.slice(-60).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></div>`;
 }
 

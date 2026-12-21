@@ -378,3 +378,39 @@ button.main{background:linear-gradient(#ebd39b,#b6975d);border:1px solid #efddac
  #chron .ghost {padding:4px 7px;min-height:34px}
  #hud:has(#modal) #chron {display:none}
 }
+
+/* Codex */
+dialog.codex { width: min(920px, calc(100vw - 24px)); max-height: 88vh; }
+.cxtabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 10px 0; position: sticky; top: 0; background: inherit; z-index: 1; }
+.cxtabs input { flex: 1 1 220px; font: inherit; font-size: 16px; padding: 8px 10px; color: var(--ink); background: #120f15; border: 1px solid var(--edge); border-radius: 8px; }
+.cxbody { line-height: 1.55; }
+.cxbody h2 { font-family: Cinzel, serif; margin: 6px 0; }
+.cxbody h3 { font-family: Cinzel, serif; color: var(--c); margin: 18px 0 6px; }
+.cxbody article { border-bottom: 1px solid #ffffff10; padding-bottom: 6px; }
+.cxbody table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.cxbody td, .cxbody th { padding: 6px; border-bottom: 1px solid #ffffff10; text-align: left; vertical-align: top; }
+.unitsT img { height: 52px; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 8px; }
+.toc a { color: var(--gold); }
+.reqs li { margin: 4px 0; }
+.reqs li.done, .cbook.done b { color: var(--good); }
+.reqs li.done::after, .cbook.done b::after { content: '  ✓'; }
+.cbooks { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.cbook { background: #ffffff08; border: 1px solid #ffffff12; border-radius: 8px; padding: 8px 10px; }
+.cbook b { font-family: Cinzel, serif; }
+.cbook p { margin: 4px 0 0; font-size: 13px; color: var(--dim); }
+.cxbody details { border-bottom: 1px solid #ffffff10; padding: 8px 0; }
+.cxbody summary { cursor: pointer; font-weight: 600; }
+.cxbody details p { color: var(--dim); margin: 6px 0 0; }
+
+/* Spellbook path (objectives) */
+#path { position: absolute; left: 12px; bottom: 14px; width: 270px; background: var(--panel); border: 1px solid var(--edge); border-left: 3px solid var(--c); border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+#path header { display: flex; justify-content: space-between; margin-bottom: 4px; }
+#path header b { font-family: Cinzel, serif; color: var(--c); }
+#path .req { display: flex; gap: 7px; align-items: flex-start; padding: 3px 0; color: var(--ink); }
+#path .req i { flex: none; width: 12px; height: 12px; margin-top: 2px; border: 1px solid var(--dim); border-radius: 3px; }
+#path .req.done { color: var(--dim); text-decoration: line-through; }
+#path .req.done i { background: var(--c); border-color: var(--c); }
+#path footer { margin-top: 5px; color: var(--dim); }
+#path footer a { color: var(--gold); }
+@media (max-width: 1300px) { #path { display: none; } }
