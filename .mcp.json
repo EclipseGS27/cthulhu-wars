@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "sfx": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/sandraschi/sfx-mcp@7fff5e17db495331e4c9fada5cde799912829789",
+        "sfx-mcp"
+      ],
+      "env": {
+        "FREESOUND_API_KEY": "${FREESOUND_API_KEY:-injected-by-proxy}"
+      }
+    }
+  }
+}
