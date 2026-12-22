@@ -1,7 +1,9 @@
 import type { FactionId, ReqId, SpellbookId, UnitType } from './data';
 import type { AreaId, MapId } from './map';
 
-export type Loc = AreaId | 'pool' | 'captured' | 'submerged';
+export type Loc = AreaId | 'pool' | 'captured' | 'submerged'
+  | 'slumber' // the Cultist on Sleeper's Cursed Slumber Gate
+  | 'sorcery'; // a Serpent Man on an enemy Faction Card (Ancient Sorcery)
 
 export interface Unit { id: string; faction: FactionId; type: UnitType; loc: Loc; capturedBy?: FactionId }
 export interface Gate { area: AreaId; controller: string | null } // controller = unit id
@@ -15,6 +17,9 @@ export interface FactionState {
   spellbooks: SpellbookId[];
   reqsMet: ReqId[];
   awakened: Partial<Record<UnitType, boolean>>; // ever awakened (for Immortal)
+  spent?: SpellbookId[]; // once-only Spellbooks already flipped face-down
+  hibernating?: boolean; // Windwalker: no more Actions this Phase, keeps its Power
+  start?: AreaId; // where the faction set up
 }
 
 export type Side = 'A' | 'D';
@@ -23,7 +28,7 @@ export interface BattleState {
   area: AreaId;
   attacker: FactionId;
   defender: FactionId;
-  step: 'pre' | 'assign' | 'necro' | 'extraPain' | 'harbinger' | 'retreatOrder' | 'retreat' | 'done';
+  step: 'pre' | 'channel' | 'assign' | 'berserk' | 'million' | 'cannibal' | 'necro' | 'extraPain' | 'harbinger' | 'retreatOrder' | 'retreat' | 'done';
   preTurn: Side | 'roll'; // whose pre-battle window is open
   preUsed: Record<FactionId, string[]>;
   exempt: string[];
@@ -39,6 +44,11 @@ export interface BattleState {
   necroGhouls: string[];
   necroDone: boolean;
   extraPain: number;
+  mercy?: boolean; // Demand Sacrifice: Kills on Sleeper's Units count as Pains
+  slain?: FactionId[]; // factions that had a Unit Killed (Cannibalism)
+  berserk?: number; // Gnoph-Keh Killed: the enemy eliminates as many
+  eternal?: 'done'; // Rhan Tegoth has had his one result
+  favored?: string[]; // Opener of the Way's Units that fought and may still be promoted
   extraQueue: Side[];
 }
 
@@ -55,7 +65,7 @@ export type Prompt =
   | { kind: 'retreatOrder'; faction: FactionId }
   | { kind: 'retreat'; faction: FactionId; side: Side }
   | { kind: 'surrounded'; faction: FactionId; side: Side }
-  | { kind: 'chooseCaptive'; faction: FactionId; area: AreaId; captor: FactionId; reason: 'capture' | 'dreams' | 'zingaya' | 'avatar' }
+  | { kind: 'chooseCaptive'; faction: FactionId; area: AreaId; captor: FactionId; reason: 'capture' | 'captureMonster' | 'dreams' | 'zingaya' | 'avatar' }
   | { kind: 'necrophagy'; faction: FactionId }
   | { kind: 'extraPain'; faction: FactionId; side: Side; count: number }
   | { kind: 'bloodSacrifice'; faction: FactionId }
@@ -65,6 +75,21 @@ export type Prompt =
   | { kind: 'loseAcolytes'; faction: FactionId; count: number }
   | { kind: 'pledge'; faction: FactionId; roll: number; source: FactionId }
   | { kind: 'oath'; faction: FactionId; when: 'gather' | 'lastAction' } // a chance to use Unspeakable Oath before the Phase moves on
+  | { kind: 'setup'; faction: FactionId; areas: AreaId[] } // choose where to start
+  | { kind: 'ascend'; faction: FactionId } // Dragon Ascending, before the First Player is decided
+  | { kind: 'channel'; faction: FactionId; misses: number }
+  | { kind: 'curseSplit'; faction: FactionId; victims: FactionId[] }
+  | { kind: 'curseSuffer'; faction: FactionId; kills: number; pains: number }
+  | { kind: 'curseRetreat'; faction: FactionId; units: string[] }
+  | { kind: 'promote'; faction: FactionId }
+  | { kind: 'nexus'; faction: FactionId; area: AreaId } // Energy Nexus: one Action before the Battle
+  | { kind: 'demand'; faction: FactionId }
+  | { kind: 'deathBelow'; faction: FactionId; unit: UnitType }
+  | { kind: 'serpentReturn'; faction: FactionId; unit: string }
+  | { kind: 'howl'; faction: FactionId }
+  | { kind: 'eternal'; faction: FactionId; result: 'kill' | 'pain' }
+  | { kind: 'berserk'; faction: FactionId; count: number }
+  | { kind: 'cannibalism'; faction: FactionId }
   | { kind: 'gameOver'; faction: null };
 
 /** Optional rules chosen at the start. */
@@ -98,6 +123,14 @@ export interface GameState {
   thousandFormsUsed: boolean;
   pledges: { roll: number; offers: Partial<Record<FactionId, number>>; remaining: FactionId[] } | null;
   battle: BattleState | null;
+  settingUp?: boolean; // factions with a free choice of start are still placing
+  iceAge?: AreaId | null; // Windwalker's Ice Age token
+  slumber?: { controller: string | null } | null; // the Gate on Sleeper's Faction Card
+  sorcery?: Record<string, FactionId>; // Serpent Man id -> whose Unique Ability Sleeper borrows
+  curse?: { area: AreaId; dice: number[]; kills: number; pains: number; split: Partial<Record<FactionId, { kills: number; pains: number }>> | null; retreat: string[] } | null;
+  nexus?: { attacker: FactionId; defender: FactionId; area: AreaId; saved: GameState['turnState'] } | null; // a declared Battle waiting for Energy Nexus
+  deciding?: boolean; // Power is settled, the First Player is not
+  ending?: boolean; // the game is over once the last Spellbook has been picked
   queue: Prompt[];
   doomRitualQueue: FactionId[];
   doomSpecialsDone: boolean;
