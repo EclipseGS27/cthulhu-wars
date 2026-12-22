@@ -29,7 +29,7 @@ export interface MenuCtx {
   C: (f: FactionId) => string; P: (f: FactionId) => string;
   tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
-  resume: () => void; tutorial: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
+  resume: () => void; tutorial: () => void; priestLesson: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
   begin: () => void; host: () => void; join: (text: string) => void;
 }
 
@@ -65,6 +65,7 @@ function main(x: MenuCtx) {
       ${item('Online Play', 'Host a private table and send your friends the link.', () => go('online', x.render))}
       ${item('Factions', 'Meet the seven factions and find the one that suits you.', () => go('factions', x.render))}
       ${taught ? lesson : ''}
+      ${item('High Priest Lesson', 'Know the game already? Learn the optional High Priest in about 2 minutes.', x.priestLesson, 'sub')}
       ${item('Rulebook', 'Every rule, Spellbook and common question, searchable.', x.rulebook)}
       ${item('Options', 'Sound, bot speed and display.', () => go('options', x.render))}
     </nav><div class="mmTitle"><h1>Cthulhu Wars</h1><p class="mmDesc" aria-live="polite"></p></div>
@@ -85,7 +86,7 @@ function claim(f: FactionId) {
   const extra = ALL.filter((g) => menu.seats[g] !== 'out' && g !== f);
   while (extra.length >= MAX) menu.seats[extra.pop()!] = 'out';
 }
-const priests = (x: MenuCtx) => `<span class="priests" title="${OATH_TEXT.replace(/"/g, '&quot;')}"><span class="lbl">High Priests</span>${seg(x, x.priests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { x.priests = v === 'on'; }, 'High Priests, an optional rule')}</span>`;
+const priests = (x: MenuCtx) => `<span class="priests" title="${OATH_TEXT.replace(/"/g, '&quot;')}"><span class="lbl">High Priests</span>${seg(x, x.priests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { x.priests = v === 'on'; }, 'High Priests, an optional rule')}<button class="learn" ${x.on(x.priestLesson)} title="A two-minute lesson for players who know the game">Learn them</button></span>`;
 function solo(x: MenuCtx) {
   const playing = ALL.filter((f) => menu.seats[f] !== 'out'), bots = ALL.filter((f) => menu.seats[f] === 'bot');
   const ready = playing.length >= 2;

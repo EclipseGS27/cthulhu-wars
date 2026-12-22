@@ -12,6 +12,7 @@ export interface View { s: GameState; sel: AreaId | null; picked: Set<string>; m
 export type Spot = { sel: string } | { area: AreaId };
 interface Step {
   title: string; text: string;
+  hold?: boolean; // your chance on the opponent's turn: it waits for you
   next?: string; // a reading step: label of its button
   todo?: (v: View) => string; spot?: (v: View) => Spot[];
   when?: (v: View) => boolean; // hold the step back until this is true
@@ -188,22 +189,82 @@ const STEPS: Step[] = [
   },
 ];
 
+/** A short extra lesson for players who know the game: the optional High Priest. */
+const priest = (v: View) => Object.values(v.s.units).find((u) => u.id.startsWith('GC-HighPriest'))!;
+const guarded = (v: View) => at(v.s, NEXT, 'GC').some((u) => UNIT_DEFS[u.type].kind === 'monster');
+const PRIEST_STEPS: Step[] = [
+  {
+    title: 'Meet the High Priest', next: 'Show me',
+    text: `<p>An optional rule gives every faction <b>one High Priest</b>. He is a Cultist in every way: he earns 1 Power a turn, builds and holds Gates, has no Combat, and can be Captured.</p><p>He costs <b>3 Power</b> instead of 1. What you pay for is one trick, and it can be worth far more than that.</p>`,
+    spot: () => [{ sel: '#z-folio .fp' }],
+  },
+  {
+    title: 'Recruit him',
+    text: `<p>You Recruit him like any Cultist, in an Area where you have a Unit.</p>`,
+    todo: (v) => (v.sel === HOME ? 'Choose <b>Recruit High Priest</b>.' : pickWords(HOME)),
+    spot: (v) => select(v, HOME, [{ sel: '#z-orders [data-cmd="recruit:HighPriest"]' }]),
+    allow: (_, cmd) => (cmd.type === 'recruit' && cmd.unit === 'HighPriest' && cmd.area === HOME ? true : `Recruit the High Priest in the ${AREAS[HOME].name}.`),
+    done: (v) => isArea(priest(v).loc),
+  },
+  {
+    title: 'Send him out with a friend',
+    text: `<p>He works like the others, so put him to work. March him to the ${AREAS[NEXT].name} together with <b>one ordinary Cultist</b>. You will see why he needs company.</p>`,
+    todo: (v) => (v.moves.length > 1 ? 'Confirm the march.' : v.moves.length ? 'Add the second one too.' : v.picked.size > 1 ? `Now click the <b>${AREAS[NEXT].name}</b> on the map.` : v.picked.size ? 'Pick one more: the priest and one Cultist go together.' : v.sel === HOME ? 'Click the High Priest and one free Cultist.' : pickWords(HOME)),
+    spot: (v) => (v.moves.length > 1 ? [{ sel: '#z-orders .march .med.gold' }] : v.picked.size > 1 ? [{ area: NEXT }] : select(v, HOME, [{ sel: v.picked.has(priest(v).id) || v.moves.some((m) => m.unit === priest(v).id) ? '#z-folio .port[data-unit^="GC-Acolyte"]:not(.gk):not(.planned)' : '#z-folio .port[data-unit^="GC-HighPriest"]' }])),
+    pick: (v, id) => (keeper(v.s, id) ? 'That Cultist holds your Gate. Pick another one.' : true),
+    allow: (v, cmd) => (cmd.type !== 'move' ? 'First, march the two of them.' : cmd.moves.length !== 2 || !cmd.moves.some((m) => m.unit === priest(v).id) ? 'Send exactly two: the High Priest and one Cultist.' : cmd.moves.some((m) => keeper(v.s, m.unit)) ? 'Leave the Cultist who holds your Gate.' : cmd.moves.some((m) => m.to !== NEXT) ? `Send both to the ${AREAS[NEXT].name}.` : true),
+    done: (v) => priest(v).loc === NEXT,
+  },
+  {
+    title: 'Build, and go broke',
+    text: `<p>A Gate costs 3, and 3 is all you have left. Normally that ends your turn for good: with <b>no Power</b> you sit and watch while the others keep acting.</p>`,
+    todo: (v) => (v.sel === NEXT ? 'Choose <b>Build Gate</b>.' : pickWords(NEXT)),
+    spot: (v) => select(v, NEXT, [{ sel: '#z-orders [data-cmd="buildGate"]' }]),
+    allow: (_, cmd) => (cmd.type === 'buildGate' && cmd.area === NEXT ? true : `Build the Gate in the ${AREAS[NEXT].name}.`),
+    done: (v) => !!gate(v.s, NEXT),
+  },
+  {
+    title: 'The Unspeakable Oath', hold: true,
+    text: `<p>A Nightgaunt just landed on your new Gate. Next it will drag someone off, and you have 0 Power. They think you are finished.</p><p>After <b>any</b> player's Action, even on their turn, you may sacrifice your High Priest and gain <b>2 Power</b>. He goes back to your Pool, not to them.</p>`,
+    when: (v) => at(v.s, NEXT, 'CC').length > 0,
+    todo: () => 'Press the glowing <b>Oath seal</b>, then Confirm.',
+    spot: () => [{ sel: '.oathSeal' }],
+    allow: only(['oath'], 'Swear the Oath: press the glowing seal.'),
+    done: (v) => priest(v).loc === 'pool' && at(v.s, NEXT, 'GC').length > 0,
+  },
+  {
+    title: 'You are back in the game',
+    text: `<p>You have Power again, so you get another Action. The Cultist you sent along still holds the Gate. Had the priest gone alone, the Gate would now stand empty.</p><p>Spend the 2 Power on a guard.</p>`,
+    todo: (v) => (v.sel === NEXT ? 'Choose <b>Summon Shoggoth</b>.' : pickWords(NEXT)),
+    spot: (v) => select(v, NEXT, [{ sel: '#z-orders [data-cmd="summon:Shoggoth"]' }]),
+    allow: (_, cmd) => (cmd.type === 'summon' && cmd.area === NEXT && cmd.unit === 'Shoggoth' ? true : `Summon a Shoggoth in the ${AREAS[NEXT].name}.`),
+    done: guarded,
+  },
+  {
+    title: 'When to swear', next: 'Keep playing this game',
+    text: `<p>Good moments for the Oath:</p><ul><li><b>He is about to be Captured or killed.</b> Then you would get nothing for him.</li><li><b>Everyone else is out of Power.</b> Two more Power means Actions nobody can answer.</li><li><b>You are 1 or 2 short</b> of a Great Old One or a Ritual. It also works while Power is gathered and in the Doom phase.</li></ul><p>You can Recruit him again for 3. Watch rival priests too: a player at 0 Power is not always finished.</p>`,
+  },
+];
+export type Course = 'main' | 'priests';
+
 export class Tutorial {
   private i = 0; private live = false; hint = '';
-  constructor(at = 0) { this.i = Math.max(0, Math.min(STEPS.length - 2, at)); }
-  static start(): GameState {
+  private steps: Step[];
+  constructor(at = 0, readonly course: Course = 'main') { this.steps = course === 'priests' ? PRIEST_STEPS : STEPS; this.i = Math.max(0, Math.min(this.steps.length - 2, at)); }
+  static start(course: Course = 'main'): GameState {
+    if (course === 'priests') return createGame(['GC', 'CC'], 77, { highPriests: true });
     const s = createGame(['GC', 'CC'], 77);
     s.diceQueue = [6, 6, 5, 4, 3, 2, 1, 2, 3, /* enemy */ 4]; // the only roll in the lesson
     return s;
   }
-  get step() { return STEPS[this.i]; }
+  get step() { return this.steps[this.i]; }
   get index() { return this.i; }
-  get total() { return STEPS.length; }
-  get last() { return this.i === STEPS.length - 1; }
+  get total() { return this.steps.length; }
+  get last() { return this.i === this.steps.length - 1; }
   /** The step has been introduced. Before that, the opponent is still moving. */
   get shown() { return this.live; }
   /** True while the player is reading: the opponent waits. */
-  get reading() { return this.live && !!this.step.next; }
+  get reading() { return this.live && (!!this.step.next || !!this.step.hold); }
 
   /** Move past every finished step. Returns true if anything changed. */
   check(v: View): boolean {
@@ -222,12 +283,18 @@ export class Tutorial {
     return this.step.allow?.(v, cmd) ?? true;
   }
   picks(v: View, unit: string): true | string { return (this.live && this.step.pick?.(v, unit)) || true; }
-  spots(v: View): Spot[] { return this.live && (this.step.next || mine(v)) ? this.step.spot?.(v) ?? [] : []; }
-  todo(v: View): string { return this.live && mine(v) ? this.step.todo?.(v) ?? '' : 'Watch: Crawling Chaos is taking its turn.'; }
+  spots(v: View): Spot[] { return this.live && (this.step.next || this.step.hold || mine(v)) ? this.step.spot?.(v) ?? [] : []; }
+  todo(v: View): string { return this.live && (this.step.hold || mine(v)) ? this.step.todo?.(v) ?? '' : 'Watch: Crawling Chaos is taking its turn.'; }
 
   /** Crawling Chaos follows the script while it can, and falls back to the ordinary bot for routine choices. */
-  static rival(s: GameState): Command {
+  static rival(s: GameState, course: Course = 'main'): Command {
     const p = activePrompt(s)!;
+    if (course === 'priests') {
+      if (p.kind !== 'action') return botMove(s, 'easy', () => 0);
+      const power = s.f.CC.power;
+      if (power === 6) return { type: 'move', moves: [{ unit: 'CC-Nightgaunt-1', to: NEXT }] };
+      return power > 4 ? { type: 'summon', unit: 'Nightgaunt', area: 'SouthAsia' } : { type: 'pass' };
+    }
     if (p.kind === 'ritual') return { type: 'ritual', perform: false };
     if (p.kind !== 'action') return botMove(s, 'hard', () => 0);
     const power = s.f.CC.power, base: AreaId = 'SouthAsia';
