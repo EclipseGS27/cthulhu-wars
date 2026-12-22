@@ -158,6 +158,9 @@ export class Vfx {
     for (let i = 0; i < 3; i++) { const l = new THREE.PointLight('#fff', 0, 9, 1.6); this.group.add(l); this.lamps.push({ l, t: 1, life: 1, power: 0 }); }
     for (const r of [this.smokes, this.sparkle, ...Object.values(this.bits)]) r.mesh.visible = false;
   }
+  private share = 1;
+  /** Fewer particles and no lamps of its own, for weaker machines. */
+  lean(share: number, lamps: boolean) { this.share = share; this.lamps.forEach((x, i) => { x.l.visible = lamps || !i; }); }
   get clock() { return now.value; }
   after(s: number, f: () => void) { this.later.push({ t: now.value + s, f }); }
   smoke(book: Book, at: V3, o: Puff = {}) {
@@ -170,8 +173,8 @@ export class Vfx {
     for (let i = 0; i < n; i++) { const a = (i + rnd()) / n * 6.283, d = v3(Math.cos(a), 0, Math.sin(a)); this.smoke('blast', at.clone().addScaledVector(d, r * .3).setY(.1 * r + .08), { size: r * rnd(.4, .65), grow: 1.9, life: rnd(.8, 1.4), color, alpha: .6, vel: d.multiplyScalar(r * rnd(2.2, 3.6)).setY(rnd(.1, .5)), drag: 4.2, turn: rnd(-.5, .5), spin: rnd(-.8, .8) }); }
   }
   sparks(at: V3, o: Sparks) {
-    const c = hdr(o.color, o.power ?? 3), dir = o.dir?.clone().normalize(), wide = o.spread ?? 1, d = v3();
-    for (let i = 0; i < o.n; i++) {
+    const c = hdr(o.color, o.power ?? 3), dir = o.dir?.clone().normalize(), wide = o.spread ?? 1, d = v3(), many = o.n < 6 ? o.n : Math.ceil(o.n * this.share);
+    for (let i = 0; i < many; i++) {
       do d.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)); while (d.lengthSq() > 1); d.normalize(); if (dir) d.multiplyScalar(wide * .6).add(dir).normalize(); else d.y = Math.abs(d.y) * .8 + (o.up ?? .1);
       const s = (o.speed ?? 4) * Math.pow(Math.random(), 1.4) * 1.3 + .3, life = (o.life ?? .6) * rnd(.45, 1.25), k = rnd(.6, 1.2), from = (o.from ?? .05) * rnd();
       this.sparkle.put(life, [at.x + d.x * from, Math.max(.04, at.y + d.y * from), at.z + d.z * from, now.value], [d.x * s, d.y * s, d.z * s, o.stretch ?? 1], [c.r * k, c.g * k, c.b * k, (o.size ?? .035) * rnd(.5, 1.3)], [o.drag ?? 2.4, o.fall ?? 5, life, 0]);
@@ -179,17 +182,17 @@ export class Vfx {
   }
   /** Light drawn in to a point: the breath before the blow. */
   gather(at: V3, color: string, r: number, life = .5, n = 60, swirl = 2.5) {
-    const c = hdr(color, 2.6);
+    const c = hdr(color, 2.6); n = Math.ceil(n * this.share);
     for (let i = 0; i < n; i++) { const a = rnd(6.283), y = rnd(-.5, 1), q = r * rnd(.5, 1.1), L = life * rnd(.55, 1), late = life - L; this.sparkle.put(life, [at.x + Math.cos(a) * q, Math.max(.05, at.y + y * r * .8), at.z + Math.sin(a) * q, now.value + late], [at.x, at.y, at.z, 2.2], [c.r, c.g, c.b, .03 * rnd(.6, 1.4) * Math.max(1, r * .6)], [1, swirl, L, 1]); }
   }
   debris(at: V3, o: Bits) {
-    const c = hdr(o.color), dir = o.dir?.clone().normalize();
-    for (let i = 0; i < o.n; i++) {
+    const c = hdr(o.color), dir = o.dir?.clone().normalize(), many = Math.ceil(o.n * this.share);
+    for (let i = 0; i < many; i++) {
       const a = rnd(6.283), s = (o.speed ?? 3) * rnd(.35, 1.2), d = v3(Math.cos(a) * s, (o.up ?? 4) * rnd(.45, 1.15), Math.sin(a) * s); if (dir) d.multiplyScalar(o.spread ?? .5).addScaledVector(dir, s); const life = (o.life ?? 1.6) * rnd(.7, 1.2), k = rnd(.65, 1.25), from = o.from ?? .2;
       this.bits[o.kind].put(life, [at.x + Math.cos(a) * from * rnd(), Math.max(.05, at.y), at.z + Math.sin(a) * from * rnd(), now.value], [d.x, d.y, d.z, life], [c.r * k, c.g * k, c.b * k, (o.size ?? .12) * rnd(.4, 1.3)], [rnd(), rnd(), rnd(), rnd(-14, 14)]);
     }
   }
-  light(at: V3, color: string, power = 30, life = .5, reach = 9) { const s = this.lamps.reduce((a, b) => (b.t / b.life > a.t / a.life ? b : a)); s.l.color.set(color); s.l.position.copy(at); s.l.distance = reach; s.t = 0; s.life = life; s.power = power * .5; }
+  light(at: V3, color: string, power = 30, life = .5, reach = 9) { const s = this.lamps.filter((x) => x.l.visible).reduce((a, b) => (b.t / b.life > a.t / a.life ? b : a)); s.l.color.set(color); s.l.position.copy(at); s.l.distance = reach; s.t = 0; s.life = life; s.power = power * .5; }
   /** The air itself is hit: a lens that runs outward, bending what is behind it. */
   ripple(p: V3, size = 3, power = 1, life = .42) { if (this.ripples.length < 4) this.ripples.push({ p: p.clone(), t: 0, life, size, power }); }
   quake(k: number) { this.trauma = Math.min(1, Math.max(this.trauma, k)); }

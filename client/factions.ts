@@ -47,7 +47,7 @@ export const GUIDE: Record<FactionId, Guide> = {
     tag: 'Do less, gain more', level: 'Takes a game to learn',
     pitch: 'A patient faction that spends little and outlasts everyone. Three Spellbooks can simply be bought. A free Monster crawls up every Doom phase, one Gate can sleep safely off the map, and Tsathoggua can wait while rivals burn their Power.',
     meters: [['Combat', 3], ['Economy', 5], ['Mobility', 2], ['Trickery', 5]],
-    plan: [['Early', 'Buy Spellbooks for 3 Power each and settle the Americas.'], ['Middle', 'Put a Formless Spawn on the map, then Awaken Tsathoggua on top of it for 8.'], ['Late', 'Act last. Tsathoggua fights with as many dice as his enemy has Power left.'], ['Watch out', 'You start slowly. Early raids hurt you more than anyone.']],
+    plan: [['Early', 'Buy Spellbooks for 3 Power each and settle the Americas.'], ['Middle', 'Put a Formless Spawn on the map, then Awaken Tsathoggua on top of it for 8.'], ['Late', 'Attack early in the Action phase. Tsathoggua rolls as many dice as his enemy has Power left, so hit the rich before they spend it.'], ['Watch out', 'You start slowly. Early raids hurt you more than anyone.']],
     likes: 'Patience, bargains, borrowing other factions\' tricks',
   },
   WW: {

@@ -36,8 +36,9 @@ const GLYPHS: [ReqId, AreaId[]][] = [
 function canCapture(s: GameState, a: AreaId, by: FactionId, of: FactionId) {
   const mine = inArea(s, a, by), theirs = inArea(s, a, of);
   if (!theirs.some((u) => kind(u) === 'cultist')) return false;
+  const ferox = of === 'WW' && Object.values(s.units).some((u) => u.type === 'Ithaqua' && isArea(u.loc)); // Ferox: only a Great Old One takes Windwalker's Cultists
   const goo = (us: Unit[]) => us.some((u) => kind(u) === 'goo'), mon = (us: Unit[]) => us.some((u) => kind(u) === 'monster');
-  return (goo(mine) && !goo(theirs)) || (mon(mine) && !mon(theirs) && !goo(theirs));
+  return (goo(mine) && !goo(theirs)) || (!ferox && mon(mine) && !mon(theirs) && !goo(theirs));
 }
 
 /** How good the position is for one faction, ignoring everyone else's score. */
@@ -227,6 +228,7 @@ function* actions(s: GameState, f: FactionId): Generator<Command> {
     yield { type: 'bargain', which: 'give1' }; yield { type: 'bargain', which: 'drain1' };
     for (const e of enemies) yield { type: 'bargain', which: 'give3', faction: e };
     for (const a of mineIn) { yield { type: 'cursedSlumber', area: a }; for (const e of enemies) yield { type: 'captureMonster', area: a, enemy: e }; }
+    if (s.slumber) for (const a of areas) if (!gateOf(s, a)) yield { type: 'wakeSlumber', area: a };
     const snake = units.find((u) => u.type === 'SerpentMan');
     if (snake) for (const e of enemies) yield { type: 'ancientSorcery', unit: snake.id, faction: e };
   }
