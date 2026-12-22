@@ -505,7 +505,7 @@ export class BoardScene {
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
       const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);
-      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', .62); p.rotation.y = .4; m.add(p); }); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
+      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', 1.35, 1.1); p.rotation.set(.42, 0, 0); p.position.y = .3; m.add(p); }); m.position.set(0, -99, 0);
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
@@ -567,6 +567,22 @@ export class BoardScene {
       });
     }
     for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; if (!this.reduced.matches && f.linger) this.wound(id, f); }
+    this.layTokens();
+  }
+
+  /** A Desecration Token leans on open ground in its Area, clear of the Gate and of everyone standing there. It only moves when somebody takes its place. */
+  private layTokens() {
+    for (const [a, m] of this.marks) {
+      const c = this.toWorld(a as AreaId), gate = this.gates.get(a as AreaId)?.position, others = [...this.figs].filter(([, f]) => !f.dying && f.target.distanceTo(c) < 5);
+      const room = (x: number, z: number) => Math.min(gate ? Math.hypot(x - gate.x, z - gate.z) - 1.6 : 9, W / 2 - .7 - Math.abs(x), H / 2 - .7 - Math.abs(z), ...others.map(([id, f]) => Math.hypot(x - f.target.x, z - f.target.z) - .8 - .15 * height[this.kinds.get(id) ?? 'Acolyte']));
+      if (m.position.y > -1 && room(m.position.x, m.position.z) > -.1) continue;
+      let best = -1e9, at = c;
+      for (let r = 0; r <= 3.2; r += .4) for (let k = 0; k < (r ? 16 : 1); k++) {
+        const x = c.x + Math.cos(k / 16 * Math.PI * 2) * r, z = c.z + Math.sin(k / 16 * Math.PI * 2) * r; if (areaAt(this.mapId!, (x / W + .5) * 800, (z / H + .5) * 400) !== a) continue;
+        const score = Math.min(.15, room(x, z)) * 6 - r * .35; if (score > best) { best = score; at = new THREE.Vector3(x, 0, z); }
+      }
+      m.position.set(at.x, .02, at.z);
+    }
   }
 
   /** The killing blow. What follows is the model's own death, then ash. */
