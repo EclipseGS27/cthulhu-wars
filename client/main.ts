@@ -53,7 +53,7 @@ type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => voi
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  menu: false, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  openReqs: new Set<string>(), menu: false, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
@@ -328,11 +328,14 @@ const legal = (f: FactionId, cmd: Command) => apply(s!, f, cmd).ok;
 
 // ---------------------------------------------------------------- zones
 
+/** A touch smaller than full size on big screens. Small windows keep every bit of size they have. */
+const hudScale = () => { const x = Math.min(1, innerWidth / 1920, innerHeight / 1080); return x > .8 ? Math.max(.8, x * .94) : x; };
 type Zone = { el: HTMLElement; html: string; h: (() => void)[]; tips: string[] };
 const Z: Record<string, Zone> = {};
 const hud = document.getElementById('hud')!;
 function fitHud() {
-  document.documentElement.style.setProperty('--hud-scale', String(Math.min(1, innerWidth / 1920, innerHeight / 1080)));
+  document.documentElement.style.setProperty('--hud-scale', String(hudScale()));
+  document.documentElement.style.setProperty('--extra', `${innerWidth / hudScale() - 1920}px`);
 }
 fitHud();
 window.addEventListener('resize', fitHud);
@@ -820,8 +823,6 @@ function altar() {
 /** A Spellbook's full card, for hovering wherever its picture appears. */
 const bookTip = (f: FactionId, b: SpellbookId) => `<h4>${bookName(b)}</h4><div class="rc">${FACTIONS[f].name}${s!.f[f].spent?.includes(b) ? ' · already used' : ''}</div><p>${fmt(BOOK_TEXT[b])}</p>`;
 const UNLIMITED = 'Battle is an Unlimited Action for this faction. In its turn it may start as many Battles as it likes, before or after its one normal Action. Each still costs 1 Power, and only one can be fought in each Area.';
-/** Where each god's face is in its picture: position / size. */
-const FACE: Record<FactionId, string> = { GC: '50% 1% / 230%', CC: '71% 15% / 230%', BG: '45% 4% / 260%', YS: '46% 7% / 230%', OW: '19% 30% / 220%', SL: '60% 5% / 190%', WW: '79% 0% / 260%' };
 /** The faction boards down the right edge, first to act on top. */
 function boards(p: Prompt | undefined) {
   const S = s!, order = playOrder(), all = Object.values(S.units);
@@ -832,7 +833,7 @@ function boards(p: Prompt | undefined) {
     const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${tipOf(`<h4>${title}: ${n}</h4><p>${text}</p>`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
     const about = `<h4>${FACTIONS[f].name}</h4><p>${fmt(FACTION_TEXT[f].ability)}</p><p class="mini"><b>Spellbooks ${st.spellbooks.length}/6:</b> ${st.spellbooks.map(bookName).join(', ') || 'none yet'}</p><ul class="mini">${FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('')}</ul>`;
     return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
-      <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}><span class="face" style="background:url(./units/${patron[f]}.webp) ${FACE[f]} no-repeat"></span>${seal(f)}</button>
+      <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}>${seal(f)}</button>
       <div class="bTop"><b class="bName">${FACTIONS[f].name}</b><span class="bOrd">${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}${ROMAN[i]}</span></div>
       <div class="stats">${stat('power', st.power, 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', st.doom, 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', st.elderSigns.length, 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`)}</div>
       <div class="pips">${Array.from({ length: 6 }, (_, k) => { const b = st.spellbooks[k]; return b ? `<i class="got" style="background-image:url(./hud/${b}.png)" ${tipOf(bookTip(f, b))}></i>` : `<i ${tipOf('<h4>Empty Spellbook slot</h4><p>Earned by meeting one of this faction\'s requirements.</p>')}></i>`; }).join('')}</div>
@@ -1002,7 +1003,8 @@ function reqPanel(p: Prompt | undefined) {
   if (!ui.reqs) return `<div class="reqs shut" style="--c:${C(f)}">${tab}</div>`;
   return `<div class="reqs" style="--c:${C(f)};--p:${P(f)}"><div class="reqBody"><h3>${seal(f)}<span>${FACTIONS[f].name}<small>Earn a Spellbook for each</small></span></h3><ul class="noTerms">${[...FACTIONS[f].reqs].sort((a, b) => Number(st.reqsMet.includes(a.id)) - Number(st.reqsMet.includes(b.id))).map((r) => {
     const met = st.reqsMet.includes(r.id), prog = met ? '' : reqProgress(f, r.id);
-    return `<li class="${met ? 'met' : ''}" ${tipOf(`<h4>${SHORT[r.id] ?? 'Requirement'}</h4><p>${r.text}.</p>${prog ? `<p><b>${prog}</b></p>` : ''}`)}><span>${SHORT[r.id] ?? r.text}</span>${prog ? `<em>${prog}</em>` : ''}</li>`;
+    const open = ui.openReqs.has(r.id);
+    return `<li class="${met ? 'met' : ''} ${open ? 'open' : ''}" role="button" tabindex="0" aria-expanded="${open}" ${on(() => { open ? ui.openReqs.delete(r.id) : ui.openReqs.add(r.id); play('click', .5); render(); })} ${open ? '' : tipOf(`<h4>${SHORT[r.id] ?? 'Requirement'}</h4><p>${r.text}.</p>${prog ? `<p><b>${prog}</b></p>` : ''}<p class="mini">Click to keep the full rule open.</p>`)}><span>${SHORT[r.id] ?? r.text}</span>${open ? `<small class="full">${r.text}.</small>` : ''}${prog ? `<em>${prog}</em>` : ''}</li>`;
   }).join('')}</ul>${st.spellbooks.length ? `<div class="myBooks">${st.spellbooks.map((b) => `<button aria-label="${bookName(b)}" ${on(() => inspect(f))} ${tipOf(bookTip(f, b))}>${medal(b)}</button>`).join('')}</div>` : ''}</div>${tab}</div>`;
 }
 
@@ -1379,7 +1381,7 @@ function powerReadout(power: number, cost: number, f: string) {
   const marks = Array.from({ length: Math.min(power, 16) }, (_, i) =>
     `<i class="${i < left ? '' : 'spent'}"></i>`).join('');
   const preview = left < 0 ? `<em>Short ${-left}</em>` : cost ? `<em>→ ${left}</em>` : '';
-  return `${glyph('power')}<b data-num="${power}" data-key="fpw-${f}">${power}</b>${preview}<span>Power</span>
+  return `<b data-num="${power}" data-key="fpw-${f}">${power}</b>${preview}<span>Power</span>
     ${power > 0 && power <= 16 ? `<div aria-hidden="true">${marks}</div>` : ''}`;
 }
 
@@ -1691,7 +1693,7 @@ function warTable(p: Prompt | null, w: War, roll: Roll | null, waiting: FactionI
   const bar = !p ? `<footer class="quiet"><p>1 to 3 Miss · 4 or 5 Pain · 6 Kill</p></footer>`
     : waiting ? `<footer style="--c:${C(waiting)};--p:${P(waiting)}">${seal(waiting)}<div class="say"><b>Waiting for ${FACTIONS[waiting].name}</b><p>${WAR_STEPS[step]}</p></div></footer>` : warBar(p, w);
   return `<div class="war"><div class="warTop"><h2>Battle for ${AREAS[w.area].name}</h2><ol>${WAR_STEPS.map((x, i) => `<li class="${i === step ? 'now' : i < step ? 'done' : ''}">${x}</li>`).join('')}</ol></div>
-    <div class="warRow">${warSide(p, w, 'A', roll, live)}<div class="vs"><img class="god a" src="./units/${patron[w.A]}.webp" style="--c:${C(w.A)}" alt=""><img class="god d" src="./units/${patron[w.D]}.webp" style="--c:${C(w.D)}" alt="">${medal('battle')}</div>${warSide(p, w, 'D', roll, live)}</div>${bar}</div>`;
+    <div class="warRow">${warSide(p, w, 'A', roll, live)}<div class="vs">${medal('battle')}</div>${warSide(p, w, 'D', roll, live)}</div>${bar}</div>`;
 }
 function warOverlay(p: Prompt) {
   const S = s!, b = S.battle!, waiting = waitingOn(p);
