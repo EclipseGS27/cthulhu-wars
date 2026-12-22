@@ -1,6 +1,6 @@
 # Online tables
 
-Play at https://old-ones-table.higgsfield.app. Choose Online Play, pick two to four factions, host and choose your seat. Copy the invite link and send it. Each friend opens it and takes a free faction. The last claim starts the game. Nobody needs an account.
+Open the site (see Hosting). Choose Online Play, pick two to four factions, host and choose your seat. Copy the invite link and send it. Each friend opens it and takes a free faction. The last claim starts the game. Nobody needs an account.
 
 Reopen the link in the same browser to rejoin. The link holds the table's id, never your seat key. Anyone with the link can claim an open seat. Closing a tab keeps the seat; clearing site data loses it. There is no undo at a shared table. A table nobody touches for 60 days is cleared.
 
@@ -10,8 +10,12 @@ Reopen the link in the same browser to rejoin. The link holds the table's id, ne
 
 `npm run dev` under Node 24 gives the same tables locally, without the live connection. `npm test` covers the engine and the table logic.
 
-## Updating the site
+## Hosting
 
-The site is a game in George's Higgsfield account (slug `old-ones-table`). Run `npm run build`, then `node server/build.mjs`. Copy `host/worker.js` to `app/src/worker.js` and `host/client/` to `app/public/` in the site's repository, push, and deploy with the Higgsfield website tools. No file may exceed 25 MB. The site is unlisted and asks search engines to stay away. The board scans and battle music are for private play, so do not list it.
+**Cloudflare, free plan (the main home).** `wrangler.jsonc` describes the site. In the Cloudflare dashboard: Workers & Pages, Create application, Import a repository, choose `cthulhu-wars`, name it `old-ones-table`, build command `npm run host`, deploy command `npx wrangler deploy`. After that every push to `main` updates the site. Visitors need no account. Put the site's address in `client/links.ts`.
 
-The client offers Online Play only where `POST /api/table` answers with JSON. Other copies, such as the Claude artifact, link to the site (`client/links.ts`).
+**Higgsfield (spare).** https://old-ones-table.higgsfield.app runs the same game, but Higgsfield asks every visitor to sign in first. To update it: `npm run host`, copy `host/worker.js` to `app/src/worker.js` and `host/client/` to `app/public/` in the site's repository, push, and deploy with the Higgsfield website tools.
+
+No file may exceed 25 MB on either. The site asks search engines to stay away. The board scans and battle music are for private play, so do not list it publicly.
+
+The client offers Online Play only where `POST /api/table` answers with JSON. Other copies, such as the Claude artifact, link to the site.

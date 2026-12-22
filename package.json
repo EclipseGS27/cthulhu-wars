@@ -7,7 +7,8 @@
     "test": "vitest run",
     "typecheck": "tsc",
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "host": "vite build && node server/build.mjs"
   },
   "keywords": [],
   "author": "",
@@ -17,7 +18,8 @@
     "@types/three": "^0.187.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
   },
   "type": "module",
   "dependencies": {
