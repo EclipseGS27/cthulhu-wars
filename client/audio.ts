@@ -84,12 +84,13 @@ export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
 const TRACKS = { table: { src: './music/table.ogg', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
 type Track = keyof typeof TRACKS;
 const decks: Partial<Record<Track, { audio: HTMLAudioElement; mix: number }>> = {};
-let fader = 0, ducked = 1, duckUntil = 0;
+let fader = 0, faded = 0, ducked = 1, duckUntil = 0;
 function fade() {
   const want: Track = fighting ? 'battle' : 'table', now = performance.now(), dip = now < duckUntil ? ducked : 1; let busy = now < duckUntil;
+  const dt = Math.min(0.5, (now - faded) / 1000); faded = now;
   for (const k of Object.keys(TRACKS) as Track[]) {
     const d = decks[k]; if (!d) continue;
-    const goal = k === want ? 1 : 0, rate = goal ? 0.05 : 0.03; // about a second in, two seconds out
+    const goal = k === want ? 1 : 0, rate = dt / (goal ? 1 : 1.6); // seconds in, seconds out
     if (goal && d.audio.paused && !settings.muted) void d.audio.play().catch(() => {});
     d.mix += Math.max(-rate, Math.min(rate, goal * dip - d.mix));
     d.audio.volume = Math.max(0, Math.min(1, settings.muted ? 0 : settings.music * settings.volume * TRACKS[k].level * d.mix));
@@ -98,7 +99,7 @@ function fade() {
   }
   if (!busy) { clearInterval(fader); fader = 0; }
 }
-function syncMusic() { if (decks.table && !fader) fader = window.setInterval(fade, 50); }
+function syncMusic() { if (decks.table && !fader) faded = performance.now(), fader = window.setInterval(fade, 50); }
 export function setBattleMusic(value: boolean) {
   if (fighting === value) return;
   fighting = value; syncMusic();
