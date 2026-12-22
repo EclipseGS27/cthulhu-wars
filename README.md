@@ -57,5 +57,3 @@ Capture: any Monster (even Combat 0) takes a Cultist with no Monster or Great Ol
 ## Reference material (`reference/`)
 - `rules/` rulebook, faction errata, player aids, ritual track, balance changes.
 - `tts-assets/` the Tabletop Simulator mod extract (images, models, save JSON). The original zip is over GitHub's 100 MB file limit, so it is stored unzipped.
-
-These are Petersen Games materials, kept for reference only. Keep this repo private and do not ship these files in the game.
