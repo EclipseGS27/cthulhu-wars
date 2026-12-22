@@ -611,9 +611,6 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 /* Keep the roster scrollable without native scrollbar chrome. */
 .roster, .armies, .ports { scrollbar-width: none; }
 .roster::-webkit-scrollbar, .armies::-webkit-scrollbar, .ports::-webkit-scrollbar { display: none; }
-.chooseMusic { position:absolute; right:24px; bottom:24px; background:#111b; padding:12px; color:var(--bronze-hi); }
-.soundtrack { display:block; margin-top:6px; max-width:310px; font:15px var(--f-label); }
-.soundtrack::file-selector-button { border:0; padding:8px 14px; color:var(--ink); background:url(../hud/ui/btn.webp) center/100% 100%; cursor:pointer; }
 
 /* Power, once, in the Command Folio: the numeral, what an order would leave, and one lozenge per point. */
 .powerReadout { position: relative; flex: none; min-width: 132px; height: 46px; display: flex; align-items: center; justify-content: center; gap: 5px; padding-bottom: 10px; color: var(--c); text-shadow: 0 2px 4px #000; }
@@ -676,3 +673,11 @@ body.battle #z-reqs, body.over #z-reqs, body.handoff #z-reqs { display: none; }
 .roomBar,.netStatus:not(:empty) {position:fixed;top:108px;left:18px;display:flex;align-items:center;gap:8px;color:var(--c,var(--ink));background:#080c0ee8;padding:6px 12px;font:700 16px var(--f-label);pointer-events:auto}
 .roomBar .plaque {min-width:72px}
 .netStatus:not(:empty) {top:25%;z-index:120}
+
+/* a Great Old One awakens: the table clears so the board is the stage */
+#hud, #aid, #labels { transition: opacity 420ms; }
+body.summoning #hud, body.summoning #aid, body.summoning #labels, body.summoning #tip { opacity: 0; }
+body.summoning #hud *, body.summoning #aid * { pointer-events: none !important; }
+#skipRite { position: fixed; right: 28px; bottom: 22px; z-index: 46; font: 600 15px var(--f-label); letter-spacing: .08em; color: var(--ink); opacity: 0; text-shadow: 0 2px 4px #000; pointer-events: none; transition: opacity 500ms; }
+body.summoning #skipRite { opacity: .55; }
+body.summoning #cine { place-items: end center; padding-bottom: 7vh; }

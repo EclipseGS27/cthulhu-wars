@@ -1,5 +1,6 @@
 """Per-creature settings and hand-keyed clips for creature.py."""
 import math
+from mathutils import Vector
 S = lambda t, period, amp, phase=0: amp * math.sin(2 * math.pi * (t / period + phase))
 def smooth(a, b, x):
     t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t)
@@ -154,6 +155,40 @@ def cthulhu_tentacles(p):
     horns = smooth(.94, .99, z) * (1 - smooth(.1, .14, a))
     return min(1, beard + crown * .8 + back + horns * .5)
 
+def one_head(mesh):
+    """The Byakhee's painting shows a bat skull behind the beaked head: melt its ears, brow and eye sockets into a plain neck and repaint them as hide."""
+    import numpy as np
+    me = mesh.data; M = mesh.matrix_world; P = np.array([M @ v.co for v in me.vertices]); x, y, z = P.T; s = lambda a, b, v: np.clip((v - a) / (b - a), 0, 1)
+    ears = (x > .165) & (x < .24) & (z > .44) & (z < .57) & ((y < -.045) | (y > .034))
+    skull = (x > .15) & (x < .285) & (z > .425) & (z < .57) & (y > -.12) & (y < .11)
+    bird = s(.262, .272, x + .35 * (.475 - z)) * (z < .462)                # the beaked head starts here
+    w = skull * (1 - bird) * s(.15, .175, x) * s(.425, .445, z); w[ears] = 1
+    _, u = np.unique(np.round(P, 5), axis=0, return_inverse=True); u = u.ravel(); n = u.max() + 1; Q = np.zeros((n, 3)); Q[u] = P; W = np.zeros(n); np.maximum.at(W, u, w)
+    e = u[np.array([k.vertices[:] for k in me.edges])]; e = e[e[:, 0] != e[:, 1]]; near = (W[e] > 0).any(1); e = e[near]
+    for _ in range(500):
+        a = np.zeros((n, 3)); c = np.zeros(n); np.add.at(a, e[:, 0], Q[e[:, 1]]); np.add.at(a, e[:, 1], Q[e[:, 0]]); np.add.at(c, e.ravel(), 1); k = W > 0
+        Q[k] += (a[k] / c[k][:, None] - Q[k]) * W[k][:, None]
+    # shaggy hide again, instead of a bald patch
+    fuzz = np.sin(Q @ [310, 170, 90]) * np.sin(Q @ [-90, 260, 210]) + .6 * np.sin(Q @ [150, -420, 330]); Q[:, 2] += .0022 * fuzz * W
+    inv = M.inverted(); new = Q[u]
+    for i in np.nonzero(w > 0)[0]: me.vertices[int(i)].co = inv @ Vector(new[i])
+    me.update()
+    im = next(l.from_node.image for m in me.materials for l in m.node_tree.links if l.from_node.type == 'TEX_IMAGE' and l.to_socket.name == 'Base Color')
+    H, T = im.size[1], im.size[0]; px = np.array(im.pixels[:], np.float32).reshape(H, T, 4); uv = me.uv_layers.active.data; me.calc_loop_triangles(); hide = []; todo = []
+    for t in me.loop_triangles:
+        v = list(t.vertices); c = P[v].mean(0); U = np.array([uv[l].uv for l in t.loops]) * [T, H]
+        if w[v].max() > 0: todo.append((U, new[v], w[v]))
+        elif .06 < c[0] < .15 and abs(c[1]) < .07 and c[2] > .55: hide.append(px[int(U[:, 1].mean()) % H, int(U[:, 0].mean()) % T, :3])
+    base = np.median(hide, 0); print('HIDE', base.round(3), len(todo))
+    for U, V, ww in todo:
+        lo = np.floor(U.min(0) - 1.5).astype(int); hi = np.ceil(U.max(0) + 1.5).astype(int); X, Y = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1])); d = (U[1, 0] - U[0, 0]) * (U[2, 1] - U[0, 1]) - (U[2, 0] - U[0, 0]) * (U[1, 1] - U[0, 1])
+        if abs(d) < 1e-6: continue
+        b1 = ((X + .5 - U[0, 0]) * (U[2, 1] - U[0, 1]) - (U[2, 0] - U[0, 0]) * (Y + .5 - U[0, 1])) / d; b2 = ((U[1, 0] - U[0, 0]) * (Y + .5 - U[0, 1]) - (X + .5 - U[0, 0]) * (U[1, 1] - U[0, 1])) / d
+        ok = (b1 > -.15) & (b2 > -.15) & (b1 + b2 < 1.15); b1, b2 = b1[ok], b2[ok]; B = np.stack([1 - b1 - b2, b1, b2], 1); pos = B @ V; k = np.clip(B @ ww * 1.6, 0, 1)[:, None]
+        streak = np.sin(pos @ [90, 700, 500]) * np.sin(pos @ [240, -520, 640]) + .5 * np.sin(pos @ [420, 1300, -900]); shade = .86 + .16 * streak; ty, tx = Y[ok] % H, X[ok] % T
+        px[ty, tx, :3] = px[ty, tx, :3] * (1 - k) + base * shade[:, None] * k
+    im.pixels[:] = px.ravel(); im.update()
+
 KING = {**column([0, .42, .58, .7, .8], .04), 'NeckTwist01': ('Spine02', .03, [(.07, 0, .8), (.1, 0, .86)]), 'Head': ('NeckTwist01', .04, [(.1, 0, .87), (.12, 0, 1)]),
         **arms([(.06, .1, .73), (.07, .125, .57), (.1, .1, .46), (.1, .1, .4)], [(.06, -.1, .73), (.05, -.15, .57), (.05, -.2, .44), (.05, -.23, .36)])}
 HASTUR = {**column([0, .34, .5, .65, .78], -.03), 'NeckTwist01': ('Spine02', .04, [(0, 0, .78), (.03, 0, .84)]), 'Head': ('NeckTwist01', .06, [(.04, 0, .86), (.09, 0, .97)]),
@@ -175,7 +210,7 @@ CREATURES = {
     'Ghoul': dict(**MOB, yaw=90, grade=dict(sat=1.2, gain=1.25), clips=lambda e: biped(e, reach=.8)),
     'Nightgaunt': dict(**MOB, yaw=90, grade=dict(sat=1.5, gain=1.8), clips=lambda e: biped(e)),
     'DarkYoung': dict(**MOB, grade=dict(sat=1.45, gain=1.45), sway=lambda p: smooth(.5, .62, p[2]) * smooth(.09, .24, math.hypot(*p[:2])), clips=lambda e: biped(e, reach=.3)),
-    'Byakhee': dict(**MOB, grade=dict(sat=1.3, gain=1.35), clips=lambda e: biped(e, reach=.6)),
+    'Byakhee': dict(**MOB, fix=one_head, grade=dict(sat=1.3, gain=1.35), clips=lambda e: biped(e, reach=.6)),
     'Fungi': dict(**MOB, grade=dict(sat=1.25, gain=1.2), rig=FUNGI, clips=lambda e: mass(e, wings=True, tail=True, hover=.07, legs=True)),
     'HuntingHorror': dict(**MOB, grade=dict(sat=1.5, gain=1.15), rig=HORROR, join=join_tail, clips=lambda e: mass(e, wings=True, tail=True, hover=.06)),
     'Shoggoth': dict(**{**MOB, 'faces': 14000}, grade=dict(sat=1.6, gain=1.6), sway=lambda p: ragged((0, 0), .17, .3, .06)(p), rig=column([0, .25, .45, .64, .8, 1]), clips=lambda e: mass(e)),

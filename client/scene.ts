@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
-import { withModel, writhe, type Creature } from './models';
+import { withModel, writhe, preload, type Creature } from './models';
 import { withProps, prop, frame, relics } from './props';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
@@ -13,7 +13,8 @@ import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
-import {zone,formation,height,areaAt} from './formation';
+import {zone,formation,height,areaAt,spread,type Stand} from './formation';
+import { Summoning, RITES, puff } from './summon';
 import {isArea} from '../src/engine/map';
 const point=(x:number,y:number)=>new THREE.Vector3((x/800-.5)*W,0,(y/400-.5)*H);
 // ------------------------------------------------------------ standee bases and board markers
@@ -72,9 +73,9 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
   card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) card.onBeforeRender=()=>{ if(t.image){fit();card.onBeforeRender=()=>{};} };
   card.position.y = 0.04;
-  g.add(card);
+  g.add(card); g.userData.body = card;
   withModel(name, h, c, (model) => {
-    g.remove(card); model.root.position.y = 0.04; g.add(model.root); g.userData.model = model;
+    g.remove(card); model.root.position.y = 0.04; g.add(model.root); g.userData.model = model; g.userData.body = model.root;
     // pointer hits use a simple column, not thousands of skinned triangles
     const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
   }, ghost);
@@ -121,7 +122,7 @@ function portal(area: string) {
   return group;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
@@ -230,7 +231,7 @@ export class BoardScene {
     figureTint.value.set(p.figures);
   }
   /** The flames turn to a faction's colour and the room darkens while its Great Old One rises. */
-  flare(color: string) { this.candles.flare(color); }
+  flare(color: string, hold?: number) { this.candles.flare(color, hold); }
   mist!: THREE.Mesh;
   onUnit: ((id: string) => boolean) | null = null;
   hoverUnit: string | null = null;
@@ -406,6 +407,7 @@ export class BoardScene {
     }
     this.war = s.battle ? { area: s.battle.area, attacker: s.battle.attacker, defender: s.battle.defender } : null;
     const arrivals = this.figs.size > 0 && !this.reduced.matches;
+    if (!this.figs.size) setTimeout(() => preload(s.seats.flatMap((f) => FACTIONS[f].units.filter((u) => UNIT_DEFS[u].kind === 'goo'))), 2500); // ready before they are summoned
     // gates
     const seenG = new Set<string>();
     for (const g of s.gates) {
@@ -432,7 +434,7 @@ export class BoardScene {
     // units
     const live = new Set<string>();
     const byArea = new Map<string, string[]>();
-    const slotOf = new Map<string, [number, number]>();
+    const slotOf = new Map<string, [number, number]>(), stands: Stand[] = [];
     for (const u of Object.values(s.units)) if (isArea(u.loc)) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
     for (const [area, ids] of byArea) {
       const gate=s.gates.find(g=>g.area===area);
@@ -450,9 +452,18 @@ export class BoardScene {
         side(s.battle!.attacker,-1); side(s.battle!.defender,1);
       }
       let index=0;
+      for (const id of ids) {
+        const pinned = gate?.controller===id, [x,y] = pinned ? zone(s.map,area as AreaId) : slotOf.get(id) ?? slots[index++];
+        const side = war && !pinned ? (s.units[id].faction===s.battle!.attacker ? -1 : s.units[id].faction===s.battle!.defender ? 1 : undefined) : undefined;
+        stands.push({id,type:s.units[id].type,area:area as AreaId,x,y,pinned,side});
+      }
+    }
+    const place = spread(s.map, stands, s.gates.map(g=>g.area));
+    for (const [area, ids] of byArea) {
+      const gate=s.gates.find(g=>g.area===area);
       ids.forEach(id=>{
         live.add(id);
-        const pos=gate?.controller===id?this.toWorld(area as AreaId):slotOf.has(id)?point(...slotOf.get(id)!):point(...slots[index++]);
+        const at=place.get(id)!, pos=point(at.x,at.y);
         let f = this.figs.get(id);
         if (!f) {
           const u = s.units[id];
@@ -463,20 +474,50 @@ export class BoardScene {
           if (emerge) obj.position.copy(emerge);
           obj.scale.setScalar(emerge ? .02 : 1);
           obj.userData.area = area; obj.userData.id = id;
-          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x' }; this.figs.set(id, f);
+          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x', size: at.scale }; this.figs.set(id, f);
+          if (goo && fresh && this.rites) this.awaken(f, u.type, u.faction, area as AreaId);
+          else if (!goo && fresh && !emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(pos); this.scene.add(p.obj); this.puffs.push(p); }
+          else if (emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(emerge); this.scene.add(p.obj); this.puffs.push(p); }
         }
         if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
-        f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
+        f.target = pos; f.size = at.scale; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
     for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; }
   }
+
+  /** Whether newcomers get their full entrance (not after an undo). */
+  rites = true;
+  onRite: ((beat: 'start' | 'bolt' | 'roar' | 'end', type: UnitType, f: FactionId, a: AreaId) => void) | null = null;
+  private rite: Summoning | null = null; private riteFrom: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null; private nearest = 0; private lowest = 0;
+  private puffs: { obj: THREE.Object3D; tick: (dt: number) => boolean }[] = [];
+  private awaken(f: Fig, type: UnitType, faction: FactionId, area: AreaId) {
+    if (!RITES[type] || this.rite) return;
+    const o = f.obj, body = () => (o.userData.body as THREE.Object3D | undefined) ?? null, props = o.children.filter((c) => c !== body() && !(c as THREE.Light).isLight && c !== o.userData.body);
+    f.born = 9; f.emerge = undefined; o.position.copy(f.target); o.scale.setScalar(f.size);
+    const spot = f.target.clone().setY(0);
+    this.riteFrom = { pos: this.camera.position.clone(), target: this.controls.target.clone() }; this.tween = null;
+    this.nearest = this.controls.minDistance; this.lowest = this.controls.maxPolarAngle; this.controls.minDistance = 0; this.controls.maxPolarAngle = Math.PI; this.controls.enabled = false;
+    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => (o.userData.model as Creature | undefined)?.attack() }, (beat) => this.onRite?.(beat, type, faction, area));
+    this.scene.add(this.rite.group);
+  }
+  /** Anyone standing between the camera and the rising god steps out of the picture. */
+  private inShot(f: Fig) {
+    const r = this.rite; if (!r || f.rite === r || r.closeness < .12) return false;
+    const god = r.group.position, eye = this.shotFrom, dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz), px = f.obj.position.x - eye.x, pz = f.obj.position.z - eye.z;
+    const along = (px * dx + pz * dz) / len, off = Math.abs(px * dz - pz * dx) / len, wide = f.kind === 'goo' ? 1.5 : .45;
+    return along > -1.5 && along < len - .5 && off < wide + .35 + r.tall * .27 * Math.max(.35, along / len);
+  }
+  private shotFrom = new THREE.Vector3();
+  get summoning() { return !!this.rite; }
+  skipRite() { this.rite?.skip(); }
 
   private tween: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number; dur: number } | null = null;
   private saved: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   private punch = 0;
   onFrame: (() => void) | null = null;
   private go(t1: THREE.Vector3, p1: THREE.Vector3, dur = 0.9) {
+    if (this.rite) { this.riteFrom = { pos: p1, target: t1 }; return; } // the rite hands the camera over when it ends
     this.tween = { p0: this.camera.position.clone(), p1, t0: this.controls.target.clone(), t1, t: 0, dur: this.reduced.matches ? 0.01 : dur };
   }
   /** Glide the camera to an Area; zoom < 1 moves closer. */
@@ -516,6 +557,7 @@ export class BoardScene {
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
+    if (this.rite) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
@@ -568,7 +610,8 @@ export class BoardScene {
         if (f.death > 0.8 || calm) { this.scene.remove(o); this.figs.delete(id); }
         continue;
       }
-      if (calm) { f.flight = undefined; o.position.copy(f.target); }
+      if (f.rite && !f.rite.over) o.position.copy(f.target);
+      else if (calm) { f.flight = undefined; o.position.copy(f.target); }
       else if (f.emerge) {
         const k = Math.min(1, (f.born += dt) / .68);
         const slide = Math.max(0, (k - .22) / .78);
@@ -607,7 +650,7 @@ export class BoardScene {
         o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
       } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
-      const want = FIG * (this.hoverUnit === id ? 1.06 : 1);
+      const want = this.inShot(f) ? .001 : FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     for (const o of this.ghosts.children) {
@@ -643,6 +686,16 @@ export class BoardScene {
       const tw = this.tween; tw.t += dt; const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);
       if (k >= 1) this.tween = null;
+    }
+    this.puffs = this.puffs.filter((p) => p.tick(dt));
+    if (this.rite) {
+      const r = this.rite; r.tick(dt);
+      const k = r.closeness, base = this.riteFrom!, tall = r.tall, spot = r.group.position, a = -.42 + .11 * r.t, reach = tall * 1.55 + 3.1;
+      // come down low, look up at it, and drift around while it rises
+      const eye = new THREE.Vector3(spot.x + Math.sin(a) * reach, 1.15 + tall * .3, spot.z + Math.cos(a) * reach), look = new THREE.Vector3(spot.x, tall * .5, spot.z); this.shotFrom.copy(eye);
+      this.camera.position.lerpVectors(base.pos, eye, k); this.controls.target.lerpVectors(base.target, look, k);
+      if (r.shake > .001) { const n = (s: number) => Math.sin(t * 61 + s) * Math.sin(t * 37 + s * 2.3) * r.shake; this.camera.position.x += n(1); this.camera.position.y += n(5); this.controls.target.y += n(9) * .5; }
+      if (r.over) { r.dispose(); this.rite = null; this.controls.enabled = true; this.controls.minDistance = this.nearest; this.controls.maxPolarAngle = this.lowest; }
     }
     if (this.punch > 0) { this.punch = Math.max(0, this.punch - dt / 0.4); this.camera.fov = 38 - 3 * Math.sin(this.punch * Math.PI); this.camera.updateProjectionMatrix(); }
     this.controls.update();

@@ -14,7 +14,7 @@ import { held, ledger, patron, portrait } from './ledger';
 import { codex, fmt } from './codex';
 import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
 import { setBattleMusic, rollSound, play, audioSettings, setAudio, duck } from './audio';
-import { cineLeft, moments, titleCard } from './fx';
+import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
 import { seal } from './seals';
@@ -156,7 +156,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
   };
   if (cmd.type === 'awaken') { // let the god rise before the Spellbook card covers the table
     clearTimeout(riseTimer); document.body.dataset.rise = '1';
-    riseTimer = window.setTimeout(() => { delete document.body.dataset.rise; }, 3300);
+    riseTimer = window.setTimeout(() => { if (!scene.summoning) delete document.body.dataset.rise; }, 3300);
   }
   const roll = current.lastRoll;
   if (roll && roll.sequence !== prev.lastRoll?.sequence) {
@@ -335,11 +335,27 @@ scene.onUnit = (id) => {
   }
   return false;
 };
+const skipHint = document.createElement('div'); skipHint.id = 'skipRite'; skipHint.textContent = 'Click to skip'; document.body.append(skipHint);
+let riteAt = 0;
+const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
+scene.onRite = (beat, type, f, a) => {
+  if (beat === 'start') {
+    riteAt = performance.now(); document.body.classList.add('summoning'); document.body.dataset.rise = '1'; clearTimeout(riseTimer); holdCards(8000); duck(-9, 6800);
+    for (const [name, rate] of riteSounds[type] ?? []) play(name, 1, undefined, rate);
+    scene.flare(C(f), 5.2);
+  }
+  if (beat === 'bolt') play('battle', .5, undefined, .9 + Math.random() * .3);
+  if (beat === 'roar') { play('roar', 1.2, undefined, type === 'KingInYellow' ? 1.15 : type === 'Cthulhu' ? .8 : .95); play(`sting-${f}`, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
+  if (beat === 'end') { document.body.classList.remove('summoning'); delete document.body.dataset.rise; holdCards(cineLeft() > 900 ? 900 : cineLeft()); }
+};
+const skipRite = (e: Event) => { if (scene.summoning && performance.now() - riteAt > 500) { e.preventDefault(); e.stopPropagation(); scene.skipRite(); holdCards(1100); } };
+addEventListener('pointerdown', skipRite, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key)) skipRite(e); }, true);
 const stageHooks = {
   flyTo: (a: AreaId, z?: number) => scene.flyTo(a, z),
   punch: () => scene.fovPunch(),
   gateAt: (a: AreaId) => scene.screenOf(a),
   flare: (color: string) => scene.flare(color),
+  rite: () => scene.summoning,
   marker: (f: FactionId) => document.querySelector<HTMLElement>(`#z-altar .dm[data-f="${f}"]`),
   pip: (f: FactionId) => document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips i:nth-child(${s!.f[f].spellbooks.length || 1})`),
 };
@@ -459,7 +475,7 @@ function setup() {
   const n = ui.setup.size;
   const begin = () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; ui.handed = null; save(); render(); scene.home_(); };
   return `<div class="titleScreen">${onlineMenu()}
-    <label class="chooseMusic">Gameplay soundtrack · Choose the Dreamescape MP3<input type="file" class="soundtrack" accept="audio/mpeg"></label><div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
+    <div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
     <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); play('select'); render(); })}>
       <img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>`).join('')}</div>
     <div class="titleActions">
@@ -544,7 +560,7 @@ function pauseMenu() {
     ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
-      <label>Gameplay soundtrack <input type="file" class="soundtrack" accept="audio/mpeg"></label><h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
+      <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
     <button class="abandon" ${hold(() => { if (room) return leaveRoom(); ui.menu = false; s = null; ui.sel = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button></div>`;
 }
 document.addEventListener('input', (e) => {
@@ -886,7 +902,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 // ---------------------------------------------------------------- the Seal (End Turn), Pass, Undo (bottom-right)
 
-function undo() { if (!room && history.length) { s = history.pop()!; ui.sel = null; resetUi(); save(); render(); } }
+function undo() { if (!room && history.length) { s = history.pop()!; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1195,7 +1211,7 @@ function queueCeremony(f: FactionId) {
   clearTimeout(cerQueue);
   const wait = cineLeft();
   if (!wait) return ceremony(f);
-  cerQueue = window.setTimeout(() => { if (s && !s.battle && s.current === f && ui.handed === f) ceremony(f); }, wait);
+  cerQueue = window.setTimeout(() => { if (cineLeft() > 0) return queueCeremony(f); if (s && !s.battle && s.current === f && ui.handed === f) ceremony(f); }, Math.min(wait, 250));
 }
 /** Turn change: a strip of the god's portrait cuts across the table with the order of play. The board stays visible and playable. */
 function ceremony(f: FactionId) {

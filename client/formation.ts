@@ -71,3 +71,51 @@ export function areaAt(map:MapId,x:number,y:number){
  }
  return best<=90**2?found:null;
 }
+
+// How far a model reaches from its centre, as a share of its height.
+const girth:Record<UnitType,number>={
+ Acolyte:.24,Ghoul:.29,Undead:.25,DeepOne:.27,Nightgaunt:.3,Byakhee:.36,Fungi:.34,FlyingPolyp:.34,Shoggoth:.3,HuntingHorror:.32,
+ DarkYoung:.28,Starspawn:.3,KingInYellow:.27,Hastur:.28,Nyarlathotep:.26,ShubNiggurath:.31,Cthulhu:.31
+};
+export interface Stand {id:string;type:UnitType;area:AreaId;x:number;y:number;pinned?:boolean;side?:-1|1}
+const GATE=17,UNIT=800/30; // grid units: the stones around a Gate, and one unit of the 3D board
+/** Push models apart until none stands inside another, wherever on the board they are. A packed Area also shrinks its models a little. */
+export function spread(map:MapId,list:Stand[],gates:AreaId[]):Map<string,{x:number;y:number;scale:number}>{
+ const shrink=new Map<AreaId,number>(),at=list.map(s=>({...s}));
+ const stones=gates.map(a=>{const [x,y]=zone(map,a);return {x,y,a}});
+ const reach=(s:Stand)=>height[s.type]*girth[s.type]*UNIT*(shrink.get(s.area)??1);
+ for(let round=0;round<7;round++){
+  list.forEach((s,i)=>{at[i].x=s.x+((i*37)%7-3)*.2;at[i].y=s.y+((i*53)%7-3)*.2});
+  const r=list.map(reach);
+  for(let step=0;step<90;step++){
+   for(let i=0;i<at.length;i++){
+    const a=at[i];
+    for(let j=i+1;j<at.length;j++){
+     const b=at[j];let dx=b.x-a.x,dy=b.y-a.y;const need=r[i]+r[j];
+     if(Math.abs(dx)>=need||Math.abs(dy)>=need)continue;
+     const d=Math.hypot(dx,dy)||.01;if(d>=need)continue;
+     const push=(need-d)*.5;dx/=d;dy/=d;
+     // the big ones give way less
+     const wa=a.pinned?0:b.pinned?1:r[j]/need,wb=b.pinned?0:a.pinned?1:r[i]/need;
+     a.x-=dx*push*wa;a.y-=dy*push*wa;b.x+=dx*push*wb;b.y+=dy*push*wb;
+    }
+    if(a.pinned)continue;
+    for(const g of stones){const dx=a.x-g.x,dy=a.y-g.y,d=Math.hypot(dx,dy)||.01,need=GATE+r[i]*.55;if(d<need){a.x+=dx/d*(need-d)*.6;a.y+=dy/d*(need-d)*.6}}
+    const [cx,cy,w,h]=zone(map,a.area),roomy=a.side?2:1.35,mx=w*roomy+4,my=h*(a.side?1.3:1.2)+4;
+    a.x=Math.max(cx-mx,Math.min(cx+mx,a.x));a.y=Math.max(cy-my,Math.min(cy+my,a.y));
+    if(a.side)a.x=a.side>0?Math.max(cx+3+r[i]*.6,a.x):Math.min(cx-3-r[i]*.6,a.x);
+    a.x=Math.max(8,Math.min(792,a.x));a.y=Math.max(9,Math.min(391,a.y));
+    // never drift onto a neighbour's land: that would misread as a move
+    if(!a.side&&areaAt(map,a.x,a.y)!==a.area){a.x+=(cx-a.x)*.12;a.y+=(cy-a.y)*.22}
+   }
+  }
+  const tight=new Set<AreaId>();
+  for(let i=0;i<at.length;i++)for(let j=i+1;j<at.length;j++){
+   const need=r[i]+r[j];if(Math.hypot(at[i].x-at[j].x,at[i].y-at[j].y)<need*.86){tight.add(at[i].area);tight.add(at[j].area)}
+  }
+  const more=[...tight].filter(a=>(shrink.get(a)??1)>.62);
+  if(!more.length)break;
+  for(const a of more)shrink.set(a,(shrink.get(a)??1)*.92);
+ }
+ return new Map(at.map(s=>[s.id,{x:s.x,y:s.y,scale:shrink.get(s.area)??1}]));
+}

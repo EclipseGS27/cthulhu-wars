@@ -107,7 +107,7 @@ export class Candles {
     this.lights.forEach((l, i) => {
       l.color.copy(this.now);
       const flick = calm ? 1 : 1 + .07 * Math.sin(t * 7.3 + i * 2) + .05 * Math.sin(t * 13.1 + i * 5) + .05 * Math.sin(t * 2.3 + i);
-      l.intensity = (base.glow + 130 * this.blaze) * flick;
+      l.intensity = (base.glow + 48 * this.blaze) * flick;
     });
     this.wax.emissive.copy(this.now); this.wax.emissiveIntensity = .05 + .16 * this.blaze;
   }

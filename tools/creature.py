@@ -39,6 +39,8 @@ if not arm:                                                              # unrig
     if 'join' in cfg: cfg['join'](mesh, lab, ids[np.argsort(-cnt)])
     import bmesh; bm = bmesh.new(); bm.from_mesh(mesh.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in range(len(lab)) if lab[i] in small], context='VERTS'); bm.to_mesh(mesh.data); bm.free()
     z = np.array([v.co.z for v in mesh.data.vertices]); mesh.data.transform(Matrix.Scale(1 / (z.max() - z.min()), 4) @ Matrix.Translation((0, 0, -z.min()))); mesh.data.update()
+if 'fix' in cfg: cfg['fix'](mesh)
+activate(mesh); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=1e-5); bpy.ops.object.mode_set(mode='OBJECT')  # weld texture seams, or thinning opens cracks along them
 faces = len(mesh.data.polygons)
 if faces > cfg['faces']:
     d = mesh.modifiers.new('d', 'DECIMATE'); d.ratio = cfg['faces'] / faces; d.use_collapse_triangulate = True

@@ -5,10 +5,12 @@ import type { GameState } from '../src/engine/types';
 import { play, duck } from './audio';
 import { ember, burst } from './juice';
 
-export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
+export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
 let cineTimer = 0, cineEnd = 0;
 /** Milliseconds until the title card on screen has gone. */
+/** Keep other announcements waiting this long. */
+export const hold = (ms: number) => { cineEnd = performance.now() + ms; };
 export const cineLeft = () => Math.max(0, cineEnd - performance.now());
 export function titleCard(text: string, sub: string, color: string, kind = '') {
   let el = document.getElementById('cine');
@@ -49,6 +51,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     titleCard(w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} triumphs` : 'Humanity endures', w.length ? 'The stars are right' : 'No god held all six Spellbooks', w.length ? FACTIONS[w[0]].color : '#e8e2d4', 'big');
     return;
   }
+  if (awakened.length && st.rite?.()) return; // the board plays the awakening itself
   if (awakened.length) {
     const g = awakened[0];
     play('roar'); play(`sting-${g.f}`, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
