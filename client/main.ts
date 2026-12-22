@@ -27,7 +27,7 @@ import { AID } from './aid';
 import './menu.css';
 import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
-import { Tutorial, type View } from './tutorial';
+import { type Course, Tutorial, type View } from './tutorial';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
@@ -59,7 +59,7 @@ let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in
 let tutor: Tutorial | null = null;
 const LESSON = 'cw-lesson-v1';
 const lesson = () => { try { const d = JSON.parse(localStorage.getItem(LESSON) ?? 'null'); return d?.s?.units && Number.isInteger(d.i) ? d as { i: number; s: GameState } : null; } catch { return null; } };
-function save() { if (tutor) { try { localStorage.setItem(LESSON, JSON.stringify({ i: tutor.index, s })); } catch { /* no storage */ } return; } try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
+function save() { if (tutor) { if (tutor.course === 'main') try { localStorage.setItem(LESSON, JSON.stringify({ i: tutor.index, s })); } catch { /* no storage */ } return; } try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { const d = saved(); if (d) { s = d.s; bots = d.bots ?? {}; history = Array.isArray(d.history) ? d.history : []; } }
 const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null }); ui.picked.clear(); };
 
@@ -178,7 +178,7 @@ function ascendSheet() {
 function waitingOrders(f: FactionId, p: Prompt) {
   return `<p class="ctx">Waiting for ${FACTIONS[f].name}</p>` +
     (seat() === 'GC' && !tutor && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
-      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (seat() && !tutor ? anytime([seat()!], null) + oaths([seat()!]) : '');
+      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (seat() && !tutor ? anytime([seat()!], null) : '') + (seat() && tutor?.course !== 'main' ? oaths([seat()!]) : '');
 }
 
 function send(f: FactionId, cmd: Command) {
@@ -568,7 +568,7 @@ function menuCtx(): MenuCtx {
     get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
     resume: () => { load(); tutor = null; Object.assign(ui, { handed: null, turnShown: 0, staged: null }); render(); scene.home_(); if (s) afterChange(null, s); },
-    tutorial: () => startTutorial(), lesson: (() => { const l = lesson(); return l && l.i > 0 ? { at: l.i + 1, go: () => startTutorial(true) } : null; })(), rulebook: () => openCodex(),
+    tutorial: () => startTutorial(), priestLesson: () => startTutorial(false, 'priests'), lesson: (() => { const l = lesson(); return l && l.i > 0 ? { at: l.i + 1, go: () => startTutorial(true) } : null; })(), rulebook: () => openCodex(),
     begin: () => {
       const who: Partial<Record<FactionId, BotLevel>> = {};
       for (const f of ALL) if (menu.seats[f] === 'bot') who[f] = menu.level;
@@ -597,9 +597,9 @@ const view = (): View => ({ s: s!, sel: ui.sel, picked: ui.picked, moves: ui.mov
 const tutEl = document.createElement('aside'); tutEl.id = 'tutor'; tutEl.setAttribute('aria-live', 'polite'); document.body.append(tutEl);
 const ringLayer = document.createElement('div'); ringLayer.id = 'rings'; document.body.append(ringLayer);
 let tutHtml = '';
-function startTutorial(resume = false) {
+function startTutorial(resume = false, course: Course = 'main') {
   const old = resume ? lesson() : null;
-  s = old?.s ?? Tutorial.start(); bots = { CC: 'easy' }; tutor = new Tutorial(old?.i); history = [];   Object.assign(ui, { handed: null, turnShown: 1, sel: null, staged: null }); resetUi(); markerPos.clear();
+  s = old?.s ?? Tutorial.start(course); bots = { CC: 'easy' }; tutor = new Tutorial(old?.i, course); history = [];   Object.assign(ui, { handed: null, turnShown: 1, sel: null, staged: null }); resetUi(); markerPos.clear();
   play('book'); render(); scene.home_();
 }
 function syncTutor() {
@@ -614,7 +614,7 @@ function syncTutor() {
     const fresh = !tutHtml.includes(`<h2>${st.title}</h2>`) && t.shown;
     tutEl.innerHTML = tutHtml = html;
     if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
-    if (t.last) try { localStorage.removeItem(LESSON); localStorage.setItem('cw-tutorial-done', '1'); } catch { /* ignore */ }
+    if (t.last && t.course === 'main') try { localStorage.removeItem(LESSON); localStorage.setItem('cw-tutorial-done', '1'); } catch { /* ignore */ }
   }
 }
 tutEl.addEventListener('click', (e) => {
@@ -681,7 +681,7 @@ function botTick() {
   if (now < botAt) return;
   botAt = 0;
   const f = p.faction, from = s!.log.length;
-  let cmd = tutor ? Tutorial.rival(s!) : botMove(s!, bots[f]), r = apply(s!, f, cmd);
+  let cmd = tutor ? Tutorial.rival(s!, tutor.course) : botMove(s!, bots[f]), r = apply(s!, f, cmd);
   for (let i = 0; i < 6 && !r.ok && !tutor; i++) { console.warn('bot', f, cmd, r.error); cmd = botMove(s!, 'easy'); r = apply(s!, f, cmd); } // never leave the table waiting on a bot
   if (!r.ok) { console.error('bot', f, cmd, r.error); if (p.kind === 'action') send(f, { type: 'pass' }); return; }
   const lines = r.state.log.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
@@ -1287,7 +1287,7 @@ function sealZone(p: Prompt | undefined): string {
     const n = ui.picked.size;
     main = sealButton('<b>Confirm</b>', `${n}/${p.count}`, n === p.count ? () => send(f, { type: 'loseAcolytes', units: [...ui.picked] }) : null, C(f));
   }
-  return `<div class="side">${tutor ? '' : side}</div>${main}${undoBtn}`;
+  return `<div class="side">${tutor ? (tutor.course === 'priests' ? oaths(humans()) : '') : side}</div>${main}${undoBtn}`;
 }
 
 // ---------------------------------------------------------------- overlay: decree cards, battle plates, results

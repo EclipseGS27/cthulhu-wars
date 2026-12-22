@@ -182,3 +182,5 @@ body.title #botFeed, body.battle #botFeed { display: none; }
 }
 
 .gTag { min-height: 62px; margin: -6px 0 0; padding: 0 10px; text-align: center; font: 16px/1.3 var(--f-body); color: #d8ccb0; } .gTag b { display: block; font: 700 14px/1.4 var(--f-label); color: var(--c); }
+.learn { font: 700 15px var(--f-label); color: var(--bronze-hi); border-bottom: 1px solid currentColor; white-space: nowrap; } .learn:hover { filter: brightness(1.3); }
+.mi2.sub { font-size: calc(var(--aw) * .0094); height: calc(var(--aw) * .0165); color: #86a89b; }
