@@ -137,14 +137,23 @@ async function syncRoom(action: string, extra = {}) {
     if (!s || !consecutive || !data.event) {
       s = data.state; history = []; resetUi(); ui.sel = null; render(); afterChange(null,s!);
     } else {
-      if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
+      if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog.folio[open]:has(section .wax)')?.close(); // an order sheet is about the old position; rulebook and ledgers stay open
       acceptState(data.state,data.event.f,data.event.cmd);
     }
   } catch (err) {
     const msg = err instanceof Error && !(err instanceof SyntaxError) ? err.message : 'Connection unavailable';
+    if (/Table not found|Invalid invitation/.test(msg) && !s) return deadLink(msg);
     const label = lobby.open ? lobby.querySelector('[role=status]')! : netStatus;
     label.textContent = msg + (poll ? ' · Retrying' : '');
   } finally { if (poll) polling = false; else sending = false; }
+}
+/** The invite leads nowhere: say so and offer the way back instead of retrying for ever. */
+let dead = false;
+function deadLink(msg: string) {
+  if (dead) return; dead = true; netStatus.textContent = '';
+  lobby.innerHTML = `<h2>${/found/.test(msg) ? 'This table is gone' : 'This link is not an invite'}</h2><p>${/found/.test(msg) ? 'It was closed or has expired. Ask your friend for a new link, or host a table yourself.' : 'Part of the address may be missing. Ask your friend to send it again.'}</p><button class="wax">Main menu</button>`;
+  lobby.querySelector('button')!.onclick = () => { try { if (localStorage.getItem('cw-last-table') === room) localStorage.removeItem('cw-last-table'); } catch { /* ignore */ } leaveRoom(); };
+  if (!lobby.open) lobby.showModal();
 }
 window.addEventListener('hashchange', () => location.reload());
 const oathSeal = (f: FactionId) => `<button class="oathSeal" style="--c:${C(f)};--p:${P(f)}" ${on(() => chooseAction(f, { type: 'oath' }, 'Unspeakable Oath', null))} ${tipOf(`<h4>${FACTIONS[f].name}: Unspeakable Oath</h4><p>${fmt(OATH_TEXT)}</p>`)} aria-label="Unspeakable Oath, ${FACTIONS[f].name}">${seal(f)}</button>`;
@@ -222,7 +231,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
       <strong>${success ? 'Desecrated' : roll <= target ? 'Failed · No tokens left' : 'Failed'} · Rolled ${roll}</strong>${isBot(f) ? '' : '<p class="goOn">Click to continue</p>'}`, isBot(f) ? 2400 : 8000, finish, success ? 'won' : 'lost');
   }
   if (cmd.type === 'dreadCurse') {
-    const line = current.log.slice(prev.log.length).find((l) => l.startsWith('Dread Curse of Azathoth on')) ?? '', dice = (line.split('rolled ')[1] ?? '').split(', ').map(Number).filter(Boolean), n = (k: string) => dice.filter((d) => result(d) === k).length;
+    const line = [...current.log].reverse().find((l) => l.startsWith('Dread Curse of Azathoth on')) ?? '', dice = (line.split('rolled ')[1] ?? '').split(', ').map(Number).filter(Boolean), n = (k: string) => dice.filter((d) => result(d) === k).length;
     rollSound(dice.length); scene.flare(C('OW'));
     return reveal(`<h3>Dread Curse · ${AREAS[cmd.area].name}</h3><span class="pool curseDice">${dice.map((d, i) => die(d, i, 0)).join('')}</span><strong>${pl(n('kill'), 'Kill')} · ${pl(n('pain'), 'Pain')}</strong>`, 2400, finish);
   }
@@ -262,6 +271,11 @@ function fitHud() {
 }
 fitHud();
 window.addEventListener('resize', fitHud);
+if (Math.min(innerWidth / 1920, innerHeight / 1080) < .45 && !sessionStorage.getItem('cw-small')) { // a phone: playable, but the print is tiny
+  const note = document.createElement('div'); note.id = 'small'; note.innerHTML = `<p><b>This screen is small for the table.</b> ${innerHeight > innerWidth ? 'Turn it sideways, or better, play' : 'It plays best'} on a tablet or computer.</p><button class="wax">Continue anyway</button>`;
+  note.querySelector('button')!.onclick = () => { note.remove(); try { sessionStorage.setItem('cw-small', '1'); } catch { /* ignore */ } };
+  document.body.append(note);
+}
 let cur: Zone | null = null;
 function zoneOf(id: string) {
   if (!Z[id]) { const el = document.createElement('div'); el.id = 'z-' + id; el.className = 'zone empty'; hud.append(el); Z[id] = { el, html: '\u0000', h: [], tips: [] }; }
@@ -822,7 +836,7 @@ function sheet(title: string, html: string, color: string) {
 function privateSigns(f: FactionId) {
   if (room ? f !== me : isBot(f)) return;
   sheet('Elder Signs', `<section><h2>${FACTIONS[f].name}</h2>${!room && humans().length > 1 ? '<p>Only this player should see the values. Close before passing the screen back.</p>' : ''}<button class="main">View my Elder Signs</button></section>`, C(f));
-  const d = document.querySelector('dialog')!;
+  const d = document.querySelector<HTMLDialogElement>('dialog.folio[open]')!;
   const show = () => {
     d.querySelector('section')!.innerHTML = `<h2>${FACTIONS[f].name}</h2><p>${s!.f[f].elderSigns.map((v) => glyph('sign') + ' ' + v).join(' &nbsp; ')} · ${s!.f[f].elderSigns.reduce((a, b) => a + b, 0)} hidden Doom</p>`;
   };
@@ -1198,11 +1212,12 @@ function sendPained(units: string[], a: AreaId) {
 function choice(label: string, fn: () => void, icon = '', cls = '', tip = '') {
   return `<button class="med ${cls}" ${on(fn)} ${tipOf(tip)}><span class="sock">${icon || glyph('book')}</span><span class="lb">${label}</span></button>`;
 }
+const captives = (p: Prompt & { kind: 'chooseCaptive' }) => unitsAt(p.area, p.faction).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'captureMonster' ? UNIT_DEFS[u.type].kind === 'monster' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
 function decisionOrders(p: Prompt, f: FactionId, err: string) {
   const S = s!;
   switch (p.kind) {
     case 'chooseCaptive': {
-      const us = unitsAt(p.area, f).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'captureMonster' ? UNIT_DEFS[u.type].kind === 'monster' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
+      const us = captives(p);
       if (us.length === 1) { const only = us[0].id; queueMicrotask(() => send(f, { type: 'chooseCaptive', unit: only })); }
       return `<p class="ctx">${decisionText(p)}</p>${err}<div class="ports pickRow">${us.map((u) => `<button class="port" ${on(() => send(f, { type: 'chooseCaptive', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${esc(name(u))}</span></button>`).join('')}</div>`;
     }
@@ -1222,7 +1237,9 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 // ---------------------------------------------------------------- the Seal (End Turn), Pass, Undo (bottom-right)
 
-function undo() { if (!room && !tutor && history.length) { do s = history.pop()!; while (history.length && isBot(activePrompt(s)?.faction)); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
+/** A choice with a single answer plays itself, so Undo must go back past it. */
+const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && captives(p).length === 1;
+function undo() { if (!room && !tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1268,8 +1285,8 @@ function sealZone(p: Prompt | undefined): string {
       : nextUp(f);
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
       + (st.elderSigns.length ? B(glyph('sign') + 'Peek Elder Signs', () => privateSigns(f), 'plaque sm') + B('Reveal Elder Signs', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'plaque sm') : '')
-      + anytime(room ? [f] : S.seats, f)
-      + oaths(room ? [f] : S.seats)
+      + anytime(room ? [f] : humans(), f)
+      + oaths(room ? [f] : humans())
       + (S.opts?.duel && !stranded(S, f) ? '' : `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass · lose ${st.power} Power</button>`);
   } else if (p.kind === 'loseAcolytes') {
     const n = ui.picked.size;
@@ -1348,12 +1365,12 @@ function results() {
   const S = s!, w = S.winners ?? [], win = w[0];
   const rows = S.seats.slice().sort((a, b) => S.f[b].doom - S.f[a].doom).map((f) => {
     const st = S.f[f], goos = FACTIONS[f].units.filter((t) => UNIT_DEFS[t].kind === 'goo' && st.awakened[t]).map((t) => UNIT_DEFS[t].name).join(', ') || '—';
-    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b></td><td class="n">${st.doom}</td><td class="n">${st.elderSigns.length}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${gateCount(S, f)}</td><td>${goos}</td></tr>`;
+    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b></td><td class="n">${st.doom}</td><td class="n">${st.revealed}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${gateCount(S, f)}</td><td>${goos}</td></tr>`;
   }).join('');
   return `<div class="resultsVeil"></div><div class="results" style="--c:${win ? C(win) : '#e8dcc0'}">
     ${win ? `<img class="victor" src="./units/${patron[win]}.webp" alt="">` : ''}
     <div class="rbody"><h1>${w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} rules the Earth` : 'Humanity survives'}</h1><p class="sub">${w.length ? 'The stars are right.' : 'No faction gathered all six Spellbooks. Everyone loses.'}</p>
-    <table><tr><th>Faction</th><th>Doom</th><th>Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
+    <table><tr><th>Faction</th><th>Doom</th><th>From Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
     <button class="sealBtn lit" style="--c:#f0d590" ${on(() => (room ? leaveRoom() : toMenu(true)))}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
 }
 
@@ -1741,7 +1758,7 @@ if (room) {
   render(); // always open on the main menu; Continue resumes the autosave
 }
 if (/^https?:$/.test(location.protocol)) setInterval(() => {
-  if (!room || s?.phase === 'over') return;
+  if (!room || dead || s?.phase === 'over') return;
   listen(); beat++; if (live && beat % 14 === 0) line?.send('ping');
   if (!live || wanted > revision || beat % 6 === 0) void syncRoom('poll');
 }, 1800);

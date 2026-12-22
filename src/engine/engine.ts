@@ -550,6 +550,7 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
     need(s.phase !== 'over', 'game is over');
     need(s.seats.includes(fid), 'not in game'); wellFormed(s, cmd);
     if (cmd.type === 'revealElderSigns') {
+      need(F(s, fid).elderSigns.length > 0, 'you have no Elder Signs to reveal');
       revealAll(s, fid);
       // reaching 30 Doom ends the game when the current player's turn ends (nextActor), or with the Doom Phase
     } else if (cmd.type === 'oath' && top(s)?.kind !== 'oath') {

@@ -730,3 +730,5 @@ body.battle #coach, body.handoff #coach, body.over #coach, body:has(dialog[open]
 .rivals .wax img { width: 40px; height: 48px; object-fit: contain; }
 .meds.many { gap: 6px 6px; } .meds.many .med { width: 90px; gap: 2px; } .meds.many .med .sock { width: 66px; height: 66px; } .meds.many .med .hk { top: 48px; }
 .meds.many .med .sock img.medal, .meds.many .med .sock .seal { width: 44px; height: 44px; } .meds.many .med .sock img.pc { width: 42px; height: 54px; } .meds.many .med .lb { font-size: 15px; } .meds.many .med .lb small { font-size: 14px; }
+#small { position: fixed; inset: auto 12px 12px; z-index: 200; padding: 14px 18px; background: #0a0d0ef5; border: 1px solid #b89a5e; border-radius: 8px; color: #e8dcc0; font: 16px/1.4 var(--f-body); text-align: center; } #small p { margin: 0 0 10px; }
+.roster:has(> .rg:only-child .port:nth-child(5)) .port { width: 42px; height: 60px; }
