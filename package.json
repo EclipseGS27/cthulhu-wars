@@ -7,8 +7,8 @@
     "test": "vitest run",
     "typecheck": "tsc",
     "dev": "vite",
-    "build": "vite build",
-    "host": "vite build && node server/build.mjs"
+    "build": "vite build && node server/build.mjs",
+    "host": "npm run build"
   },
   "keywords": [],
   "author": "",
