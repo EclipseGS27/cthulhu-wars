@@ -148,7 +148,7 @@ function iceAge() {
 interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; yaw?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
-const SIDE = { x0: 14 / 1920, x1: 1596 / 1920, y0: 190 / 1080, y1: 792 / 1080 }; // faction boards down the right edge
+const SIDE = { x0: 14 / 1920, x1: 1612 / 1920, y0: 180 / 1080, y1: 806 / 1080 }; // faction boards down the right edge
 export type Facing = 'action' | 'camera';
 
 export class BoardScene {

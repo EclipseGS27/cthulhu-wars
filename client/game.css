@@ -877,3 +877,19 @@ dialog.viewer { width: min(1500px, 96vw); height: min(900px, 94vh); max-height: 
 #z-seal .side .plaque.sm { min-width: 0; width: 164px; height: auto; min-height: 44px; white-space: normal; line-height: 1.1; font-size: 14px; }
 /* End Turn glows in the colour of whoever is acting */
 .sealBtn.lit { filter: drop-shadow(0 8px 12px #000); animation: none; } .sealBtn.lit::before { content: ''; position: absolute; z-index: -1; inset: -34px; border-radius: 50%; background: radial-gradient(circle closest-side, #0000 71%, var(--c) 73%, color-mix(in srgb, var(--c) 40%, #0000) 84%, #0000 100%); animation: sealGlow 1.6s ease-in-out infinite; pointer-events: none; } .sealBtn.lit { isolation: isolate; } @keyframes sealGlow { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+
+/* ================================================================ trimmed: thinner metal, nothing under a border, calmer corners */
+.zone#z-console { height: 264px; border-width: 24px; border-image-width: 24px; background: linear-gradient(90deg, #0000 21%, #0007 22%, #0007 39.5%, #0000 40.5%) padding-box, linear-gradient(#060909a8, #060909e6) padding-box, url(../hud/ui/leather.webp) center/cover padding-box; } #z-console .crest { top: -52px; width: 480px; height: 60px; margin-left: -240px; }
+.cart.board { border-width: 15px; border-image-width: 15px; padding: 2px 6px 4px 82px; min-height: 124px; width: 300px; } #z-boards { width: 300px; } .board .bTop { height: 26px; }
+.board .cseal { left: 0; top: 8px; width: 74px; height: 74px; padding: 15px; } .board .cseal::after { filter: none; } .board .cseal > .seal { position: static; width: 100%; height: 100%; padding: 0; background: none; box-shadow: none; } .board .cseal { background: radial-gradient(circle, #0a0d0e 60%, #0000 62%); } .board .unl { margin: 6px 0 0 -78px; } .cart.board.on::after { bottom: -13px; }
+.reqBody { border-width: 16px; border-image-width: 16px; width: 290px; padding: 4px 8px 6px; }
+.reqBody li { flex-wrap: wrap; } .reqBody li.open { background: #ffffff0d; } .reqBody li .full { flex-basis: 100%; padding: 3px 0 5px; font: 15px/1.32 var(--f-body); color: #d9ceb2; } .reqBody li.open { flex-direction: column; align-items: flex-start; } .reqBody li.open::before { top: 5px; } .reqBody li.met .full { text-decoration: none; }
+.war { border-width: 22px 22px 0; border-image-width: 22px 22px 0; } .war > footer { margin-left: -30px; margin-right: -30px; } .phaseCard { border-width: 24px; border-image-width: 24px; }
+
+.bust { left: 14px; bottom: 4px; width: 262px; height: 282px; } .bust img { height: 372px; } .bust.near img { height: 330px; } .bust span { left: 8px; bottom: 14px; }
+#z-folio { width: 748px; height: 216px; bottom: 12px; padding-left: 300px; } #z-orders { left: 768px; height: 220px; bottom: 6px; } #z-orders .ctx { position: relative; z-index: 2; }
+.fh .powerReadout { left: 172px; bottom: 0; width: 112px; height: 112px; align-content: center; } .fh .powerReadout b { margin: 0; font-size: 48px; line-height: 44px; } .fh .powerReadout span { margin: 0; line-height: 14px; } .fh .powerReadout:has(em) b { line-height: 38px; }
+.turnNo { align-content: center; justify-items: center; gap: 1px; } .turnNo small { line-height: 13px; } .turnNo b { font-size: 38px; line-height: 34px; font-variant-numeric: lining-nums; } .fh .powerReadout b { font-variant-numeric: lining-nums; }
+.side .altarArt { left: calc(440px + var(--extra, 0px) * .42); } .ritBox { left: calc(900px + var(--extra, 0px) * .42); }
+.sealBtn { width: 184px; height: 184px; } #z-seal .side { right: 194px; }
+#z-seal .side .plaque { width: 164px; min-height: 50px; height: auto; padding: 3px 4px; font-size: 15px; line-height: 1.1; text-align: center; white-space: normal; } #z-seal .side .plaque img.medal { display: none; }
