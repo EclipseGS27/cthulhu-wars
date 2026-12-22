@@ -50,7 +50,7 @@ export async function table(db, input, newId) {
         if (!result.ok) return fail(result.error);
         data.state = result.state;
         data.state.log = data.state.log.slice(-200);
-        data.event = {f:me,cmd: ['buildGate','summon','desecrate'].includes(cmd.type)
+        data.event = {f:me,cmd: ['buildGate','summon','desecrate','dreadCurse'].includes(cmd.type)
           ? {type:cmd.type,area:cmd.area,unit:cmd.unit} : {type:'pass'}};
       }
       const saved = await db.prepare('UPDATE tables_v1 SET rev=rev+1,payload=?,updated=? WHERE id=? AND rev=?')

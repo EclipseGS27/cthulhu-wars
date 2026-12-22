@@ -27,9 +27,9 @@ export const menu = {
 export interface MenuCtx {
   on: (fn: () => void) => string; render: () => void;
   C: (f: FactionId) => string; P: (f: FactionId) => string;
-  quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
+  tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
-  resume: () => void; tutorial: () => void; rulebook: () => void;
+  resume: () => void; tutorial: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
   begin: () => void; host: () => void; join: (text: string) => void;
 }
 
@@ -59,6 +59,7 @@ function main(x: MenuCtx) {
   return `<div class="mm">
     <nav class="mmNav" aria-label="Main menu">
       ${x.hasSave ? item('Continue', 'Return to your saved game.', x.resume) : ''}
+      ${x.lesson ? item('Continue Tutorial', `Go on from step ${x.lesson.at} of the guided game.`, x.lesson.go, 'fresh') : ''}
       ${taught ? '' : lesson}
       ${item('Versus Bots', 'Play against one to three computer factions, or share this screen with friends.', () => go('solo', x.render))}
       ${item('Online Play', 'Host a private table and send your friends the link.', () => go('online', x.render))}
@@ -93,6 +94,7 @@ function solo(x: MenuCtx) {
   return `<div class="pg solo">${head(x, 'Versus Bots', 'Click a figure to play that faction, then fill the other seats. Two to four factions.')}
     <div class="gods">${ALL.map((f) => { const st = menu.seats[f]; return `<div class="godCol ${st}" style="--c:${x.C(f)};--p:${x.P(f)}">
       <button class="god ${st !== 'out' ? 'on' : ''}" aria-pressed="${st === 'you'}" ${x.on(() => take(f))}><img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>
+      <p class="gTag"><b>${GUIDE[f].level}</b>${GUIDE[f].tag}</p>
       ${st === 'you' ? '<span class="youTag">You</span>' : seg(x, st, st === 'out' && full ? [['out', 'Table full']] : [['bot', 'Bot'], ['human', 'Friend'], ['out', 'Out']], (v) => { menu.seats[f] = v; }, `${FACTIONS[f].name} seat`)}</div>`; }).join('')}</div>
     <div class="soloBar"><div class="soloSide"><span class="lbl">Bot difficulty</span>${seg(x, menu.level, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], (v) => { menu.level = v; store('cw-bot-level', v); }, 'Bot difficulty')}</div>${priests(x)}
       <button class="sealBtn big ${ready ? 'lit' : ''}" style="--c:#f0d590" ${ready ? x.on(x.begin) : 'disabled'}><span class="in"><b>Begin</b><small>${playing.length} factions</small></span></button>
@@ -152,6 +154,7 @@ function options(x: MenuCtx) {
       <label class="oRow"><span>Mute everything</span><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}></label></section>
     <section class="slab"><h3>Play</h3>
       <div class="oRow"><span>Bot speed</span>${seg(x, x.botSpeed, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], (v) => { x.botSpeed = v; store('cw-bot-speed', v); }, 'Bot speed')}</div>
+      <div class="oRow"><span>Tips in bot games</span>${seg(x, x.tips ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], (v) => x.setTips(v === 'on'), 'Tips')}</div>
       <label class="oRow"><span>Wait for a click between turns<small>Hides the table while friends swap seats</small></span><input type="checkbox" data-set="handoff" ${x.handoff === 'click' ? 'checked' : ''}></label>
       <h3>Display</h3><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
       <h3>Controls</h3><dl class="keys"><dt>W A S D</dt><dd>Pan the map</dd><dt>Tab</dt><dd>Next army</dd><dt>1 to 9</dt><dd>Take an Action</dd><dt>Space</dt><dd>End turn</dd><dt>F1</dt><dd>Rulebook</dd><dt>Esc</dt><dd>Back, or pause</dd></dl></section></div></div>`;

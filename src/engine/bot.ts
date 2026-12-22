@@ -1,7 +1,7 @@
 // Computer opponent. Looks one Action ahead, scores the position, and takes the best result.
 // It plays fair: anything decided by dice is judged by its odds, never by peeking at the seeded RNG,
 // and enemy Elder Signs only ever count as "one hidden sign", never by value.
-import { activePrompt, apply, battleTargets, combatOf, gateCount, hasAbility, M, moveTargets, preOptions, priestOf, promotable, ritualCostFor, summonCost, summonSite, unspent, type Command } from './engine';
+import { activePrompt, apply, battleTargets, combatOf, extraPainCandidates, gateCount, hasAbility, M, moveTargets, preOptions, priestOf, promotable, ritualCostFor, summonCost, summonSite, unspent, type Command } from './engine';
 import { FACTIONS, POLES, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
 import { AREAS, isArea, type AreaId } from './map';
 import type { GameState, Prompt, Side, Unit } from './types';
@@ -466,7 +466,7 @@ export function botMove(s: GameState, level: BotLevel = 'normal', rnd: () => num
     case 'chooseVictims': return { type: 'chooseVictims', units: cheap(fighting(f).filter((u) => kind(u) !== 'goo')).slice(0, p.count).map((u) => u.id) };
     case 'assign': return assign(s, p.side, (p.side === 'A' ? b!.attacker : b!.defender) !== f);
     case 'necrophagy': return { type: 'necrophagy', ghouls: [] };
-    case 'extraPain': return { type: 'extraPain', units: cheap(fighting(f).filter((u) => !(b!.pained[p.side] ?? []).includes(u.id) && !b!.necroGhouls.includes(u.id))).slice(0, p.count).map((u) => u.id) };
+    case 'extraPain': return { type: 'extraPain', units: cheap(extraPainCandidates(s, b!, p.side)).slice(0, p.count).map((u) => u.id) };
     case 'harbinger': return { type: 'harbinger', choice: p.power >= 5 && s.f[f].power < 3 ? 'power' : 'elder' };
     case 'retreatOrder': return { type: 'retreatOrder', first: b!.attacker === f ? 'D' : 'A' };
     case 'retreat': {

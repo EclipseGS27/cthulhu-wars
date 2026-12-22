@@ -1,4 +1,4 @@
-import { ELDER_SIGN_MIX, FACTIONS, POLES, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
+import { bookName, ELDER_SIGN_MIX, FACTIONS, POLES, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
 import { AREAS, MAPS, isArea, mapForPlayers, within, type AreaId, type MapDef } from './map';
 import type { BattleState, FactionState, GameState, Options, Prompt, Side, Unit } from './types';
 
@@ -297,7 +297,7 @@ function finishGather(s: GameState) {
   delete s.gather;
   const max = Math.max(...s.seats.map((x) => F(s, x).power));
   for (const fid of s.seats) F(s, fid).power = Math.max(F(s, fid).power, Math.ceil(max / 2));
-  log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${x} ${F(s, x).power}`).join(', ')}`);
+  log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${FACTIONS[x].name} ${F(s, x).power}`).join(', ')}`);
   // Dragon Ascending may be used at any time; this is the moment it can also win the First Player token
   if (s.seats.includes('OW') && unspent(s, 'OW', 'DragonAscending') && s.seats.some((x) => F(s, x).power > F(s, 'OW').power)) { s.deciding = true; push(s, { kind: 'ascend', faction: 'OW' }); return; }
   decideFirst(s);
@@ -473,6 +473,9 @@ export const summonCost = (s: GameState, fid: FactionId, t: UnitType) =>
 /** Six Spellbooks allow Unlimited Battle; with two players, either player's six unlock it for both. */
 const unlimitedBattle = (s: GameState, fid: FactionId) => F(s, fid).spellbooks.length === 6 || (duel(s) && s.seats.some((x) => F(s, x).spellbooks.length === 6));
 
+/** Nothing on the map and no Cultist to Recruit: no Action is possible at all. */
+export const stranded = (s: GameState, fid: FactionId) => !mapUnits(s, fid).length && !unitsOf(s, fid).some((u) => u.loc === 'submerged' || (u.loc === 'pool' && kind(u) === 'cultist'));
+
 function turnShouldEnd(s: GameState): boolean {
   const fid = s.current!, f = F(s, fid), ts = s.turnState;
   if (ts.ended || f.hibernating || f.power <= 0) return true;
@@ -513,12 +516,41 @@ function advance(s: GameState) {
 
 export function activePrompt(s: GameState): Prompt | undefined { return top(s); }
 
+/** The lists and tables a command cannot do without. */
+const PARTS: Partial<Record<Command['type'], string[]>> = {
+  move: ['moves'], submerge: ['units'], devolve: ['units'], absorb: ['eat'], abduct: ['nightgaunts'], invisibility: ['targets'], seekAndDestroy: ['horrors'], chooseVictims: ['units'],
+  assign: ['results'], retreat: ['dest'], sacrificeTwo: ['units'], necrophagy: ['ghouls'], extraPain: ['units'], ghrothAssign: ['counts'], loseAcolytes: ['units'], shriek: ['byakhee'],
+  screamingDead: ['undead'], curseSplit: ['split'], suffer: ['kills', 'pains'], berserk: ['units'],
+};
+const TABLES = new Set(['results', 'dest', 'counts', 'split']);
+/** Commands also arrive over the network, so their shape is checked before the rules ever see them: no missing parts, no Unit named twice, no place or faction that is not in the game. */
+function wellFormed(s: GameState, cmd: Command) {
+  const bad = 'that command makes no sense', plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v), word = (v: unknown) => typeof v === 'string' && v.length <= 40;
+  const simple = (v: unknown) => v === null || typeof v === 'boolean' || word(v) || (typeof v === 'number' && Number.isInteger(v) && Math.abs(v) <= 1000);
+  need(plain(cmd) && word(cmd.type), bad);
+  const lists = Object.hasOwn(PARTS, cmd.type) ? PARTS[cmd.type]! : [], c = cmd as { enemy?: FactionId; area?: AreaId; to?: AreaId } & Record<string, unknown>;
+  for (const k of lists) need(c[k] !== undefined, bad);
+  if (['beyondOne', 'shriek', 'screamingDead', 'heWhoMustNotBeNamed'].includes(cmd.type)) need(c.to !== undefined, bad);
+  for (const [k, v] of Object.entries(cmd) as [string, unknown][]) {
+    if (v === undefined) continue;
+    if (TABLES.has(k)) need(plain(v) && Object.values(v).every((x) => simple(x) || (Array.isArray(x) && x.length <= 2 && x.every((r) => r === 'kill' || r === 'pain')) || (plain(x) && Object.keys(x).every((n) => n === 'kills' || n === 'pains'))), bad);
+    else if (k === 'moves' || k === 'more') {
+      need(Array.isArray(v) && v.length <= 60 && v.every((m) => plain(m) && Object.values(m).every(word)), bad);
+      if (k === 'moves') need(new Set((v as { unit: string }[]).map((m) => m.unit)).size === (v as unknown[]).length, 'a Unit moves only once per Action');
+    } else if (lists.includes(k) || k === 'sacrifice') { need(Array.isArray(v) && v.length <= 60 && v.every(word), bad); need(new Set(v as string[]).size === (v as string[]).length, 'the same Unit is named twice'); }
+    else need(simple(v), bad);
+  }
+  if (['dreams', 'zingaya', 'battle', 'capture', 'captureMonster'].includes(cmd.type)) need(s.seats.includes(c.enemy as FactionId), 'choose an enemy');
+  for (const a of [c.area, c.to]) if (a !== undefined) need(M(s).areas.includes(a), 'no such Area');
+}
+
 export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
   const s: GameState = structuredClone(state);
   try {
     need(s.phase !== 'over', 'game is over');
-    need(s.seats.includes(fid), 'not in game');
+    need(s.seats.includes(fid), 'not in game'); wellFormed(s, cmd);
     if (cmd.type === 'revealElderSigns') {
+      need(F(s, fid).elderSigns.length > 0, 'you have no Elder Signs to reveal');
       revealAll(s, fid);
       // reaching 30 Doom ends the game when the current player's turn ends (nextActor), or with the Doom Phase
     } else if (cmd.type === 'oath' && top(s)?.kind !== 'oath') {
@@ -527,10 +559,11 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
     } else if (cmd.type === 'dragonAscending') {
       need(!s.settingUp && unspent(s, fid, 'DragonAscending'), 'needs an unused Dragon Ascending');
       need(cmd.faction !== fid && s.seats.includes(cmd.faction), 'choose an enemy');
+      need(!s.pledges && !s.ghroth && !['pledge', 'ghrothPledge', 'channel', 'eternal'].includes(top(s)?.kind ?? ''), 'settle the Power being spent first');
       if (top(s)?.kind === 'ascend') s.queue.shift();
       F(s, fid).power = F(s, cmd.faction).power; (F(s, fid).spent ??= []).push('DragonAscending');
       log(s, `Dragon Ascending: ${FACTIONS[fid].name} rises to ${F(s, fid).power} Power, as much as ${FACTIONS[cmd.faction].name}`);
-      if (!F(s, fid).power && top(s)?.kind === 'action' && s.current === fid) s.queue.shift(); // nothing left to act with
+      if (!F(s, fid).power) s.queue = s.queue.filter((p) => p.kind !== 'action' || p.faction !== fid); // nothing left to act with
     } else if (cmd.type === 'takeSpellbook') {
       need(fid === 'WW' && !s.settingUp && !F(s, fid).reqsMet.includes('WW_AnyTime'), 'not available');
       grant(s, fid, 'WW_AnyTime');
@@ -607,7 +640,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       }
       const all = p.victims.reduce((a, x) => a + unitsIn(s, c.area, x).length, 0), kills = Math.min(c.kills, all), pains = Math.min(c.pains, all - kills);
       need(k === kills && n === pains, `share out ${kills} Kill${kills === 1 ? '' : 's'} and ${pains} Pain${pains === 1 ? '' : 's'}`);
-      c.split = structuredClone(split); s.queue.shift(); return;
+      c.split = Object.fromEntries(Object.entries(split).map(([x, v]) => [x, { kills: v!.kills, pains: v!.pains }])); s.queue.shift(); return;
     }
     case 'curseSuffer': {
       need(cmd.type === 'suffer', 'choose who suffers');
@@ -630,7 +663,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       const sb = (cmd as { spellbook: SpellbookId }).spellbook;
       need(FACTIONS[fid].spellbooks.includes(sb) && !f.spellbooks.includes(sb), 'invalid Spellbook');
       f.spellbooks.push(sb); s.queue.shift();
-      log(s, `${FACTIONS[fid].name} takes Spellbook: ${sb}`);
+      log(s, `${FACTIONS[fid].name} takes Spellbook: ${bookName(sb)}`);
       return;
     }
     case 'oath': {
@@ -746,7 +779,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false)
   if ('area' in cmd && cmd.area) need(M(s).areas.includes(cmd.area), 'bad area');
   if ('to' in cmd && cmd.to) need(M(s).areas.includes(cmd.to), 'bad destination');
   switch (cmd.type) {
-    case 'pass': need(!duel(s), 'with two players you may not drop to 0 Power'); f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
+    case 'pass': need(!duel(s) || stranded(s, fid), 'with two players you may not drop to 0 Power'); f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
     case 'endTurn': need(ts.mainDone || ts.chained || ts.battled.length > 0 || ts.acted, 'take an Action first'); ts.ended = true; return done();
 
     case 'recruit': {
@@ -1466,7 +1499,7 @@ function necroCandidates(s: GameState, b: BattleState): Unit[] {
   const involved = new Set([b.attacker, b.defender].includes('BG') ? inBattle(s, b, 'BG').map((u) => u.id) : []);
   return mapUnits(s, 'BG').filter((u) => u.type === 'Ghoul' && !involved.has(u.id));
 }
-function extraPainCandidates(s: GameState, b: BattleState, side: Side): Unit[] {
+export function extraPainCandidates(s: GameState, b: BattleState, side: Side): Unit[] {
   const pained = new Set(b.pained[side] ?? []);
   return inBattle(s, b, sideFaction(b, side)).filter((u) => !pained.has(u.id) && !b.necroGhouls.includes(u.id) && !(u.type === 'RhanTegoth' && b.eternal));
 }
@@ -1590,7 +1623,7 @@ function handleBattlePrompt(s: GameState, fid: FactionId, p: Prompt, cmd: Comman
       const id = (cmd as { unit: string | null }).unit; s.queue.shift();
       if (id === null) { b.favored = []; return; }
       const u = promotable(s).find((x) => x.id === id) ?? fail('that Unit cannot be promoted'), area = u.loc as AreaId, was = u.type, into = PROMOTION[was]!;
-      eliminate(s, u, true); b.favored = b.favored!.filter((x) => x !== id);
+      eliminate(s, u, true); b.favored = b.favored!.filter((x) => x !== id && onMap(s.units[x])); // one that died in the Battle is not promoted when it is born again
       const born = was === 'SpawnOfYog' ? unitsOf(s, fid).filter((x) => x.type === 'Mutant' && x.loc === 'pool') : [poolUnit(s, fid, into)!];
       for (const x of born) placeUnit(s, x, area);
       log(s, `Million Favored Ones: ${UNIT_DEFS[was].name} becomes ${born.length > 1 ? `${born.length} Mutants` : UNIT_DEFS[into].name}`);

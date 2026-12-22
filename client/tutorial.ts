@@ -16,6 +16,7 @@ interface Step {
   todo?: (v: View) => string; spot?: (v: View) => Spot[];
   when?: (v: View) => boolean; // hold the step back until this is true
   allow?: (v: View, cmd: Command) => true | string;
+  pick?: (v: View, unit: string) => true | string;
   done?: (v: View) => boolean;
 }
 
@@ -48,6 +49,7 @@ const STEPS: Step[] = [
     todo: (v) => (v.moves.length ? 'Confirm the march.' : v.picked.size ? `Now click the <b>${AREAS[NEXT].name}</b> on the map.` : v.sel === HOME ? 'Click one Cultist who is not sitting on the Gate.' : pickWords(HOME)),
     spot: (v) => (v.moves.length ? [{ sel: '#z-orders .march .med.gold' }] : v.picked.size ? [{ area: NEXT }] : select(v, HOME, [{ sel: '#z-folio .port[data-unit^="GC-Acolyte"]:not(.gk)' }])),
     allow: (v, cmd) => (cmd.type !== 'move' ? 'First, move a Cultist.' : cmd.moves.length !== 1 ? 'Just one Cultist for now. You need the Power later.' : keeper(v.s, cmd.moves[0].unit) ? 'That Cultist is holding your Gate. Send a different one.' : cmd.moves[0].to !== NEXT ? `Send them to the ${AREAS[NEXT].name} this time.` : true),
+    pick: (v, id) => (keeper(v.s, id) ? 'That Cultist holds your Gate: see the small Gate on their portrait. Pick another one.' : true),
     done: (v) => at(v.s, NEXT, 'GC').length > 0,
   },
   {
@@ -188,6 +190,7 @@ const STEPS: Step[] = [
 
 export class Tutorial {
   private i = 0; private live = false; hint = '';
+  constructor(at = 0) { this.i = Math.max(0, Math.min(STEPS.length - 2, at)); }
   static start(): GameState {
     const s = createGame(['GC', 'CC'], 77);
     s.diceQueue = [6, 6, 5, 4, 3, 2, 1, 2, 3, /* enemy */ 4]; // the only roll in the lesson
@@ -218,6 +221,7 @@ export class Tutorial {
     if (!this.live || this.step.next) return 'Read the note on the left first.';
     return this.step.allow?.(v, cmd) ?? true;
   }
+  picks(v: View, unit: string): true | string { return (this.live && this.step.pick?.(v, unit)) || true; }
   spots(v: View): Spot[] { return this.live && (this.step.next || mine(v)) ? this.step.spot?.(v) ?? [] : []; }
   todo(v: View): string { return this.live && mine(v) ? this.step.todo?.(v) ?? '' : 'Watch: Crawling Chaos is taking its turn.'; }
 

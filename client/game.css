@@ -167,7 +167,7 @@ button.tiny { font: 600 11px var(--f-label); color: var(--bronze); text-decorati
 .port { position: relative; width: 40px; height: 56px; border: 2px solid var(--p, #555); background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--c, #888) 42%, #12100e), #0b0c0d); transition: transform var(--t-s) var(--e-out), box-shadow var(--t-s); }
 .port img { filter: brightness(1.25); width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
 .port:hover { transform: scale(1.08); z-index: 2; box-shadow: 0 0 10px var(--c, #fff8); }
-.port.gk::after { content: ""; position: absolute; left: -4px; top: -4px; width: 16px; height: 16px; background: url(../hud/gate.png) center/contain no-repeat; }
+.port.gk::after { content: ""; position: absolute; left: -7px; top: -7px; width: 28px; height: 28px; filter: drop-shadow(0 1px 2px #000); background: url(../hud/gate.png) center/contain no-repeat; }
 .port.picked { transform: translateY(-6px); box-shadow: 0 0 0 2px var(--bronze-hi), 0 0 14px var(--bronze-hi); }
 .port.planned { opacity: .55; }
 .port .to { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); white-space: nowrap; font: 700 10px var(--f-label); color: var(--plan); text-shadow: 0 1px 2px #000; }
@@ -436,7 +436,7 @@ dialog.reveal .trayIn { width: min(760px, 76vw); text-align: center; background:
 }
 
 /* ---------- rite tooltip and board tip */
-#rite { position: fixed; z-index: 70; width: min(430px, 96vw); max-height: calc(100vh - 16px); overflow: auto; padding: 38px 48px 36px; pointer-events: none; color: #2b1d10; border-image: url(../hud/ui/parchment.webp) 200 fill / 46px stretch; filter: drop-shadow(0 10px 20px #000c); opacity: 0; transform: translateY(6px); transition: opacity var(--t-s), transform var(--t-s) var(--e-out); }
+#rite { position: fixed; z-index: 70; width: min(430px, 96vw); max-height: min(calc(100vh - 16px), max(56vh, 340px)); overflow: auto; padding: 38px 48px 36px; pointer-events: none; color: #2b1d10; border-image: url(../hud/ui/parchment.webp) 200 fill / 46px stretch; filter: drop-shadow(0 10px 20px #000c); opacity: 0; transform: translateY(6px); transition: opacity var(--t-s), transform var(--t-s) var(--e-out); }
 #rite.show { opacity: 1; transform: none; }
 #rite h4 { font: 20px/1.1 var(--f-title); margin: 0 0 4px; color: #3a210e; }
 #rite .rc { font: 700 13px var(--f-label); color: #6a4a22; display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
@@ -635,7 +635,7 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 .powerReadout .spent { background: #16120f; border: 1px solid #af8d60; box-shadow: none; }
 
 /* The seal while an Action is still open: whose turn follows. */
-#z-seal .nextUp { position: absolute; right: 0; bottom: 0; width: 172px; height: 172px; background: url(../hud/ui/seal.webp) center/contain no-repeat; display: grid; place-items: center; align-content: center; gap: 0; filter: brightness(.72) saturate(.8) drop-shadow(0 8px 12px #000); }
+#z-seal .nextUp { position: absolute; right: 24px; bottom: 20px; width: 116px; height: 116px; border-radius: 50%; background: #0a0d0ea8; box-shadow: inset 0 0 0 1px #b89a5e55; display: grid; place-items: center; align-content: center; gap: 2px; opacity: .85; cursor: default; }
 .nextUp .disc { width: 62px; height: 62px; filter: drop-shadow(0 0 10px var(--c)); }
 .nextUp .seal { width: 100%; height: 100%; }
 .nextUp small { max-width: 84px; font: 700 15px/1 var(--f-label); letter-spacing: .04em; text-align: center; color: var(--c); text-shadow: 0 1px 3px #000; }
@@ -707,3 +707,28 @@ body.summoning #cine { place-items: end center; padding-bottom: 7vh; }
 .drow label { display: inline-flex; align-items: center; gap: 6px; } .drow label .medal { width: 26px; height: 26px; }
 .wus.promo { gap: 10px; } .wus.promo .wu { width: 118px; } .wus.promo .wn { font-size: 14px; line-height: 1.1; }
 .wax .pcw { height: 34px; vertical-align: middle; margin-right: 8px; } .wax .medal { width: 24px; height: 24px; vertical-align: middle; margin-right: 6px; }
+
+/* ---------- after the first-timer test: readable at small sizes, nothing hidden under a card */
+.med .lb small { display: block; margin-top: 2px; font: 600 13px/1.15 var(--f-label); color: var(--bronze-hi); }
+.warn { margin: 0 0 6px; font: 600 15px/1.3 var(--f-label); color: #f0c987; text-shadow: 0 1px 3px #000; }
+.reqBody h3 small { display: block; margin-top: 3px; font: 600 12px/1 var(--f-label); color: var(--dim); }
+#hud:has(.decreeVeil) #z-seal, #hud:has(.decreeVeil) #z-sys { z-index: 5; }
+.goOn { margin: 18px 0 0; color: var(--dim); font-size: 14px; }
+.reveal.won strong { color: #f3d27a; } .reveal.lost strong { color: #e58a78; }
+.rivals { display: grid; gap: 10px; margin-top: 16px; } .rivals .wax { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; } .rivals .seal { width: 34px; height: 34px; } .rivals small { display: block; font-size: 14px; opacity: .85; }
+.ways { flex-direction: column; align-items: stretch; } .ways .wax { display: grid; gap: 6px; height: auto; padding-block: 14px; } .ways .wax span { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 5px; font: 600 15px/1.2 var(--f-label); } .ways i .seal { width: 20px; height: 20px; vertical-align: middle; } .ways em { opacity: .6; margin: 0 2px; }
+@media (max-width: 1500px), (max-height: 830px) { /* the HUD is drawn smaller here, so its small print is set larger */
+  .med .lb { font-size: 18px; } .med .lb small { font-size: 17px; } .med .hk { font-size: 14px; } .offT, .rgn { font-size: 17px; } .ctx { font-size: 21px; } .warn, .err { font-size: 18px; }
+  .reqBody { width: 316px; } .reqBody li { font-size: 17px; line-height: 1.25; } .reqBody li em { font-size: 16px; } .reqBody h3 { font-size: 18px; } .reqBody h3 small { font-size: 15px; }
+  .port .to { font-size: 15px; } .firstLine { font-size: 17px; } .army .an { font-size: 16px; } .decree .db { font-size: 20px; } #z-seal .side .plaque { font-size: 17px; }
+}
+#coach { position: fixed; z-index: 11; left: 50%; top: 178px; width: 560px; transform: translateX(-50%); zoom: var(--hud-scale, 1); }
+#coach:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 20px; background: #0a0d0ef0; border: 1px solid #b89a5e88; border-radius: 6px; box-shadow: 0 10px 24px #000a; color: var(--ink); }
+#coach p { flex: 1 1 100%; margin: 0; font: 18px/1.4 var(--f-body); } #coach p b { color: var(--bronze-hi); font: 700 15px var(--f-label); margin-right: 6px; }
+#coach button { font: 700 16px var(--f-label); color: var(--bronze-hi); border-bottom: 1px solid currentColor; } #coach .quiet { color: var(--dim); }
+body.battle #coach, body.handoff #coach, body.over #coach, body:has(dialog[open], .decree, .pause, #ceremony.show) #coach { display: none; }
+.rivals .wax img { width: 40px; height: 48px; object-fit: contain; }
+.meds.many { gap: 6px 6px; } .meds.many .med { width: 90px; gap: 2px; } .meds.many .med .sock { width: 66px; height: 66px; } .meds.many .med .hk { top: 48px; }
+.meds.many .med .sock img.medal, .meds.many .med .sock .seal { width: 44px; height: 44px; } .meds.many .med .sock img.pc { width: 42px; height: 54px; } .meds.many .med .lb { font-size: 15px; } .meds.many .med .lb small { font-size: 14px; }
+#small { position: fixed; inset: auto 12px 12px; z-index: 200; padding: 14px 18px; background: #0a0d0ef5; border: 1px solid #b89a5e; border-radius: 8px; color: #e8dcc0; font: 16px/1.4 var(--f-body); text-align: center; } #small p { margin: 0 0 10px; }
+.roster:has(> .rg:only-child .port:nth-child(5)) .port { width: 42px; height: 60px; }
