@@ -10,8 +10,10 @@ body.title #stage { visibility: hidden; }
 .zone > .mb { pointer-events: none; }
 .mbArt, .mbHot { position: absolute; width: var(--aw); height: var(--ah); left: calc(50cqw - var(--aw) * .4902); top: calc((100cqh - var(--ah)) * .5); }
 .mbArt { background: url(../hud/menu.webp) center/100% 100%; transition: filter 600ms var(--e-out), transform 700ms var(--e-out); }
+/* the eclipse's light and sparks, masked by the Goat's silhouette so they pass behind her */
+.mbLight { position: absolute; inset: 0; mix-blend-mode: screen; -webkit-mask: url(../hud/menu-behind.webp) center/100% 100% no-repeat; mask: url(../hud/menu-behind.webp) center/100% 100% no-repeat; }
 .mbEmbers { position: absolute; inset: 0; width: 100%; height: 100%; }
-.corona { position: absolute; left: 49.02%; top: 43.96%; width: 34%; aspect-ratio: 1; transform: translate(-50%, -50%); mix-blend-mode: screen; background: radial-gradient(circle closest-side, transparent 54.5%, #4dffb0 56%, #1fd98a55 60%, transparent 70%); background-size: 100% 100%; animation: corona 5.5s ease-in-out infinite; }
+.corona { position: absolute; left: 49.02%; top: 43.96%; width: 34%; aspect-ratio: 1; transform: translate(-50%, -50%); background: radial-gradient(circle closest-side, transparent 54.5%, #4dffb0 56%, #1fd98a55 60%, transparent 70%); background-size: 100% 100%; animation: corona 5.5s ease-in-out infinite; }
 @keyframes corona { 0%, 100% { opacity: .22; } 38% { opacity: .6; } 46% { opacity: .42; } 58% { opacity: .75; } }
 .glow { position: absolute; mix-blend-mode: soft-light; opacity: 0; background: radial-gradient(ellipse, #fff, var(--c) 30%, transparent 68%); transition: opacity 400ms; }
 .gGC { left: 3%; top: -22%; width: 42%; height: 86%; } .gCC { left: 53%; top: -22%; width: 36%; height: 80%; }

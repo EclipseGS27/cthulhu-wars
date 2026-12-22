@@ -36,7 +36,7 @@ export function go(page: Page, render: () => void, sound = true) { menu.page = p
 
 /** The painted backdrop. Its markup never changes, so it survives page changes without restarting. */
 export function backdrop(x: MenuCtx) {
-  return `<div class="mb"><div class="mbArt"><i class="corona"></i>${ALL.map((f) => `<i class="glow g${f}" style="--c:${x.C(f)}"></i>`).join('')}<canvas class="mbEmbers"></canvas></div><div class="mbShade"></div><div class="mbHot">
+  return `<div class="mb"><div class="mbArt"><div class="mbLight"><i class="corona"></i><canvas class="mbEmbers"></canvas></div>${ALL.map((f) => `<i class="glow g${f}" style="--c:${x.C(f)}"></i>`).join('')}</div><div class="mbShade"></div><div class="mbHot">
     ${ALL.map((f) => `<button class="shrine s${f}" style="--c:${x.C(f)}" tabindex="-1" aria-label="View ${FACTIONS[f].name}" ${x.on(() => { menu.face = f; menu.tab = 'units'; sting(f); go('factions', x.render, false); })}><span>${FACTIONS[f].name}</span></button>`).join('')}
     </div></div>`;
 }
