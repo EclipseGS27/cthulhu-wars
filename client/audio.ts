@@ -131,3 +131,7 @@ if (typeof document !== 'undefined') {
     play(b.classList.contains('main') ? 'select' : 'click');
   }, true);
 }
+
+/** Each faction's call. The three newer factions borrow a recorded one, pitched to suit them. */
+const STING: Record<string, [Sfx, number]> = { GC: ['sting-GC', 1], CC: ['sting-CC', 1], BG: ['sting-BG', 1], YS: ['sting-YS', 1], OW: ['sting-CC', .72], SL: ['sting-GC', .74], WW: ['sting-YS', 1.24] };
+export const sting = (f: string, vol = 1) => { const [name, rate] = STING[f]; play(name, vol, undefined, rate); };

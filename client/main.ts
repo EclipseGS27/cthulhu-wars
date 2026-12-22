@@ -10,15 +10,15 @@ import '@fontsource/alegreya/latin-700.css';
 import './game.css';
 import { die, result, showRoll } from './dice';
 import { glyph, medal, actionMark } from './insignia';
-import { held, ledger, patron, portrait } from './ledger';
+import { ledger, patron, portrait } from './ledger';
 import { codex, fmt } from './codex';
-import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, face } from './cards';
-import { setBattleMusic, rollSound, play, audioSettings, setAudio, duck } from './audio';
+import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
+import { setBattleMusic, rollSound, play, sting, audioSettings, setAudio, duck } from './audio';
 import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
 import { seal } from './seals';
-import { activePrompt, moveTargets, apply, combatOf, createGame, M, preOptions, priestOf, type Command } from '../src/engine/engine';
+import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, summonCost, unspent, type Command } from '../src/engine/engine';
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
@@ -28,8 +28,8 @@ import { AID } from './aid';
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
 // Faction colours: P = pigment for frames and fills, C = light value for text and glow.
-const P = (f: FactionId) => ({ GC: '#2f7d62', CC: '#34508f', BG: '#8e1f26', YS: '#a8801f' })[f];
-const C = (f: FactionId) => ({ GC: '#8fe0bc', CC: '#a2bfff', BG: '#ff8a78', YS: '#f2d27a' })[f];
+const P = (f: FactionId) => ({ GC: '#2f7d62', CC: '#34508f', BG: '#8e1f26', YS: '#a8801f', OW: '#6b2f86', SL: '#a8561a', WW: '#4d7f92' })[f];
+const C = (f: FactionId) => ({ GC: '#8fe0bc', CC: '#a2bfff', BG: '#ff8a78', YS: '#f2d27a', OW: '#dba4f5', SL: '#ffb072', WW: '#c4ecf7' })[f];
 const ROMAN = ['I', 'II', 'III', 'IV'];
 
 // ---------------------------------------------------------------- state
@@ -37,17 +37,20 @@ const ROMAN = ['I', 'II', 'III', 'IV'];
 const SAVE = 'cw-client-v1';
 let s: GameState | null = null;
 let history: GameState[] = [];
+/** An order that still needs an Area: the glowing ones can be clicked. */
+type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => void };
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
   menu: false, showOff: false, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
   handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click',
 };
 function save() { try { localStorage.setItem(SAVE, JSON.stringify({ s, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (d?.s) { s = d.s; history = d.history ?? []; } } catch { /* ignore */ } }
-const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '' }); ui.picked.clear(); };
+const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null }); ui.picked.clear(); };
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
@@ -118,20 +121,37 @@ async function syncRoom(action: string, extra = {}) {
     label.textContent = msg + (poll ? ' · Retrying' : '');
   } finally { if (poll) polling = false; else sending = false; }
 }
+const ALL: FactionId[] = ['GC', 'CC', 'BG', 'YS', 'OW', 'SL', 'WW'];
 function onlineMenu() {
   if (!/^https?:$/.test(location.protocol)) return '';
   const last = localStorage.getItem('cw-last-table');
-  return `<div class="onlineStart"><button class="wax" ${on(() => showSeats([...ui.setup]))} ${ui.setup.size < 2 ? 'disabled' : ''}>Host online</button>
+  return `<div class="onlineStart"><button class="wax" ${on(() => showSeats(ALL.filter((f) => ui.setup.has(f))))} ${ui.setup.size < 2 ? 'disabled' : ''}>Host online</button>
     ${last && /^[a-f0-9]{32}$/.test(last) ? `<a href="#table=${last}">Rejoin last table</a>` : ''}</div>`;
 }
 window.addEventListener('hashchange', () => location.reload());
 const oathSeal = (f: FactionId) => `<button class="oathSeal" style="--c:${C(f)};--p:${P(f)}" ${on(() => chooseAction(f, { type: 'oath' }, 'Unspeakable Oath', null))} ${tipOf(`<h4>${FACTIONS[f].name}: Unspeakable Oath</h4><p>${fmt(OATH_TEXT)}</p>`)} aria-label="Unspeakable Oath, ${FACTIONS[f].name}">${seal(f)}</button>`;
 /** One line for everyone who could swear right now. */
 const oaths = (list: FactionId[]) => { const able = list.filter((f) => legal(f, { type: 'oath' })); return able.length ? `<div class="oaths"><span>Oath <b>+2</b> Power</span>${able.map(oathSeal).join('')}</div>` : ''; };
+/** Dragon Ascending may be used at any time, and Windwalker may take one Spellbook whenever it likes. */
+function anytime(list: FactionId[], turn: FactionId | null) {
+  const S = s!, out: string[] = [];
+  if (list.includes('OW') && S.f.OW && S.seats.some((e) => e !== 'OW' && S.f[e].power > S.f.OW.power && legal('OW', { type: 'dragonAscending', faction: e })))
+    out.push(`<button class="plaque sm" style="--c:${C('OW')}" ${on(ascendSheet)} ${tipOf(riteHtml('Dragon Ascending', null, BOOK_TEXT.DragonAscending))}>${medal('DragonAscending')}Dragon Ascending</button>`);
+  if (list.includes('WW') && (room || turn === 'WW') && legal('WW', { type: 'takeSpellbook' }))
+    out.push(`<button class="plaque sm" style="--c:${C('WW')}" ${on(() => chooseAction('WW', { type: 'takeSpellbook' }, 'Take a Spellbook', null))} ${tipOf(riteHtml('Take a Spellbook', null, `Spellbook requirement: ${FACTIONS.WW.reqs.find((x) => x.id === 'WW_AnyTime')!.text}`))}>${glyph('book')}Take a Spellbook</button>`);
+  return out.join('');
+}
+const dragonTargets = () => s!.seats.filter((e) => e !== 'OW' && legal('OW', { type: 'dragonAscending', faction: e }));
+function ascendSheet() {
+  const S = s!, list = dragonTargets();
+  sheet(FACTIONS.OW.name, `<section><h2>Dragon Ascending</h2><p class="cardtext">${fmt(BOOK_TEXT.DragonAscending)}</p><p>You have ${S.f.OW.power} Power. Whose Power do you match?</p><div class="dchoices">${list.map((e) => `<button class="wax" data-e="${e}">${FACTIONS[e].name} · ${S.f[e].power} Power</button>`).join('')}</div></section>`, C('OW'));
+  const d = document.querySelector<HTMLDialogElement>('dialog[open]')!;
+  d.querySelectorAll<HTMLElement>('[data-e]').forEach((b) => { b.onclick = () => { d.close(); send('OW', { type: 'dragonAscending', faction: b.dataset.e as FactionId }); }; });
+}
 function waitingOrders(f: FactionId, p: Prompt) {
   return `<p class="ctx">Waiting for ${FACTIONS[f].name}</p>` +
     (me === 'GC' && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
-      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (me ? oaths([me]) : '');
+      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (me ? anytime([me], null) + oaths([me]) : '');
 }
 
 function send(f: FactionId, cmd: Command) {
@@ -177,6 +197,11 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
     return reveal(`<h3>Desecration · ${AREAS[area].name}</h3>
       ${die(roll, 0, 0, false)}<p>Roll ${target} or lower · ${pl(target, 'Unit')}</p>
       <strong>${success ? 'Desecrated' : roll <= target ? 'Failed · No tokens left' : 'Failed'} · Rolled ${roll}</strong>`, 2400, finish);
+  }
+  if (cmd.type === 'dreadCurse') {
+    const line = current.log.slice(prev.log.length).find((l) => l.startsWith('Dread Curse of Azathoth on')) ?? '', dice = (line.split('rolled ')[1] ?? '').split(', ').map(Number).filter(Boolean), n = (k: string) => dice.filter((d) => result(d) === k).length;
+    rollSound(dice.length); scene.flare(C('OW'));
+    return reveal(`<h3>Dread Curse · ${AREAS[cmd.area].name}</h3><span class="pool curseDice">${dice.map((d, i) => die(d, i, 0)).join('')}</span><strong>${pl(n('kill'), 'Kill')} · ${pl(n('pain'), 'Pain')}</strong>`, 2400, finish);
   }
   if (cmd.type === 'buildGate' || cmd.type === 'summon') {
     updateBoard();
@@ -314,10 +339,21 @@ const scene = new BoardScene(document.getElementById('stage')!, (a) => clickArea
   const g = s.gates.find((q) => q.area === a);
   const rows = s.seats.map((f) => { const us = unitsAt(a, f); if (!us.length) return ''; const n = new Map<string, number>(); for (const u of us) n.set(UNIT_DEFS[u.type].name, (n.get(UNIT_DEFS[u.type].name) ?? 0) + 1); return `<div style="color:${C(f)}">${[...n].map(([k, v]) => `${v} ${esc(k)}`).join(', ')}</div>`; }).join('');
   const piece = scene.hoverUnit && s.units[scene.hoverUnit];
-  tip.innerHTML = piece ? scout(piece, a) : `<b>${AREAS[a].name}</b>${AREAS[a].ocean ? ' <span class="muted">Ocean</span>' : ''}<div class="muted">${g ? (g.controller ? `Gate of ${FACTIONS[s.units[g.controller].faction].name}` : 'Abandoned Gate') : 'No Gate'}${s.desecrated.includes(a) ? ' · Desecrated' : ''}</div>${rows}`;
+  tip.innerHTML = piece ? scout(piece, a) : `<b>${AREAS[a].name}</b>${AREAS[a].ocean ? ' <span class="muted">Ocean</span>' : ''}<div class="muted">${g ? (g.controller ? `Gate of ${FACTIONS[s.units[g.controller].faction].name}` : 'Abandoned Gate') : 'No Gate'}${s.desecrated.includes(a) ? ' · Desecrated' : ''}${s.iceAge === a ? ' · Ice Age: enemies of Windwalker pay 1 more here' : ''}</div>${rows}`;
   tip.style.display = 'block'; tip.style.left = `${Math.min(x + 16, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.min(y + 12, innerHeight - tip.offsetHeight - 8)}px`;
   updateBoard();
 });
+/** Prompts that take an ordinary Action: a turn, or Sleeper's Energy Nexus just before a Battle. */
+const acting = (p: Prompt | null | undefined): p is Extract<Prompt, { kind: 'action' | 'nexus' }> => p?.kind === 'action' || p?.kind === 'nexus';
+/** Areas a prompt lets you click. */
+function promptAreas(p: Prompt | undefined): AreaId[] {
+  if (p?.kind === 'setup') return p.areas;
+  if (p?.kind === 'serpentReturn') return M(s!).areas;
+  if (p?.kind === 'deathBelow') return M(s!).areas.filter((a) => unitsAt(a, p.faction).length > 0);
+  if (p?.kind === 'curseRetreat') return M(s!).adj[s!.curse!.area];
+  if (p?.kind === 'howl') return M(s!).adj[s!.battle!.area];
+  return [];
+}
 // Clicking a standee: pick it to move, mark it for losses, or select its Area.
 scene.onUnit = (id) => {
   if (!s) return false;
@@ -328,7 +364,8 @@ scene.onUnit = (id) => {
     if (u.faction !== owner) return false;
     cycleLoss(u); return true;
   }
-  if (p?.kind === 'action' && u.faction === p.faction && isArea(u.loc) &&
+  if (ui.aim) return false;
+  if (acting(p) && u.faction === p.faction && isArea(u.loc) && (p.kind === 'action' || u.loc === p.area) &&
       !s.turnState.mainDone && s.f[p.faction].power > 0) {
     if (ui.picked.size && targets().has(u.loc)) return false;
     ui.moving = true;
@@ -341,7 +378,7 @@ scene.onUnit = (id) => {
 };
 const skipHint = document.createElement('div'); skipHint.id = 'skipRite'; skipHint.textContent = 'Click to skip'; document.body.append(skipHint);
 let riteAt = 0;
-const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
+const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], YogSothoth: [['gate', .55], ['whisper', .6]], Tsathoggua: [['ritual', .6], ['submerge', .55]], RhanTegoth: [['submerge', .8], ['ritual', .75]], Ithaqua: [['whisper', 1.3], ['whisper', .7]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
 scene.onRite = (beat, type, f, a) => {
   if (beat === 'start') {
     riteAt = performance.now(); document.body.classList.add('summoning'); document.body.dataset.rise = '1'; clearTimeout(riseTimer); holdCards(8000); duck(-9, 6800);
@@ -349,7 +386,7 @@ scene.onRite = (beat, type, f, a) => {
     scene.flare(C(f), 5.2);
   }
   if (beat === 'bolt') play('battle', .5, undefined, .9 + Math.random() * .3);
-  if (beat === 'roar') { play('roar', 1.2, undefined, type === 'KingInYellow' ? 1.15 : type === 'Cthulhu' ? .8 : .95); play(`sting-${f}`, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
+  if (beat === 'roar') { play('roar', 1.2, undefined, type === 'KingInYellow' ? 1.15 : type === 'Cthulhu' ? .8 : .95); sting(f, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
   if (beat === 'end') { document.body.classList.remove('summoning'); delete document.body.dataset.rise; holdCards(cineLeft() > 900 ? 900 : cineLeft()); }
 };
 const skipRite = (e: Event) => { if (scene.summoning && performance.now() - riteAt > 500) { e.preventDefault(); e.stopPropagation(); scene.skipRite(); holdCards(1100); } };
@@ -387,6 +424,7 @@ function highlights(): Map<string, string> {
   const f = 'faction' in p && p.faction ? p.faction : null;
   if (ui.sel) h.set(ui.sel, f ? FACTIONS[f].color : '#ffffff');
   for (const a of targets()) h.set(a, '#6fd08c');
+  for (const a of ui.aim ? ui.aim.areas : promptAreas(p)) if (a !== ui.sel || ui.aim) h.set(a, '#6fd08c');
   for (const m of ui.moves) h.set(m.to, '#c9aa6e');
   if (p.kind === 'retreat' && s.battle) for (const a of retreatDests(p.side)) h.set(a, '#6fd08c');
   if (p.kind === 'ghrothPlace') for (const a of M(s).areas) if (!h.has(a)) h.set(a, '#6fd08c55');
@@ -401,6 +439,9 @@ function clickArea(a: AreaId) {
     if (retreatDests(p.side).includes(a)) fleeTo(p.side, a);
     return;
   }
+  if (ui.aim) { const aim = ui.aim; if (!aim.areas.includes(a)) { ui.err = 'Choose one of the glowing Areas, or press Esc.'; return render(); } ui.aim = null; return aim.go(a); }
+  if (p?.kind === 'curseRetreat') { if (promptAreas(p).includes(a)) sendPained(p.units, a); return; }
+  if (p?.kind === 'howl') { if (promptAreas(p).includes(a)) { ui.retreat.howl = a; render(); } return; }
   if (ui.moving && ui.picked.size) {
     const ok = [...ui.picked].every((id) => reach(s!.units[id]).has(a));
     ui.err = '';
@@ -419,12 +460,12 @@ const labelEls = new Map<string, HTMLElement>();
 function syncLabels() {
   if (!s) { labelLayer.innerHTML = ''; labelEls.clear(); return; }
   const S = s, tg = targets(), p = activePrompt(S);
-  const dests = p?.kind === 'retreat' && S.battle ? retreatDests(p.side) : [];
+  const dests = ui.aim ? ui.aim.areas : p?.kind === 'retreat' && S.battle ? retreatDests(p.side) : promptAreas(p);
   for (const a of M(S).areas) {
     let el = labelEls.get(a);
     if (!el) { el = document.createElement('div'); el.dataset.area = a; labelLayer.append(el); labelEls.set(a, el); }
     const show = ui.sel === a || tg.has(a) || S.battle?.area === a || dests.includes(a as AreaId) || ui.moves.some((m) => m.to === a);
-    const cls = ['rl', show ? 'show' : '', ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : ''].join(' ');
+    const cls = ['rl', show ? 'show' : '', S.iceAge === a ? 'frozen' : '', ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : ''].join(' ');
     const html = `${S.desecrated.includes(a) ? '<span class="ds"></span>' : ''}<span class="an">${AREAS[a].name}</span>`;
     if (el.className !== cls) el.className = cls;
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -453,6 +494,8 @@ function render() {
   }
   paint('setup', () => '');
   const p = activePrompt(s);
+  if (p?.kind === 'nexus' && !ui.aim) ui.sel = p.area;
+  if (s.curse && p?.kind.startsWith('curse')) ui.sel = null;
   document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : ''].join(' ');
   const [left, right] = sides();
   paint('cartL', () => carts(left, p));
@@ -474,13 +517,13 @@ function render() {
 // ---------------------------------------------------------------- title
 
 function setup() {
-  const all: FactionId[] = ['GC', 'CC', 'BG', 'YS'];
+  const all = ALL;
   let hasSave = false; try { hasSave = !!localStorage.getItem(SAVE); } catch { /* ignore */ }
   const n = ui.setup.size;
   const begin = () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9), { highPriests: ui.priests, duel: n === 2 }); history = []; ui.handed = null; save(); render(); scene.home_(); };
   return `<div class="titleScreen">${onlineMenu()}
     <div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
-    <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); play('select'); render(); })}>
+    <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { if (ui.setup.has(f)) ui.setup.delete(f); else { if (ui.setup.size >= 4) ui.setup.delete([...ui.setup][0]); ui.setup.add(f); } play('select'); render(); })}>
       <img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>`).join('')}</div>
     <button class="option ${ui.priests ? 'on' : ''}" role="switch" aria-checked="${ui.priests}" ${on(() => { ui.priests = !ui.priests; try { localStorage.setItem('cw-priests', ui.priests ? 'on' : 'off'); } catch { /* ignore */ } play('select'); render(); })} ${tipOf(`<h4>High Priests</h4><p>Each faction gets one extra Cultist, cost 3.</p><p>${fmt(OATH_TEXT)}</p>`)}><i></i><b>High Priests</b><small>Optional rule · ${ui.priests ? 'on' : 'off'}</small></button>
     <div class="titleActions">
@@ -507,13 +550,14 @@ function carts(list: FactionId[], p: Prompt | undefined) {
   return list.map((f) => {
     const st = S.f[f], all = Object.values(S.units);
     const sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length, caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length;
+    const notes = [st.hibernating ? 'hibernating' : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
     const reqs = FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('');
     return `<button class="cart ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''}" aria-label="${FACTIONS[f].name}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}" ${on(() => inspect(f))}>
       <span class="cseal">${seal(f)}</span>
       <span class="ord">${ROMAN[order.indexOf(f)]}${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}</span>
-      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${st.power}" data-key="pw-${f}" data-float>${st.power}</b></span><span title="Doom">${glyph('doom')}<b data-num="${st.doom}" data-key="dm-${f}">${st.doom}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${held(S, f).length}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b>${st.elderSigns.length}</b></span>` : ''}</span>
+      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${st.power}" data-key="pw-${f}" data-float>${st.power}</b></span><span title="Doom">${glyph('doom')}<b data-num="${st.doom}" data-key="dm-${f}">${st.doom}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b>${st.elderSigns.length}</b></span>` : ''}</span>
       <span class="pips">${Array.from({ length: 6 }, (_, i) => `<i class="${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</span>
-      ${sub || caps || f === deciding ? `<span class="tags">${f === deciding ? '<em>deciding…</em> ' : ''}${sub ? `${sub} submerged` : ''}${sub && caps ? ' · ' : ''}${caps ? `${caps} captive${caps > 1 ? 's' : ''}` : ''}</span>` : ''}
+      ${sub || caps || f === deciding || notes.length ? `<span class="tags">${f === deciding ? '<em>deciding…</em> ' : ''}${sub ? `${sub} submerged` : ''}${sub && caps ? ' · ' : ''}${caps ? `${caps} captive${caps > 1 ? 's' : ''}` : ''}${(sub || caps) && notes.length ? ' · ' : ''}${notes.join(' · ')}</span>` : ''}
       <span class="reqdrop"><b>${FACTIONS[f].name} · Spellbook requirements ${st.reqsMet.length}/6</b><ul>${reqs}</ul></span></button>`;
   }).join('');
 }
@@ -647,11 +691,17 @@ function inspect(f: FactionId) {
 function toggleReqs() { ui.reqs = !ui.reqs; try { localStorage.setItem('cw-reqs', ui.reqs ? 'on' : 'off'); } catch { /* ignore */ } play('click', 0.5); render(); }
 /** How far along a requirement is, for those that can be counted. */
 function reqProgress(f: FactionId, id: string): string {
-  const S = s!, mine = held(S, f), areas = new Set(mapUnits(f).map((u) => u.loc));
+  const S = s!, mine = S.gates.filter((g) => g.controller && S.units[g.controller].faction === f), areas = new Set(mapUnits(f).map((u) => u.loc));
   const ocean = (g: { area: AreaId }) => AREAS[g.area].ocean;
   if (id === 'GC_OceanGates') return `Yours ${mine.filter(ocean).length}/3 · on the map ${S.gates.filter(ocean).length}/4`;
-  if (id === 'CC_Gates4Power15') return `Gates ${mine.length}/4 · Power ${S.f[f].power}/15`;
-  if (id === 'CC_Gates3Power12') return `Gates ${mine.length}/3 · Power ${S.f[f].power}/12`;
+  if (id === 'CC_Gates4Power15') return `Gates ${gateCount(S, f)}/4 · Power ${S.f[f].power}/15`;
+  if (id === 'CC_Gates3Power12') return `Gates ${gateCount(S, f)}/3 · Power ${S.f[f].power}/12`;
+  const world = S.gates.length + Object.values(S.units).filter((u) => u.type === 'YogSothoth' && isArea(u.loc)).length;
+  if (id === 'OW_Gates8') return `Gates on the map ${world}/8`;
+  if (id === 'OW_Gates12') return `Gates on the map ${world}/${S.seats.length <= 3 ? 10 : 12}`;
+  if (id === 'OW_EnemyGates') return `Areas ${S.gates.filter((g) => g.controller && S.units[g.controller].faction !== f && areas.has(g.area)).length}/2`;
+  if (id === 'WW_OtherPole' && S.f[f].start) return AREAS[S.f[f].start === 'Antarctica' ? 'ArcticOcean' : 'Antarctica'].name;
+  if (id === 'WW_AnyTime') return `Worth ${pl(Math.min(3, S.seats.filter((x) => x !== f && S.f[x].spellbooks.length === 6).length), 'Elder Sign')} now`;
   if (id.startsWith('BG_Areas')) return `Areas ${areas.size}/${id.slice(-1)}`;
   if (id === 'BG_ShareAll') { const foes = S.seats.filter((x) => x !== f); return `Enemies ${foes.filter((e) => mapUnits(e).some((u) => areas.has(u.loc))).length}/${foes.length}`; }
   return '';
@@ -685,17 +735,24 @@ const related: Partial<Record<UnitType, SpellbookId[]>> = {
   Ghoul: ['Necrophagy', 'ThousandYoung'], Fungi: ['Ghroth', 'ThousandYoung'],
   DarkYoung: ['RedSign', 'ThousandYoung'], ShubNiggurath: ['RedSign', 'BloodSacrifice', 'ThousandYoung'],
   Undead: ['Zingaya', 'ScreamingDead'], Byakhee: ['Shriek'],
+  Mutant: ['MillionFavoredOnes', 'TheyBreakThrough'], Abomination: ['DreadCurse', 'MillionFavoredOnes', 'TheyBreakThrough'], SpawnOfYog: ['DreadCurse', 'MillionFavoredOnes', 'TheyBreakThrough'],
+  Wizard: ['EnergyNexus'], SerpentMan: ['AncientSorcery'], Tsathoggua: ['DemandSacrifice', 'CaptureMonster', 'AncientSorcery'],
+  Wendigo: ['Howl', 'Cannibalism'], GnophKeh: ['Berserkergang'], Ithaqua: ['ArcticWind'],
   KingInYellow: ['ScreamingDead', 'ThirdEye'], Hastur: ['HeWhoMustNotBeNamed', 'ThirdEye'],
 };
 const cultBooks: Record<FactionId, SpellbookId[]> = {
   GC: ['Devolve', 'Dreams'], CC: [], BG: ['Frenzy', 'BloodSacrifice'], YS: ['Passion'],
+  OW: ['MillionFavoredOnes'], SL: ['CursedSlumber'], WW: ['Cannibalism'],
 };
 function traits(f: FactionId, t: UnitType) {
   const d = UNIT_DEFS[t], ft = FACTION_TEXT[f];
-  const goo = ft.goos.find(g => g.name === d.name.replace(/^Great /, ''));
-  const books = t === 'Acolyte' ? cultBooks[f] : t === 'HighPriest' ? cultBooks[f].filter((b) => b !== 'Devolve' && b !== 'Dreams') : related[t] ?? [];
+  const goo = (d.kind === 'goo' ? ft.goos.find(g => g.name.replace(/^The /, '') === d.name.replace(/^The |^Great /, '')) : undefined);
+  const books = t === 'Acolyte' ? cultBooks[f] : t === 'HighPriest' ? cultBooks[f].filter((b) => !['Devolve', 'Dreams', 'MillionFavoredOnes', 'Cannibalism'].includes(b)) : related[t] ?? [];
   const innate = [...(goo?.abilities ?? []), ...(t === 'HighPriest' ? [OATH_TEXT] : [])];
-  if (f === 'CC' || (f === 'BG' && d.kind === 'monster') || t === 'Cthulhu') innate.push(ft.ability);
+  if (f === 'CC' || (f === 'BG' && d.kind === 'monster') || t === 'Cthulhu' || (f === 'OW' && d.cost >= 3 && t !== 'HighPriest')) innate.push(ft.ability);
+  if (f === 'WW' && d.kind === 'cultist') innate.push(ft.goos[1].abilities[0]);
+  if (f === 'SL' && d.kind === 'monster') innate.push(ft.ability);
+  if (UNIT_COST_TEXT[t]) innate.unshift(UNIT_COST_TEXT[t]!);
   const combat = goo?.combat ?? (d.kind === 'cultist' && f !== 'BG' ? 'Combat: 0' : UNIT_COMBAT_TEXT[t] ?? `Combat: ${d.combat}`);
   return { goo, books, innate, combat };
 }
@@ -706,7 +763,7 @@ function scout(u: Unit, a: AreaId) {
     .filter(b => !['ThousandYoung', 'BloodSacrifice'].includes(b) || gooInPlay(f, 'ShubNiggurath'))
     .filter(b => b !== 'ThirdEye' || gooInPlay(f, 'Hastur'))
     .map(b => BOOK_TEXT[b]);
-  const abilities = [...innate, ...active].map(x => x.split(' (')[0]);
+  const abilities = [...innate.filter((x) => x !== UNIT_COST_TEXT[t]), ...active].map(x => x.split(' (')[0]);
   const prompt = activePrompt(S);
   const opponent = prompt && 'faction' in prompt && prompt.faction !== f ? prompt.faction : null;
   const group = t === 'Undead' || t === 'Byakhee';
@@ -715,7 +772,7 @@ function scout(u: Unit, a: AreaId) {
     : combatOf(S, f, a, opponent ?? f, omit, S.battle?.absorb);
   return `<b>${esc(name(u))}</b> · ${AREAS[a].name}
     <div style="color:${C(f)}">${FACTIONS[f].name} · ${S.f[f].power} Power</div>
-    <div>${group ? 'Group combat' : 'Combat'} ${combat} · Move ${f === 'CC' ? 2 : 1}</div>
+    <div>${group ? 'Group combat' : 'Combat'} ${combat} · Move ${hasAbility(S, f, 'CC') ? 2 : 1}</div>
     ${abilities.length ? '<div class="traits">' + abilities.map(esc).join(' · ') + '</div>' : ''}`;
 }
 function unitTip(u: Pick<Unit, 'faction' | 'type'> & { id?: string }, cost?: Order['cost']) {
@@ -724,7 +781,7 @@ function unitTip(u: Pick<Unit, 'faction' | 'type'> & { id?: string }, cost?: Ord
   const learned = s!.f[f].spellbooks;
   const kind = goo ? 'Great Old One' : d.kind === 'monster' ? 'Monster' : 'Cultist';
   const cards = books.map(b => `<p><span class="bookState">${learned.includes(b) ? 'Learned' : 'Unlock with a Spellbook'}</span>${fmt(BOOK_TEXT[b])}</p>`).join('');
-  return `<h4>${esc(d.name)}</h4><div class="rc">${FACTIONS[f].name} · ${kind} · ${cost ?? d.cost} Power${u.id && s!.gates.some(g => g.controller === u.id) ? ' · controls a Gate' : ''}</div>
+  return `<h4>${esc(d.name)}</h4><div class="rc">${FACTIONS[f].name} · ${kind} · ${cost ?? (UNIT_COST_TEXT[u.type] ? summonCost(s!, f, u.type) : d.cost)} Power${u.id && s!.gates.some(g => g.controller === u.id) ? ' · controls a Gate' : ''}</div>
     <p>${fmt(combat)}</p>${[...(goo ? [goo.awaken] : []), ...innate].map(x => `<p>${fmt(x)}</p>`).join('')}${cards}`;
 }
 function roster(a: AreaId, f: FactionId, mine: boolean) {
@@ -757,9 +814,9 @@ function folio(p: Prompt | undefined) {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const pending = ui.moving ? new Set([...ui.moves.map((m) => m.unit), ...ui.picked]).size : 0;
-  if (p.kind !== 'action') return folioHead(f, 'Decision') + `<p class="ctx">${decisionText(p)}</p>`;
+  if (!acting(p)) return folioHead(f, 'Decision') + `<p class="ctx">${decisionText(p)}</p>`;
   const st = S.f[f];
-  const status = S.turnState.mainDone ? 'Action taken: end your turn' : S.turnState.chained ? 'Bonus Action' : st.spellbooks.length === 6 ? 'Take one Action · Battle is Unlimited' : 'Take one Action';
+  const status = p.kind === 'nexus' ? 'Energy Nexus: one Action from here, before the Battle' : S.turnState.mainDone ? 'Action taken: end your turn' : S.turnState.chained ? 'Bonus Action' : st.spellbooks.length === 6 ? 'Take one Action · Battle is Unlimited' : 'Take one Action';
   const a = ui.sel;
   if (!a) return folioHead(f, status, pending) + `<h3 class="ft">Your armies <small>Tab cycles</small></h3>` + armies(f);
   const g = S.gates.find((q) => q.area === a), owner = g?.controller ? S.units[g.controller].faction : null;
@@ -768,9 +825,13 @@ function folio(p: Prompt | undefined) {
 function decisionText(p: Prompt): string {
   const S = s!;
   switch (p.kind) {
-    case 'chooseCaptive': return `Choose which of your Units in ${AREAS[p.area].name} ${({ capture: 'is captured', dreams: 'is replaced through Dreams', zingaya: 'becomes Undead through Zingaya', avatar: 'swaps places with Shub-Niggurath through Avatar' } as Record<string, string>)[p.reason]}.`;
+    case 'chooseCaptive': return `Choose which of your Units in ${AREAS[p.area].name} ${({ capture: 'is captured', dreams: 'is replaced through Dreams', zingaya: 'becomes Undead through Zingaya', avatar: 'swaps places with Shub-Niggurath through Avatar', captureMonster: 'is captured by Tsathoggua' } as Record<string, string>)[p.reason]}.`;
     case 'ghrothPlace': return `"${BOOK_TEXT.Ghroth.split('. ').slice(-1)[0]}" Click any Area, then choose whose Acolyte appears there.`;
     case 'bloodSacrifice': return fmt(BOOK_TEXT.BloodSacrifice);
+    case 'setup': return p.faction === 'WW' ? 'Choose your starting Area: one of the two poles.' : 'Choose your starting Area: any Area without another faction.';
+    case 'deathBelow': return `${fmt(FACTION_TEXT.SL.ability)} Click an Area for your ${UNIT_DEFS[p.unit].name}.`;
+    case 'serpentReturn': return 'Ancient Sorcery ends: the Serpent Man returns to any Area you click.';
+    case 'curseRetreat': return `Dread Curse: choose where the Pained Units in ${AREAS[S.curse!.area].name} flee.`;
     case 'loseAcolytes': return `Ghroth: eliminate ${pl(p.count, 'Cultist')}. Pick them below or on the board.`;
     default: return S.battle ? `Battle of ${AREAS[S.battle.area].name}` : '';
   }
@@ -778,18 +839,24 @@ function decisionText(p: Prompt): string {
 
 // ---------------------------------------------------------------- the Order Bar (bottom-centre)
 
-type Order = { title: string; icon: string; cost: number | string | null; cmd: Command; cls?: string; preview?: string; reason?: string; key?: string };
+type Order = { title: string; icon: string; cost: number | string | null; cmd: Command; cls?: string; preview?: string; reason?: string; key?: string; text?: string; aim?: { say: string; areas: AreaId[]; make: (a: AreaId) => Command } };
 function medallion(o: Order, n: number, f: FactionId) {
-  const text = CORE[o.cmd.type] ?? fullFor(o.title);
+  const text = o.text ?? CORE[o.cmd.type] ?? fullFor(o.title);
   const off = !!o.reason;
   const detail = o.cmd.type === 'summon'
     ? unitTip({ type: o.cmd.unit, faction: f }, o.cost) + (off ? `<p class="why">${esc(o.reason!)}</p>` : '')
     : riteHtml(o.title, o.cost, text, o.preview ?? '', o.reason ?? '');
   const spend = !off && typeof o.cost === 'number' ? `data-spend="${o.cost}"` : '';
-  return `<button ${spend} class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
+  return `<button ${spend} class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => o.aim ? takeAim(f, o) : chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
     <span class="sock">${o.icon}</span>${o.cost !== null && o.cost !== '' ? `<span class="cb">${typeof o.cost === 'number' ? o.cost : '·'}</span>` : ''}${off ? '' : `<span class="hk">${n}</span>`}<span class="lb">${esc(o.title)}</span></button>`;
 }
 const iconFor = (t: string, f: FactionId, piece?: UnitType) => piece ? `<img class="pc" src="./units/${face(f, piece)}.webp" alt="">` : actionMark(t) === 'gate' ? medal('build') : glyph(actionMark(t));
+/** Start choosing an Area for an order. */
+function takeAim(f: FactionId, o: Order) {
+  const aim = o.aim!;
+  ui.aim = { title: o.title, say: aim.say, areas: aim.areas, go: (a) => send(f, aim.make(a)) }; ui.err = ''; ui.moving = false; ui.picked.clear(); play('select', 0.6); render();
+}
+const aimBar = () => `<p class="ctx"><b>${esc(ui.aim!.title)}</b> · ${ui.aim!.say}</p>${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}<div class="meds"><button class="med" ${on(() => { ui.aim = null; ui.err = ''; render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">Cancel</span></button></div>`;
 function battleOdds(f: FactionId, a: AreaId, e: FactionId) {
   const m = combatOf(s!, f, a, e), t = combatOf(s!, e, a, f);
   const ev = (n: number) => `<b>${(n / 6).toFixed(1)}</b> Kill · <b>${(n / 3).toFixed(1)}</b> Pain`;
@@ -806,37 +873,49 @@ function buildOrders(f: FactionId) {
       && (!['battle', 'capture', 'dreams'].includes(o.cmd.type) || (a && unitsAt(a, (o.cmd as { enemy: FactionId }).enemy).length > 0))
       && (o.cmd.type !== 'dreams' || S.f[f].spellbooks.includes('Dreams'))) off.push({ ...o, reason: r.error.charAt(0).toUpperCase() + r.error.slice(1) });
   };
+  /** An order that asks for an Area next: offered when at least one Area would do. */
+  const aimed = (list: Order[], o: Omit<Order, 'cmd'>, say: string, make: (x: AreaId) => Command) => {
+    const areas = M(S).areas.filter((x) => apply(S, f, make(x)).ok);
+    if (areas.length) list.push({ ...o, cmd: make(areas[0]), aim: { say, areas, make } });
+  };
+  const ice = a ? iceTax(S, f, [a]) : 0; // Ice Age: 1 more for an Action that ends here
   if (a) {
     if (unitsAt(a, f).length && S.f[f].power > 0 && !S.turnState.mainDone) here.push({ title: 'Move', icon: glyph('move'), cost: '1 per Unit', cmd: { type: 'move', moves: [] }, key: 'move' });
-    add(here, { title: 'Recruit Cultist', icon: iconFor('Recruit', f, 'Acolyte'), cost: 1, cmd: { type: 'recruit', area: a } });
-    if (S.opts?.highPriests) add(here, { title: 'Recruit High Priest', icon: iconFor('Recruit', f, 'HighPriest'), cost: 3, cmd: { type: 'recruit', area: a, unit: 'HighPriest' } });
-    add(here, { title: 'Build Gate', icon: medal('build'), cost: 3, cmd: { type: 'buildGate', area: a } });
-    const ty = S.f[f].spellbooks.includes('ThousandYoung') && gooInPlay(f, 'ShubNiggurath') ? 1 : 0;
+    add(here, { title: 'Recruit Cultist', icon: iconFor('Recruit', f, 'Acolyte'), cost: 1 + ice, cmd: { type: 'recruit', area: a } });
+    if (S.opts?.highPriests) add(here, { title: 'Recruit High Priest', icon: iconFor('Recruit', f, 'HighPriest'), cost: 3 + ice, cmd: { type: 'recruit', area: a, unit: 'HighPriest' } });
+    add(here, { title: 'Build Gate', icon: medal('build'), cost: 3 + ice, cmd: { type: 'buildGate', area: a } });
     for (const t of FACTIONS[f].units) {
       const d = UNIT_DEFS[t];
-      if (d.kind === 'monster') add(here, { title: `Summon ${d.name}`, icon: iconFor('Summon', f, t), cost: Math.max(0, d.cost - ty), cmd: { type: 'summon', unit: t, area: a } });
+      if (d.kind === 'monster') add(here, { title: `Summon ${d.name}`, icon: iconFor('Summon', f, t), cost: summonCost(S, f, t) + ice, cmd: { type: 'summon', unit: t, area: a } });
       if (d.kind === 'goo') {
         const sac = mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist').sort((x, y) => Number(S.gates.some((q) => q.controller === x.id)) - Number(S.gates.some((q) => q.controller === y.id))).slice(0, 2).map((u) => u.id);
-        add(here, { title: `Awaken ${d.name}`, icon: iconFor('Awaken', f, t), cost: t === 'Cthulhu' && S.f[f].awakened.Cthulhu ? 4 : d.cost, cmd: { type: 'awaken', unit: t, area: a, sacrifice: t === 'ShubNiggurath' ? sac : undefined }, cls: 'gold' });
+        add(here, { title: `Awaken ${d.name}`, icon: iconFor('Awaken', f, t), cost: (S.f[f].awakened[t] && (t === 'Cthulhu' || (t === 'Tsathoggua' && hasAbility(S, f, 'GC'))) ? 4 : d.cost) + ice, cmd: { type: 'awaken', unit: t, area: a, sacrifice: t === 'ShubNiggurath' ? sac : undefined }, cls: 'gold' });
       }
     }
     for (const e of enemies) {
-      add(here, { title: `Battle ${FACTIONS[e].name}`, icon: glyph('battle'), cost: 1, cmd: { type: 'battle', area: a, enemy: e }, cls: 'red', preview: battleOdds(f, a, e), key: 'battle' });
-      add(here, { title: `Capture ${FACTIONS[e].name} Cultist`, icon: glyph('capture'), cost: 1, cmd: { type: 'capture', area: a, enemy: e } });
-      add(here, { title: `Dreams on ${FACTIONS[e].name}`, icon: medal('Dreams'), cost: 2, cmd: { type: 'dreams', area: a, enemy: e } });
-      add(here, { title: `Zingaya on ${FACTIONS[e].name}`, icon: medal('Zingaya'), cost: 1, cmd: { type: 'zingaya', area: a, enemy: e } });
+      add(here, { title: `Battle ${FACTIONS[e].name}`, icon: glyph('battle'), cost: 1 + ice, cmd: { type: 'battle', area: a, enemy: e }, cls: 'red', preview: battleOdds(f, a, e), key: 'battle' });
+      add(here, { title: `Capture ${FACTIONS[e].name} Cultist`, icon: glyph('capture'), cost: 1 + ice, cmd: { type: 'capture', area: a, enemy: e } });
+      add(here, { title: `Dreams on ${FACTIONS[e].name}`, icon: medal('Dreams'), cost: 2 + ice, cmd: { type: 'dreams', area: a, enemy: e } });
+      add(here, { title: `Zingaya on ${FACTIONS[e].name}`, icon: medal('Zingaya'), cost: 1 + ice, cmd: { type: 'zingaya', area: a, enemy: e } });
     }
+    for (const e of enemies) add(here, { title: `Capture Monster: ${FACTIONS[e].name}`, icon: medal('CaptureMonster'), cost: 1 + ice, cmd: { type: 'captureMonster', area: a, enemy: e } });
+    const mover = unitsAt(a, f).filter((u) => UNIT_DEFS[u.type].cost >= 3).sort((x, y) => UNIT_DEFS[x.type].cost - UNIT_DEFS[y.type].cost);
+    if (hasAbility(S, f, 'OW')) for (const u of new Map(mover.map((x) => [x.type, x])).values())
+      aimed(here, { title: `The Beyond One: ${UNIT_DEFS[u.type].name}`, icon: medal('BeyondOne'), cost: 1, cls: 'gold' }, `click where the ${UNIT_DEFS[u.type].name} carries this Gate`, (x) => ({ type: 'beyondOne', unit: u.id, to: x }));
+    const serpent = unitsAt(a, f).find((u) => u.type === 'SerpentMan');
+    if (serpent) for (const e of enemies) add(here, { title: `Ancient Sorcery: ${FACTIONS[e].name}`, icon: medal('AncientSorcery'), cost: 1, cmd: { type: 'ancientSorcery', unit: serpent.id, faction: e }, preview: `<p>You would borrow: ${fmt(FACTION_TEXT[e].ability)}</p>` });
+    add(here, { title: 'Cursed Slumber', icon: medal('CursedSlumber'), cost: 1, cmd: { type: 'cursedSlumber', area: a } });
     for (const x of S.seats) add(here, { title: `Avatar: ${FACTIONS[x].name}`, icon: medal('heart'), cost: 1, cmd: { type: 'avatar', area: a, faction: x } });
     const holders = unitsAt(a, f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist' || (u.type === 'DarkYoung' && S.f[f].spellbooks.includes('RedSign')));
     const kinds = [...new Map(holders.map((u) => [u.type, u])).values()];
     for (const u of kinds) add(here, { title: kinds.length > 1 ? `Control Gate with ${UNIT_DEFS[u.type].name}` : 'Control Gate', icon: medal('gate'), cost: null, cmd: { type: 'controlGate', area: a, unit: u.id } });
     const leaving = S.gates.find((q) => q.area === a);
     add(here, { title: 'Abandon Gate', icon: medal('gate'), cost: null, cmd: { type: 'abandonGate', area: a }, preview: leaving ? `<p class="why">The Gate in ${AREAS[a].name} will be uncontrolled.</p>` : '' });
-    add(here, { title: 'Shriek of the Byakhee', icon: medal('Shriek'), cost: 1, cmd: { type: 'shriek', byakhee: mapUnits(f).filter((u) => u.type === 'Byakhee' && u.loc !== a).map((u) => u.id), to: a } });
+    add(here, { title: 'Shriek of the Byakhee', icon: medal('Shriek'), cost: 1 + ice, cmd: { type: 'shriek', byakhee: mapUnits(f).filter((u) => u.type === 'Byakhee' && u.loc !== a).map((u) => u.id), to: a } });
     const king = mapUnits(f).find((u) => u.type === 'KingInYellow');
-    if (king) add(here, { title: 'The Screaming Dead', icon: medal('ScreamingDead'), cost: 1, cmd: { type: 'screamingDead', to: a, undead: unitsAt(king.loc, f).filter((u) => u.type === 'Undead').map((u) => u.id) } });
-    add(here, { title: 'He Who Must Not Be Named', icon: medal('HeWhoMustNotBeNamed'), cost: 1, cmd: { type: 'heWhoMustNotBeNamed', to: a } });
-    add(here, { title: 'Cthulhu rises', icon: medal('wave'), cost: 0, cmd: { type: 'unsubmerge', area: a }, cls: 'gold' });
+    if (king) add(here, { title: 'The Screaming Dead', icon: medal('ScreamingDead'), cost: 1 + ice, cmd: { type: 'screamingDead', to: a, undead: unitsAt(king.loc, f).filter((u) => u.type === 'Undead').map((u) => u.id) } });
+    add(here, { title: 'He Who Must Not Be Named', icon: medal('HeWhoMustNotBeNamed'), cost: 1 + ice, cmd: { type: 'heWhoMustNotBeNamed', to: a } });
+    add(here, { title: 'Cthulhu rises', icon: medal('wave'), cost: 0 + ice, cmd: { type: 'unsubmerge', area: a }, cls: 'gold' });
     if (f === 'GC' && S.f.GC.spellbooks.includes('Devolve')) {
       const ac = unitsAt(a, 'GC').filter((u) => u.type === 'Acolyte').sort((x, y) => Number(S.gates.some((q) => q.controller === x.id)) - Number(S.gates.some((q) => q.controller === y.id)))[0];
       if (ac) add(here, { title: 'Devolve', icon: medal('Devolve'), cost: null, cmd: { type: 'devolve', units: [ac.id] } });
@@ -847,6 +926,19 @@ function buildOrders(f: FactionId) {
   const third = S.f[f].spellbooks.includes('ThirdEye') && gooInPlay(f, 'Hastur') ? 1 : 2;
   if (f === 'YS') add(anywhere, { title: 'Desecrate', icon: glyph('ritual'), cost: third, cmd: { type: 'desecrate' } });
   for (const t of ['Undead', 'Byakhee', 'Acolyte'] as UnitType[]) add(anywhere, { title: `Desecrate (gain ${UNIT_DEFS[t].name})`, icon: glyph('ritual'), cost: third, cmd: { type: 'desecrate', gain: t } });
+  if (f === 'OW' && S.f.OW.spellbooks.includes('DreadCurse')) {
+    const n = mapUnits('OW').filter((u) => u.type === 'Abomination' || u.type === 'SpawnOfYog').length, dice = S.opts?.duel ? Math.ceil(n / 2) : n;
+    aimed(anywhere, { title: 'Dread Curse of Azathoth', icon: medal('DreadCurse'), cost: 2, cls: 'red', preview: `<p>You would roll ${pl(dice, 'die').replace('dies', 'dice')}.</p>` }, `click an Area with enemy Units · ${dice} Combat ${dice === 1 ? 'die' : 'dice'}`, (x) => ({ type: 'dreadCurse', area: x }));
+  }
+  if (S.slumber && f === 'SL') aimed(anywhere, { title: 'Cursed Slumber: wake the Gate', icon: medal('CursedSlumber'), cost: 1 }, 'click an Area without a Gate', (x) => ({ type: 'wakeSlumber', area: x }));
+  if (f === 'WW') aimed(anywhere, { title: 'Ice Age', icon: medal('IceAge'), cost: 1 }, 'click the Area to freeze', (x) => ({ type: 'iceAge', area: x }));
+  add(anywhere, { title: 'Lethargy', icon: medal('Lethargy'), cost: 0, cmd: { type: 'lethargy' } });
+  const reqText = (id: string) => `Spellbook requirement: ${FACTIONS.SL.reqs.find((x) => x.id === id)!.text}`;
+  add(anywhere, { title: 'Give 1 Power to everyone', icon: glyph('book'), cost: 3, cmd: { type: 'bargain', which: 'give1' }, text: reqText('SL_Give1') });
+  add(anywhere, { title: 'Take 1 Power from everyone', icon: glyph('book'), cost: 3, cmd: { type: 'bargain', which: 'drain1' }, text: reqText('SL_Drain1') });
+  for (const e of enemies) add(anywhere, { title: `Give 3 Power to ${FACTIONS[e].name}`, icon: glyph('book'), cost: 3, cmd: { type: 'bargain', which: 'give3', faction: e }, text: reqText('SL_Give3') });
+  add(anywhere, { title: 'Hibernate', icon: medal('Hibernate'), cost: 0, cmd: { type: 'hibernate' } });
+  add(anywhere, { title: 'Sacrifice Ithaqua', icon: glyph('kill'), cost: 0, cmd: { type: 'sacrificeIthaqua' }, text: 'Two-player games (Action): Sacrifice Ithaqua to earn the Spellbook for "Another Faction has six Faction Spellbooks".' });
   add(anywhere, { title: 'The Thousand Forms', icon: medal('ThousandForms'), cost: 0, cmd: { type: 'thousandForms' } });
   add(anywhere, { title: 'Ghroth', icon: medal('Ghroth'), cost: 2, cmd: { type: 'ghroth' } });
   add(anywhere, { title: 'Pay 4 Power', icon: glyph('book'), cost: 4, cmd: { type: 'payForSpellbook', amount: 4 } });
@@ -861,11 +953,12 @@ function orders(p: Prompt | undefined): string {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const err = ui.err ? `<p class="err">${esc(ui.err)}</p>` : '';
-  if (p.kind !== 'action') return decisionOrders(p, f, err);
+  if (ui.aim) return aimBar();
+  if (!acting(p)) return decisionOrders(p, f, err);
   if (ui.moving) return marchBar(f, err);
   const { here, anywhere, off } = buildOrders(f);
   let n = 1;
-  const ctx = S.turnState.mainDone ? 'Action taken. End your turn with the seal (Space).' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : 'Click a unit to move · Select an Area for actions · WASD pans';
+  const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? 'Action taken. End your turn with the seal (Space).' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : 'Click a unit to move · Select an Area for actions · WASD pans';
   const blocked = ui.sel && unitsAt(ui.sel, f).length && off.some(o => o.cmd.type === 'battle' && o.reason?.includes('1 Combat die'));
   const guarded = off.find((o) => o.cmd.type === 'capture' && o.reason?.includes('protects'));
   const hint = guarded && !blocked ? `Capture blocked: ${guarded.reason!.charAt(0).toLowerCase() + guarded.reason!.slice(1)}. Only a Great Old One can capture past a Monster.` : blocked ? 'Battle needs 1 Combat die here.' + (here.some(o => o.cmd.type === 'capture') ? ' You can Capture instead.' : '') : ctx;
@@ -873,25 +966,37 @@ function orders(p: Prompt | undefined): string {
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
   return `<p class="ctx">${hint}</p>${err}<div class="meds">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; render(); })} title="Show actions you cannot take now, with the reason (hold Alt)">Unavailable (${off.length})</button>` : ''}</div>`;
 }
+/** Power for the planned march: Units beside Ithaqua ride the Arctic Wind for free, an Ice Age costs 1 more. */
+function marchCost(f: FactionId) {
+  const S = s!, wind = S.f[f].spellbooks.includes('ArcticWind') ? ui.moves.find((m) => S.units[m.unit].type === 'Ithaqua') : undefined;
+  const paid = ui.moves.filter((m) => m === wind || !wind || m.to !== wind.to || S.units[m.unit].loc !== S.units[wind.unit].loc).length;
+  return paid + (ui.moves.length ? iceTax(S, f, ui.moves.map((m) => m.to)) : 0);
+}
 function marchBar(f: FactionId, err: string) {
-  const S = s!, power = S.f[f].power, pending = new Set([...ui.moves.map((m) => m.unit), ...ui.picked]).size;
+  const S = s!, power = S.f[f].power, flight = hasAbility(S, f, 'CC'), pending = marchCost(f) + [...ui.picked].filter((id) => !ui.moves.some((m) => m.unit === id)).length;
   const from = ui.sel ? AREAS[ui.sel].name : 'your armies';
   const abandoned = S.gates.filter((g) => ui.moves.some((m) => m.unit === g.controller)).map((g) => `<p class="err">The Gate in ${AREAS[g.area].name} will be uncontrolled.</p>`).join('');
   const ok = !ui.picked.size && ui.moves.length && legal(f, { type: 'move', moves: ui.moves });
   if (!ui.moves.length && ui.sel) { // nothing planned yet: the Area's other Actions (Battle, Capture...) stay within reach
     let n = 1;
     const others = buildOrders(f).here.filter((o) => o.cmd.type !== 'move');
-    return `<p class="ctx">${from} · click a glowing Area to march there (${f === 'CC' ? 'Flight: up to 2 Areas' : 'adjacent'}, 1 Power per unit)${others.length ? ', or take another Action here' : ''}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}
+    return `<p class="ctx">${from} · click a glowing Area to march there (${flight ? 'Flight: up to 2 Areas' : 'adjacent'}, 1 Power per unit)${others.length ? ', or take another Action here' : ''}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}
       <div class="meds"><span class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></span>${others.length ? '<i class="rule"></i>' : ''}${others.map((o) => medallion(o, n++, f)).join('')}
       <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">Cancel</span></button></div>`;
   }
-  return `<p class="ctx">${from} · ${f === "CC" ? "Flight up to 2 Areas" : "1 adjacent Area"} · 1 Power per unit · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}
+  return `<p class="ctx">${from} · ${flight ? "Flight up to 2 Areas" : "1 adjacent Area"} · 1 Power per unit · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}
     <div class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('') || '<span class="muted">No Units picked</span>'}</span>
-    ${ok ? `<button class="med gold" data-hk="1" ${on(() => send(f, { type: 'move', moves: ui.moves }))}><span class="sock">${glyph('move')}</span><span class="hk">↵</span><span class="lb">Confirm march (${ui.moves.length} Power)</span></button>` : ''}
+    ${ok ? `<button class="med gold" data-hk="1" ${on(() => send(f, { type: 'move', moves: ui.moves }))}><span class="sock">${glyph('move')}</span><span class="hk">↵</span><span class="lb">Confirm march (${marchCost(f)} Power)</span></button>` : ''}
     <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.moves = []; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">${ui.moves.length ? 'Cancel' : 'Area actions'}</span></button></div>`;
 }
 function pickRow(us: Unit[]) {
-  return `<div class="ports pickRow">${us.map((u) => `<button class="port ${ui.picked.has(u.id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => { ui.err = ''; ui.picked.has(u.id) ? ui.picked.delete(u.id) : ui.picked.add(u.id); render(); })} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${isArea(u.loc) ? AREAS[u.loc].name : ''}</span></button>`).join('')}</div>`;
+  return `<div class="ports pickRow">${us.map((u) => `<button class="port ${ui.picked.has(u.id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => { ui.err = ''; ui.picked.has(u.id) ? ui.picked.delete(u.id) : ui.picked.add(u.id); render(); })} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${isArea(u.loc) ? AREAS[u.loc].name : u.loc === 'slumber' ? 'Slumbering' : ''}</span></button>`).join('')}</div>`;
+}
+/** Dread Curse: send the picked Units, or everyone, to an Area. */
+function sendPained(units: string[], a: AreaId) {
+  const some = units.filter((id) => ui.picked.has(id));
+  for (const id of some.length ? some : units) ui.retreat[id] = a;
+  ui.picked.clear(); play('click', 0.6); render();
 }
 function choice(label: string, fn: () => void, icon = '', cls = '', tip = '') {
   return `<button class="med ${cls}" ${on(fn)} ${tipOf(tip)}><span class="sock">${icon || glyph('book')}</span><span class="lb">${label}</span></button>`;
@@ -900,7 +1005,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
   const S = s!;
   switch (p.kind) {
     case 'chooseCaptive': {
-      const us = unitsAt(p.area, f).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
+      const us = unitsAt(p.area, f).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'captureMonster' ? UNIT_DEFS[u.type].kind === 'monster' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
       if (us.length === 1) { const only = us[0].id; queueMicrotask(() => send(f, { type: 'chooseCaptive', unit: only })); }
       return `<p class="ctx">${decisionText(p)}</p>${err}<div class="ports pickRow">${us.map((u) => `<button class="port" ${on(() => send(f, { type: 'chooseCaptive', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${esc(name(u))}</span></button>`).join('')}</div>`;
     }
@@ -909,7 +1014,11 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
       return `<p class="ctx">${decisionText(p)}</p>${err}<div class="meds">${ui.sel ? owners.map((x) => choice(`${FACTIONS[x].name} Acolyte into ${AREAS[ui.sel!].name}`, () => send(f, { type: 'ghrothPlace', owner: x, area: ui.sel! }), `<img class="pc" src="./units/${x}-Acolyte.webp" alt="">`)).join('') : ''}</div>`;
     }
     case 'bloodSacrifice': return `<p class="ctx">${decisionText(p)}</p>${err}<div class="ports pickRow">${mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist').map((u) => `<button class="port" ${on(() => send(f, { type: 'bloodSacrifice', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${AREAS[u.loc as AreaId].name}</span></button>`).join('')}</div><div class="meds">${choice('Decline', () => send(f, { type: 'bloodSacrifice', unit: null }), glyph('undo'))}</div>`;
-    case 'loseAcolytes': return `<p class="ctx">${decisionText(p)} (${ui.picked.size}/${p.count})</p>${err}` + pickRow(mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist'));
+    case 'loseAcolytes': return `<p class="ctx">${decisionText(p)} (${ui.picked.size}/${p.count})</p>${err}` + pickRow(Object.values(S.units).filter((u) => u.faction === f && UNIT_DEFS[u.type].kind === 'cultist' && (isArea(u.loc) || u.loc === 'slumber')));
+    case 'setup': return `<p class="ctx">${ui.sel && p.areas.includes(ui.sel) ? `Start in ${AREAS[ui.sel].name}?` : decisionText(p)}</p>${err}<div class="meds">${ui.sel && p.areas.includes(ui.sel) ? choice(`Begin in ${AREAS[ui.sel].name}`, () => send(f, { type: 'setup', area: ui.sel! }), medal('gate'), 'gold') : ''}</div>`;
+    case 'deathBelow': case 'serpentReturn': { const open = promptAreas(p), a = ui.sel && open.includes(ui.sel) ? ui.sel : null, t: UnitType = p.kind === 'deathBelow' ? p.unit : 'SerpentMan';
+      return `<p class="ctx">${p.kind === 'deathBelow' ? 'Death From Below: click an Area holding one of your Units' : decisionText(p)}</p>${err}<div class="meds">${a ? choice(`Place ${UNIT_DEFS[t].name} in ${AREAS[a].name}`, () => send(f, { type: 'placeFree', area: a }), `<img class="pc" src="./units/${t}.webp" alt="">`, 'gold') : ''}${p.kind === 'deathBelow' ? choice('Decline', () => send(f, { type: 'skip' }), glyph('undo')) : ''}</div>`; }
+    case 'curseRetreat': return `<p class="ctx">${decisionText(p)} Click an Area to send them all, or pick single Units first.</p>${err}<div class="ports pickRow">${p.units.map((id) => { const u = S.units[id]; return `<button class="port ${ui.picked.has(id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => toggle(id))}><img src="${art(u)}" alt=""><span class="to">${ui.retreat[id] ? AREAS[ui.retreat[id]].name : '?'}</span></button>`; }).join('')}</div>`;
     default: return '';
   }
 }
@@ -954,12 +1063,15 @@ function sealZone(p: Prompt | undefined): string {
   const st = S.f[f];
   const undoBtn = room ? '' : `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
   let main = '', side = '';
-  if (p.kind === 'action') {
+  if (p.kind === 'nexus') main = sealButton('<b>Fight</b>', 'Space', () => send(f, { type: 'skip' }), C(f));
+  else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
+  else if (p.kind === 'action') {
     main = !ui.moving && legal(f, { type: 'endTurn' })
       ? sealButton('<b>End<br>Turn</b>', 'Space', () => send(f, { type: 'endTurn' }), C(f))
       : nextUp(f);
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
       + (st.elderSigns.length ? B(glyph('sign') + 'Peek Elder Signs', () => privateSigns(f), 'plaque sm') + B('Reveal Elder Signs', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'plaque sm') : '')
+      + anytime(room ? [f] : S.seats, f)
       + oaths(room ? [f] : S.seats)
       + (S.opts?.duel ? '' : `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass · lose ${st.power} Power</button>`);
   } else if (p.kind === 'loseAcolytes') {
@@ -986,25 +1098,42 @@ function overlay(p: Prompt | undefined): string {
     case 'direction': return decree(f, 'You are First Player', 'Choose the direction of play for this turn.', `<div class="dchoices">${B('↻ Clockwise', () => send(f, { type: 'direction', dir: 1 }), 'wax')}${B('↺ Counter-clockwise', () => send(f, { type: 'direction', dir: -1 }), 'wax')}</div>`);
     case 'firstPlayerTie': return decree(f, 'Tie for First Player', 'You held the token: choose who goes first.', `<div class="dchoices">${p.tied.map((x) => B(FACTIONS[x].name, () => send(f, { type: 'chooseFirst', faction: x }), 'wax')).join('')}</div>`);
     case 'ritual': {
-      const cost = S.ritual.instantDeath ? 10 : S.ritual.track[S.ritual.pos];
-      const gates = held(S, f).length;
+      const cost = ritualCostFor(S, f), printed = S.ritual.instantDeath ? 10 : S.ritual.track[S.ritual.pos];
+      const gates = gateCount(S, f), dragon = unspent(S, f, 'DragonDescending');
       const goos = Object.values(S.units).filter((u) => u.faction === f && UNIT_DEFS[u.type].kind === 'goo' && (isArea(u.loc) || u.loc === 'submerged')).length;
-      const death = cost === 10 && !S.ritual.instantDeath;
+      const death = printed === 10 && !S.ritual.instantDeath;
       return decree(f, 'Ritual of Annihilation', `Pay ${cost} of your ${S.f[f].power} Power: gain ${gates} Doom (1 per controlled Gate) and ${pl(goos, 'Elder Sign')} (1 per Great Old One in play). ${S.ritual.instantDeath ? 'Instant Death is active.' : `The next Ritual will cost ${S.ritual.track[S.ritual.pos + 1] ?? 'Instant Death'}.`}${death ? ' This Ritual triggers INSTANT DEATH: the game ends after this Doom Phase.' : ''}`,
-        `<div class="dchoices">${S.f[f].power >= cost ? `<button class="wax red" ${hold(() => send(f, { type: 'ritual', perform: true }), 700)}>Hold to perform the Ritual</button>` : '<span class="err">Not enough Power</span>'}${oaths([f])}${B('Not this turn', () => send(f, { type: 'ritual', perform: false }), 'wax ghost')}</div>`);
+        `<div class="dchoices">${S.f[f].power >= cost ? `<button class="wax red" ${hold(() => send(f, { type: 'ritual', perform: true }), 700)}>Hold to perform the Ritual</button>${dragon ? `<button class="wax red" ${hold(() => send(f, { type: 'ritual', perform: true, descend: true }), 700)} ${tipOf(riteHtml('Dragon Descending', null, BOOK_TEXT.DragonDescending))}>Hold: with Dragon Descending (${gates * 2} Doom)</button>` : ''}` : '<span class="err">Not enough Power</span>'}${oaths([f])}${B('Not this turn', () => send(f, { type: 'ritual', perform: false }), 'wax ghost')}</div>`);
     }
     case 'oath': return decree(f, 'Unspeakable Oath', `${fmt(OATH_TEXT)}<br><br>${p.when === 'gather' ? 'Gather Power: swear now, before the Minimum Power Rule is checked?' : 'The Action phase is about to end. Swear now to keep acting?'}`,
       `<div class="dchoices">${B('Sacrifice for 2 Power', () => send(f, { type: 'oath' }), 'wax red')}${B('Keep the High Priest', () => send(f, { type: 'oath', use: false }), 'wax ghost')}</div>`);
+    case 'ascend': return decree(f, 'Dragon Ascending', `${fmt(BOOK_TEXT.DragonAscending)}<br><br>You have ${S.f[f].power} Power. This is the last moment before the First Player is decided.`,
+      `<div class="dchoices">${dragonTargets().filter((e) => S.f[e].power > S.f[f].power).map((e) => B(`Match ${FACTIONS[e].name} · ${S.f[e].power} Power`, () => send(f, { type: 'dragonAscending', faction: e }), 'wax')).join('')}${B('Not now', () => send(f, { type: 'skip' }), 'wax ghost')}</div>`);
+    case 'curseSplit': {
+      const c = S.curse!, area = AREAS[c.area].name;
+      return decree(f, 'Dread Curse of Azathoth', `${curseDice(c.dice)}Share out <b>${pl(c.kills, 'Kill')}</b> and <b>${pl(c.pains, 'Pain')}</b> among your enemies in ${area}.`,
+        p.victims.map((x) => `<div class="drow"><span style="color:${P(x)}">${seal(x)}${FACTIONS[x].name} · ${pl(unitsAt(c.area, x).length, 'Unit')}</span><label>${medal('kill')}<input id="k-${x}" type="number" min="0" max="${c.kills}" value="0"></label><label>${medal('pain')}<input id="p-${x}" type="number" min="0" max="${c.pains}" value="0"></label></div>`).join('') +
+        `<div class="dchoices">${B('Share out', () => { const split: Partial<Record<FactionId, { kills: number; pains: number }>> = {}; for (const x of p.victims) split[x] = { kills: Number(val('k-' + x)) || 0, pains: Number(val('p-' + x)) || 0 }; send(f, { type: 'curseSplit', split }); }, 'wax')}</div>`);
+    }
+    case 'curseSuffer': {
+      const c = S.curse!, us = unitsAt(c.area, f), cnt = (k: string) => us.filter((u) => ui.assign[u.id] === k).length;
+      if (!Object.keys(ui.assign).length) { const by = [...us].sort((x, y) => UNIT_DEFS[x.type].cost - UNIT_DEFS[y.type].cost); by.slice(0, p.kills).forEach((u) => { ui.assign[u.id] = 'kill'; }); by.slice(p.kills, p.kills + p.pains).forEach((u) => { ui.assign[u.id] = 'pain'; }); }
+      const ok = cnt('kill') === p.kills && cnt('pain') === p.pains;
+      return decree(f, 'Dread Curse of Azathoth', `${curseDice(c.dice)}Your Units in ${AREAS[c.area].name} suffer <b>${pl(p.kills, 'Kill')}</b> and <b>${pl(p.pains, 'Pain')}</b>. A suggestion is marked. Opener of the Way chooses where the Pained flee.`,
+        `<div class="wus mid curse">${us.map((u) => { const k = ui.assign[u.id] ?? ''; return `<div class="wu ${k === 'kill' ? 'killed' : k === 'pain' ? 'pained' : ''}"><span class="wart" ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""></span><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span><span class="lossRow">${(['kill', 'pain'] as const).filter((x) => p[x === 'kill' ? 'kills' : 'pains']).map((x) => `<button class="lossBtn ${x} ${k === x ? 'on' : ''}" ${on(() => setLoss(u, x, 1))}>${medal(x)}</button>`).join('')}</span></div>`; }).join('')}</div>
+        <div class="dchoices"><button class="wax" ${ok ? on(() => send(f, { type: 'suffer', kills: us.filter((u) => ui.assign[u.id] === 'kill').map((u) => u.id), pains: us.filter((u) => ui.assign[u.id] === 'pain').map((u) => u.id) })) : 'disabled'}>Confirm · ${cnt('kill')}/${p.kills} Kills, ${cnt('pain')}/${p.pains} Pains</button></div>`, true);
+    }
     case 'pledge': return decree(f, 'The Thousand Forms', `${fmt(BOOK_TEXT.ThousandForms)}<br><br>Crawling Chaos rolled <b>${p.roll}</b>. How much Power do you give?`,
       `<div class="dchoices"><input id="amt" type="number" min="0" max="${Math.min(S.f[f].power, p.roll)}" value="0">${B('Pledge', () => send(f, { type: 'pledge', amount: Number(val('amt')) }), 'wax')}</div>`);
     case 'ghrothPledge': return decree(f, 'Ghroth', `${fmt(BOOK_TEXT.Ghroth)}<br><br>The enemies of the Black Goat must eliminate ${pl(p.need, 'Cultist')} between them. How many will you give?`,
       `<div class="dchoices"><input id="amt" type="number" min="0" value="0">${B('Offer', () => send(f, { type: 'ghrothPledge', amount: Number(val('amt')) }), 'wax')}</div>`);
     case 'ghrothAssign': return decree(f, 'Ghroth', `Not enough was offered. Choose who loses the remaining ${p.need}.`,
-      S.seats.filter((x) => x !== f).map((x) => `<div class="drow"><span style="color:${C(x)}">${FACTIONS[x].name}</span><input id="g-${x}" type="number" min="0" value="0"></div>`).join('') +
+      S.seats.filter((x) => x !== f).map((x) => `<div class="drow"><span style="color:${P(x)}">${FACTIONS[x].name}</span><input id="g-${x}" type="number" min="0" value="0"></div>`).join('') +
       `<div class="dchoices">${B('Assign', () => { const counts: Partial<Record<FactionId, number>> = {}; for (const x of S.seats) if (x !== f) counts[x] = Number(val('g-' + x)) || 0; send(f, { type: 'ghrothAssign', counts }); }, 'wax')}</div>`);
     default: return '';
   }
 }
+const curseDice = (dice: number[]) => `<span class="pool settled curseDice">${dice.map((d, i) => die(d, i)).join('')}</span>`;
 function pickBook(f: FactionId, b: SpellbookId) {
   // the chosen card flies into the faction's Spellbook pips, then the choice is sent
   const card = (document.activeElement as HTMLElement | null)?.closest('.bookCard') as HTMLElement | null;
@@ -1022,7 +1151,7 @@ function results() {
   const S = s!, w = S.winners ?? [], win = w[0];
   const rows = S.seats.slice().sort((a, b) => S.f[b].doom - S.f[a].doom).map((f) => {
     const st = S.f[f], goos = FACTIONS[f].units.filter((t) => UNIT_DEFS[t].kind === 'goo' && st.awakened[t]).map((t) => UNIT_DEFS[t].name).join(', ') || '—';
-    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b></td><td class="n">${st.doom}</td><td class="n">${st.elderSigns.length}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${held(S, f).length}</td><td>${goos}</td></tr>`;
+    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b></td><td class="n">${st.doom}</td><td class="n">${st.elderSigns.length}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${gateCount(S, f)}</td><td>${goos}</td></tr>`;
   }).join('');
   return `<div class="resultsVeil"></div><div class="results" style="--c:${win ? C(win) : '#e8dcc0'}">
     ${win ? `<img class="victor" src="./units/${patron[win]}.webp" alt="">` : ''}
@@ -1067,7 +1196,7 @@ function autoAssign(owner: FactionId, kills: number, pains: number): Record<stri
 type War = { S: GameState; area: AreaId; A: FactionId; D: FactionId; exempt: string[] };
 type Roll = NonNullable<GameState['lastRoll']>;
 const WAR_STEPS = ['Pre-Battle', 'Roll', 'Losses', 'Retreat'];
-const warStep = (p: Prompt | null) => !p ? 1 : p.kind === 'preBattle' || p.kind === 'chooseVictims' ? 0 : ['retreat', 'retreatOrder', 'surrounded'].includes(p.kind) ? 3 : 2;
+const warStep = (p: Prompt | null) => !p ? 1 : ['preBattle', 'chooseVictims', 'demand', 'howl'].includes(p.kind) ? 0 : p.kind === 'channel' ? 1 : ['retreat', 'retreatOrder', 'surrounded'].includes(p.kind) ? 3 : 2;
 const rollDelay = (r: Roll) => Math.min(11, Math.max(r.attack.length, r.defense.length)) * 38 + 500;
 const toggle = (id: string, max = 99) => { ui.err = ''; if (ui.picked.has(id)) ui.picked.delete(id); else { if (ui.picked.size >= max) ui.picked.delete([...ui.picked][0]); ui.picked.add(id); } play('click', 0.6); render(); };
 const isGoo = (u: Unit) => UNIT_DEFS[u.type].kind === 'goo';
@@ -1120,10 +1249,12 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
         if (ui.arm === 'absorb') can = mine && !isGoo(u) && u.id !== units.find((x) => x.type === 'Shoggoth')?.id;
         if (ui.arm === 'invisibility') { can = !isGoo(u); max = inBattle(act!).filter((x) => x.type === 'FlyingPolyp').length; }
       } else if (p.kind === 'chooseVictims') { can = mine && !isGoo(u); max = p.count; }
+      else if (p.kind === 'howl') { can = mine; max = 1; }
+      else if (p.kind === 'berserk') { can = mine && !isGoo(u); max = p.count; }
       else if (p.kind === 'extraPain') { can = p.side === k && !(b!.pained[k] ?? []).includes(u.id) && !b!.necroGhouls.includes(u.id); max = p.count; }
       else if (p.kind === 'surrounded') { can = p.side === k && (b!.pained[k] ?? []).includes(u.id); max = 1; }
       else if (fleeing.includes(u.id)) can = true;
-      const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat'].includes(p.kind);
+      const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat', 'howl', 'berserk'].includes(p.kind);
       if (can) { click = on(() => toggle(u.id, max)); cls = ui.picked.has(u.id) ? 'picked' : 'can'; } else if (choosing) cls = 'dim';
     }
     if (fleeing.includes(u.id) && ui.retreat[u.id]) tag = `<span class="to">${AREAS[ui.retreat[u.id]].name}</span>`;
@@ -1150,8 +1281,8 @@ function warBar(p: Prompt, w: War): string {
   const ids = [...ui.picked], fName = FACTIONS[f].name;
   switch (p.kind) {
     case 'preBattle': {
-      const o = preOptions(S, f), text = { devour: FACTION_TEXT.GC.goos[0].abilities[0], absorb: BOOK_TEXT.Absorb, abduct: BOOK_TEXT.Abduct, invisibility: BOOK_TEXT.Invisibility, seekAndDestroy: BOOK_TEXT.SeekAndDestroy } as Record<string, string>;
-      const icon = { devour: 'claw', absorb: 'Absorb', abduct: 'Abduct', invisibility: 'Invisibility', seekAndDestroy: 'SeekAndDestroy' } as Record<string, string>;
+      const o = preOptions(S, f), text = { devour: FACTION_TEXT.GC.goos[0].abilities[0], absorb: BOOK_TEXT.Absorb, abduct: BOOK_TEXT.Abduct, invisibility: BOOK_TEXT.Invisibility, seekAndDestroy: BOOK_TEXT.SeekAndDestroy, howl: BOOK_TEXT.Howl } as Record<string, string>;
+      const icon = { devour: 'claw', absorb: 'Absorb', abduct: 'Abduct', invisibility: 'Invisibility', seekAndDestroy: 'SeekAndDestroy', howl: 'Howl' } as Record<string, string>;
       const nameOf = (k: string) => text[k].slice(0, text[k].indexOf(' ('));
       if (ui.arm) {
         const k = ui.arm, back = B('Back', () => { ui.arm = ''; ui.picked.clear(); ui.err = ''; render(); }, 'wax ghost');
@@ -1161,7 +1292,7 @@ function warBar(p: Prompt, w: War): string {
         return bar(`${nameOf(k)}: pick the glowing Units`, fmt(text[k]), back + go(ids.length ? `${nameOf(k)} (${ids.length})` : 'Pick a Unit', ids.length ? cmd : null), horrors);
       }
       const arm = (k: string) => {
-        if (k === 'devour') return send(f, { type: 'devour' });
+        if (k === 'devour' || k === 'howl') return send(f, { type: k });
         ui.arm = k as typeof ui.arm; ui.picked.clear();
         if (k === 'seekAndDestroy') for (const u of mapUnits(f)) if (u.type === 'HuntingHorror' && u.loc !== b.area) ui.picked.add(u.id);
         const gaunts = inBattle(f).filter((u) => u.type === 'Nightgaunt');
@@ -1199,6 +1330,19 @@ function warBar(p: Prompt, w: War): string {
         go('Confirm retreat', { type: 'retreat', dest: { ...ui.retreat } }),
         `<div class="dests">${retreatDests(p.side).map((d) => `<button class="${all.every((id) => ui.retreat[id] === d) ? 'on' : ''}" ${on(() => fleeTo(p.side, d))}>${AREAS[d].name}</button>`).join('')}</div>`);
     }
+    case 'demand': return bar(`${fName}: Tsathoggua demands a sacrifice`, fmt(BOOK_TEXT.DemandSacrifice), B(`${glyph('sign')} Sleeper gains an Elder Sign`, () => send(f, { type: 'demand', choice: 'elder' }), 'wax') + B(`${medal('pain')} Our Kills count as Pains`, () => send(f, { type: 'demand', choice: 'mercy' }), 'wax'));
+    case 'howl': return bar(`${fName}: the Wendigos howl`, ids.length ? 'Now choose where this Unit flees, here or on the map.' : 'Pick one of your Units to flee before the Battle, then an adjacent Area.', go('Flee', ids.length && ui.retreat.howl ? { type: 'howl', unit: ids[0], to: ui.retreat.howl } : null),
+      `<div class="dests">${M(S).adj[b.area].map((d) => `<button class="${ui.retreat.howl === d ? 'on' : ''}" ${on(() => { ui.retreat.howl = d; play('click', 0.6); render(); })}>${AREAS[d].name}</button>`).join('')}</div>`);
+    case 'channel': return bar(`${fName}: channel Power?`, `${fmt(BOOK_TEXT.ChannelPower)} You have ${S.f[f].power} Power.`, B(`${medal('ChannelPower')} Pay 1 Power, reroll ${pl(p.misses, 'miss').replace(/misss$/, 'misses')}`, () => send(f, { type: 'channel', use: true }), 'wax') + go('Keep the dice', { type: 'channel', use: false }));
+    case 'eternal': return bar(`${fName}: Rhan Tegoth is ${p.result === 'kill' ? 'Killed' : 'Pained'}`, `${fmt(FACTION_TEXT.WW.goos[0].abilities[0])} You have ${S.f[f].power} Power.`, B(`${glyph('power')} Pay 1 Power, ignore it`, () => send(f, { type: 'eternal', pay: true }), 'wax') + B('Accept it', () => send(f, { type: 'eternal', pay: false }), 'wax ghost'));
+    case 'berserk': return bar(`${fName}: Berserkergang`, `Gnoph-Keh fell in rage: eliminate ${pl(p.count, 'Monster')} or Cultist${p.count > 1 ? 's' : ''} of yours, from anywhere on the map.`, go(`Eliminate ${ids.length}/${p.count}`, { type: 'berserk', units: ids }),
+      `<div class="wus tiny">${mapUnits(f).filter((u) => !isGoo(u) && u.loc !== b.area).map((u) => `<div class="wu ${ui.picked.has(u.id) ? 'picked' : 'can'}"><button class="wart" ${on(() => toggle(u.id, p.count))}><img src="${art(u)}" alt=""></button><span class="wn">${AREAS[u.loc as AreaId].name}</span></div>`).join('')}</div>`);
+    case 'promote': {
+      const into: Partial<Record<UnitType, string>> = { Acolyte: 'Mutant', Mutant: 'Abomination', Abomination: 'Spawn of Yog-Sothoth', SpawnOfYog: 'Mutants' };
+      return bar(`${fName}: promote your survivors`, fmt(BOOK_TEXT.MillionFavoredOnes), go('Done', { type: 'promote', unit: null }),
+        `<div class="wus tiny promo">${promotable(S).map((u) => `<div class="wu can"><button class="wart" ${on(() => send(f, { type: 'promote', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""></button><span class="wn">to ${into[u.type]}</span></div>`).join('')}</div>`);
+    }
+    case 'cannibalism': return bar(`${fName}: Cannibalism`, fmt(BOOK_TEXT.Cannibalism), (['Wendigo', 'Acolyte'] as const).filter((t) => legal(f, { type: 'cannibalism', unit: t })).map((t) => B(`<img class="pcw" src="./units/${face(f, t)}.webp" alt="">${UNIT_DEFS[t].name}`, () => send(f, { type: 'cannibalism', unit: t }), 'wax')).join('') + B('Neither', () => send(f, { type: 'cannibalism', unit: null }), 'wax ghost'));
     case 'surrounded': return bar(`${fName}: surrounded`, 'There is nowhere to retreat. Pick one Pained Unit to lose; the rest hold their ground.', go('Lose this Unit', ids.length ? { type: 'surrendered', unit: ids[0] } : null));
     default: return '';
   }
@@ -1241,7 +1385,7 @@ function ceremony(f: FactionId) {
       <i class="edge top"></i><i class="edge low"></i></div>
     ${wait ? '<p class="hint">Click to take command</p>' : ''}`;
   cer.className = 'show' + (wait ? ' wait' : ''); document.body.classList.toggle('handoff', wait); cerAt = performance.now();
-  play('turn', 0.5); play(`sting-${f}`); duck(-6, 2200);
+  play('turn', 0.5); sting(f); duck(-6, 2200);
   clearTimeout(cerTimer);
   if (!wait) cerTimer = window.setTimeout(endCeremony, 1450);
 }
@@ -1285,6 +1429,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
     if (ui.menu) ui.menu = false;
+    else if (ui.aim) ui.aim = null;
     else if (ui.moving) { if (ui.picked.size) { ui.picked.clear(); ui.moving = !!ui.moves.length; } else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
     else if (ui.chron) ui.chron = false;
     else if (ui.sel) ui.sel = null;
@@ -1334,8 +1479,16 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
       ids = cmd.undead; instruction = 'The King marches to ' + AREAS[cmd.to].name + '. Choose any Undead to follow.'; make = (a) => ({ ...cmd, undead: a }); break;
     case 'devolve':
       ids = cults; instruction = 'Choose Cultists to replace with Deep Ones. Check your Pool before confirming.'; make = (a) => ({ ...cmd, units: a }); break;
+    case 'hibernate': {
+      const n = Math.min(S.f[f].power, Object.values(S.units).filter((u) => u.faction !== f && UNIT_DEFS[u.type].kind === 'goo' && (isArea(u.loc) || u.loc === 'submerged')).length);
+      instruction = `You gain ${n} Power now, take no more Actions this Phase, and carry ${S.f[f].power + n} Power into the next Gather Power.`; make = () => cmd; break;
+    }
+    case 'takeSpellbook':
+      instruction = `Take it now for ${pl(Math.min(3, S.seats.filter((x) => x !== f && S.f[x].spellbooks.length === 6).length), 'Elder Sign')}. It is worth more once enemy factions have all six Spellbooks.`; make = () => cmd; break;
+    case 'cursedSlumber':
+      instruction = `The Gate in ${AREAS[cmd.area].name} and its Cultist move to your Faction Card. They keep earning Power and Doom, and nobody can touch them.`; make = () => cmd; break;
     case 'oath':
-      instruction = `Your High Priest leaves ${AREAS[priestOf(S, f)!.loc as AreaId].name} and returns to your Pool.`; make = () => cmd; break;
+      instruction = `Your High Priest leaves ${isArea(priestOf(S, f)!.loc) ? AREAS[priestOf(S, f)!.loc as AreaId].name : 'the slumbering Gate'} and returns to your Pool.`; make = () => cmd; break;
     case 'abandonGate':
       instruction = 'Leave the Gate in ' + AREAS[cmd.area].name + ' uncontrolled. Every faction can earn Power from an abandoned Gate.'; make = () => cmd; break;
     case 'revealElderSigns':
@@ -1361,7 +1514,7 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
 }
 
 // dev hooks for screenshots and debugging
-if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { history.push(s!); s = st; resetUi(); render(); afterChange(history[history.length - 1], s); } } });
+if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { const old = s && String(s.seats) === String(st.seats) ? s : null; if (old) history.push(old); s = st; resetUi(); render(); afterChange(old, s); } } });
 if (room) {
   netStatus.textContent = 'Joining private table…';
   void syncRoom('poll');

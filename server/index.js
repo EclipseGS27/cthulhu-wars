@@ -1,6 +1,6 @@
 import { createGame, apply, viewFor } from '../src/engine/engine.ts';
 
-const factions = ['GC','CC','BG','YS'];
+const factions = ['GC','CC','BG','YS','OW','SL','WW'];
 const valid = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x);
 const reply = (body, status=200) => Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail = (error,status=400) => reply({error},status);

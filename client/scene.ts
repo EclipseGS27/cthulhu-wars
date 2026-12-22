@@ -124,6 +124,21 @@ function portal(area: string) {
   return group;
 }
 
+/** Windwalker's Ice Age token: shards of ice around a taller spire, on a sheet of frost. */
+function iceAge() {
+  const g = new THREE.Group(), ice = new THREE.MeshPhysicalMaterial({ color: '#4fb0d2', roughness: .16, transparent: true, opacity: .93, emissive: '#0d4a66', emissiveIntensity: .55, flatShading: true, clearcoat: 1, clearcoatRoughness: .1 });
+  const frost = new THREE.Mesh(new THREE.CircleGeometry(1.25, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v = uv*2. - 1.; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
+    fragmentShader: `varying vec2 v; void main(){ float r = length(v), a = atan(v.y, v.x), e = 0.; for (int i = 1; i < 5; i++) { float f = float(i); e += abs(sin(a*(5. + f*4.) + r*(9. + f*5.) + f*2.))/f; } float k = smoothstep(1., .15, r + .13*e); gl_FragColor = vec4(.82, .95, 1., k*(.5 + .4*smoothstep(1.35, 1.9, e))); }` }));
+  frost.rotation.x = -Math.PI / 2; frost.position.set(.5, .02, .42); g.add(frost);
+  // each shard: a leaning prism with a chipped, off-centre point
+  for (const [x, z, h, r, tx, tz] of [[0, 0, .92, .15, .06, -.08], [.19, .07, .6, .11, -.1, -.34], [-.2, .06, .5, .12, .14, .4], [.05, .22, .36, .09, .5, -.1], [-.1, -.17, .66, .1, -.24, .14], [.32, -.1, .32, .08, -.2, -.62], [-.35, -.06, .26, .08, -.1, .7], [.2, .27, .2, .07, .6, -.5], [-.22, .27, .22, .07, .7, .4]] as const) {
+    const geo = new THREE.CylinderGeometry(r * .62, r, h, 6, 2), at = geo.attributes.position; geo.translate(0, h / 2, 0);
+    for (let i = 0; i < at.count; i++) { const y = at.getY(i) / h, tip = y > .9 ? .08 : 1, chip = y > .9 ? r * .5 : 0, w = 1 + .3 * Math.sin(x * 40 + Math.round(Math.atan2(at.getZ(i), at.getX(i)) * 2) * 2.3); at.setXYZ(i, at.getX(i) * tip * w + chip, at.getY(i) + (y > .3 && y < .7 ? h * .22 : 0), at.getZ(i) * tip * w - chip * .4); }
+    const flat = geo.toNonIndexed(); flat.computeVertexNormals(); const c = new THREE.Mesh(flat, ice); c.position.set(x, -.03, z); c.rotation.set(tx, 0, tz); c.castShadow = true; g.add(c);
+  }
+  return g;
+}
+
 interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
@@ -137,6 +152,7 @@ export class BoardScene {
   mapId: MapId | null = null;
   figs = new Map<string, Fig>();
   gates = new Map<string, THREE.Group>();
+  private ice?: THREE.Group;
   marks = new Map<string, THREE.Object3D>();
   rings = new Map<string, THREE.Mesh>();
   ray = new THREE.Raycaster();
@@ -438,6 +454,11 @@ export class BoardScene {
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
+    // Ice Age: a crown of ice stands over the frozen Area
+    if (this.ice?.userData.area !== (s.iceAge ?? undefined)) {
+      this.ice?.removeFromParent(); this.ice = undefined;
+      if (s.iceAge) { this.ice = iceAge(); this.ice.userData.area = s.iceAge; this.ice.position.copy(this.toWorld(s.iceAge)).add(new THREE.Vector3(-.5, .02, -.42)); this.scene.add(this.ice); }
+    }
     // units
     const live = new Set<string>();
     const byArea = new Map<string, string[]>();

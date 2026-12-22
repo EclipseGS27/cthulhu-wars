@@ -6,6 +6,8 @@ import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from creature_clips import CREATURES
+from creature_more import MORE
+CREATURES.update(MORE)
 
 FPS = 30
 name, raw = sys.argv[1], sys.argv[2]
@@ -203,7 +205,7 @@ if '--preview' in sys.argv:
     s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.samples = 6; s.cycles.use_denoising = False; s.render.resolution_x = 330; s.render.resolution_y = 330
     w = bpy.data.worlds.new('w'); s.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = (.5, .55, .62, 1)
     l = bpy.data.objects.new('l', bpy.data.lights.new('l', 'SUN')); l.data.energy = 4; l.rotation_euler = (.6, .5, 1.2); s.collection.objects.link(l)
-    cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 1.75
+    cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('PV', 1.75))
     d = Vector((.8, .42, .38)).normalized(); cam.location = Vector((0, 0, .5)) + d * 6; cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     from PIL import Image
     sheet = Image.new('RGB', (330 * 6, 330 * 3)); out = sys.argv[sys.argv.index('--preview') + 1]

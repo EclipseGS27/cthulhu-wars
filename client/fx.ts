@@ -2,7 +2,7 @@
 import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
-import { play, duck } from './audio';
+import { play, sting, duck } from './audio';
 import { ember, burst } from './juice';
 
 export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
@@ -54,7 +54,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   if (awakened.length && st.rite?.()) return; // the board plays the awakening itself
   if (awakened.length) {
     const g = awakened[0];
-    play('roar'); play(`sting-${g.f}`, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
+    play('roar'); sting(g.f, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
     flyTo(g.area, 0.7); st.punch(); st.flare(FACTIONS[g.f].color); // every candle on the table burns in the faction's colour
     titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
     return;

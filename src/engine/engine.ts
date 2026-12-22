@@ -743,8 +743,8 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false)
   const pay = (n: number, ...ends: string[]) => { const ice = iceTax(s, fid, ends), t = n + ice; need(f.power >= t, `needs ${t} Power${ice ? ' (1 of it for the Ice Age)' : ''}`); f.power -= t; };
   const done = () => { s.queue.shift(); };
 
-  if ('area' in cmd) need(M(s).areas.includes(cmd.area), 'bad area');
-  if ('to' in cmd) need(M(s).areas.includes(cmd.to), 'bad destination');
+  if ('area' in cmd && cmd.area) need(M(s).areas.includes(cmd.area), 'bad area');
+  if ('to' in cmd && cmd.to) need(M(s).areas.includes(cmd.to), 'bad destination');
   switch (cmd.type) {
     case 'pass': need(!duel(s), 'with two players you may not drop to 0 Power'); f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
     case 'endTurn': need(ts.mainDone || ts.chained || ts.battled.length > 0 || ts.acted, 'take an Action first'); ts.ended = true; return done();

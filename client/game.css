@@ -710,3 +710,22 @@ body.summoning #hud *, body.summoning #aid * { pointer-events: none !important; 
 #skipRite { position: fixed; right: 28px; bottom: 22px; z-index: 46; font: 600 15px var(--f-label); letter-spacing: .08em; color: var(--ink); opacity: 0; text-shadow: 0 2px 4px #000; pointer-events: none; transition: opacity 500ms; }
 body.summoning #skipRite { opacity: .55; }
 body.summoning #cine { place-items: end center; padding-bottom: 7vh; }
+
+/* ---------- seven factions: title row, Ice Age, Dread Curse, promotions */
+.rl.frozen .an { color: #c4ecf7; }
+.gods { gap: 8px; padding: 0 40px; }
+.god { width: 254px; height: 400px; }
+.god img { height: 340px; width: 100%; }
+.god .gn { font-size: 17px; white-space: nowrap; }
+.god { filter: none; } .god img { filter: brightness(.4) saturate(.5) drop-shadow(0 10px 20px #000); } .god .gn { padding: 5px 14px; border-radius: 18px; background: #070b0cb8; opacity: .72; } .god .gn img { filter: none; } .god.on .gn { opacity: 1; box-shadow: 0 0 0 1px color-mix(in srgb, var(--c) 60%, transparent); }
+.titleScreen { background: radial-gradient(60% 34% at 50% 14%, #000c, #0000), linear-gradient(180deg, #0004 0%, #0000 35%, #000c 80%), url(../hud/keyart.webp) center 30%/cover; }
+/* only the socket takes the red or gold tint, never the picture in it */
+.med .sock { position: relative; isolation: isolate; background: none; } .med .sock::before { content: ''; position: absolute; inset: 0; z-index: -1; background: url(../hud/ui/seal.webp) center/contain no-repeat; }
+.med.red .sock, .med.gold .sock { filter: none; } .med.red .sock::before { filter: hue-rotate(160deg) saturate(1.4) brightness(.85); } .med.gold .sock::before { filter: hue-rotate(-140deg) saturate(1.3); }
+.med.red:hover .sock, .med.gold:hover .sock { filter: brightness(1.15) drop-shadow(0 0 14px var(--glow)); }
+.curseDice { display: flex; flex-wrap: wrap; justify-content: center; --size: 46px; gap: 12px; margin: 6px 0 12px; }
+.drow > span { min-width: 250px; text-align: right; } .drow .seal { display: inline-block; width: 26px; height: 26px; vertical-align: middle; margin-right: 8px; } .drow .seal img { width: 100%; }
+.wus.curse { justify-content: center; margin: 8px 0 14px; }
+.drow label { display: inline-flex; align-items: center; gap: 6px; } .drow label .medal { width: 26px; height: 26px; }
+.wus.promo { gap: 10px; } .wus.promo .wu { width: 118px; } .wus.promo .wn { font-size: 14px; line-height: 1.1; }
+.wax .pcw { height: 34px; vertical-align: middle; margin-right: 8px; } .wax .medal { width: 24px; height: 24px; vertical-align: middle; margin-right: 6px; }

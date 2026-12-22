@@ -1,4 +1,4 @@
-// Full card text for the four core factions, as printed on the current faction cards
+// Full card text for every faction, as printed on the current faction cards
 // (Factions & Expansions compendium, with the Onslaught 3 errata applied: Dreams costs 2; leaving Submerge is a 0-cost Action).
 // Never shorten these: every screen shows the full text so nothing is lost or confused.
 import type { FactionId, SpellbookId } from '../src/engine/data';
@@ -32,6 +32,27 @@ export const BOOK_TEXT: Record<SpellbookId, string> = {
   ScreamingDead: 'The Screaming Dead (Action: Cost 1): Move the King in Yellow. Any Undead in the same Area can move with him for free. After this, immediately take a second, different, Action. You may not take He Who Must Not Be Named as your second Action.',
   HeWhoMustNotBeNamed: 'He Who Must Not Be Named (Action: Cost 1): Move Hastur to any Area containing a Cultist of any Faction (the Cultist said his name, possibly by accident). After this, immediately take a second, different, Action. You may NOT take The Screaming Dead as your second Action.',
   ThirdEye: 'The Third Eye (Ongoing): If Hastur is in play, the cost of Desecration is reduced to 1. If the Desecration succeeds, you also obtain 1 Elder Sign.',
+  // Opener of the Way
+  DreadCurse: 'Dread Curse of Azathoth (Action: Cost 2): Select an Area and roll 1 Combat die per Abomination and Spawn of Yog-Sothoth in play. Apply the die results as Kills and Pains to enemy Factions in the Area (you choose which Faction receives which results). No Battle-type abilities apply. You choose to which Area(s) Units are Pained.',
+  MillionFavoredOnes: 'The Million Favored Ones (Post-Battle): After Pains and Kills are resolved, "promote" any or all surviving Acolytes to Mutants, Mutants to Abominations, and Abominations to Spawns of Yog-Sothoth. You can Promote a Spawn of Yog-Sothoth by transforming it into as many Mutants as are in your Pool.',
+  TheyBreakThrough: 'They Break Through (Ongoing): You can Summon Monsters at Enemy Controlled and Abandoned Gates. You do not need to have any Units present in the Area.',
+  DragonAscending: 'Dragon Ascending (Once Only): Once during the game (at any time), set your Power to be equal to the current Power of one chosen enemy Faction. Flip this spellbook face-down after use to indicate you cannot use it again.',
+  DragonDescending: 'Dragon Descending (Once Only): Once during the game when you perform a Ritual of Annihilation, you receive twice the normal Doom points. Flip this spellbook face down after use to indicate you cannot use it again.',
+  ChannelPower: 'Channel Power (Battle): After rolling Combat dice, you may pay 1 Power to reroll all dice which "missed" (i.e., were not Kills or Pains).',
+  // Sleeper
+  EnergyNexus: 'Energy Nexus (Ongoing): Just before a Battle occurs in an Area containing a Wizard, you may take one Action that originates in the Area, for normal Power Cost. When you finish the Action, the Battle proceeds, starting with the Pre-Battle spellbooks and abilities.',
+  AncientSorcery: "Ancient Sorcery (Action: Cost 1): Remove a Serpent Man from the map, and place him on an enemy Faction's card. For the remainder of that turn, you have access to the enemy Faction's Unique Ability. During the Doom phase, gain 1 Power, and the Serpent Man returns to the map to an Area of your choice. If the Unique Ability mentions a Faction's Great Old One, it is considered to also include Tsathoggua.",
+  DemandSacrifice: 'Demand Sacrifice (Pre-Battle): If Tsathoggua is in play, your enemy chooses ONE of the following options before a Battle with you: 1) You gain an Elder Sign. OR 2) All their Kill results count as Pains on your Units in this Battle.',
+  CaptureMonster: 'Capture Monster (Action: Cost 1): Tsathoggua can Capture Enemy Monsters in the same manner as Cultists are Captured. They are sacrificed for 1 Power in the next Gather Power Phase.',
+  Burrow: 'Burrow (Ongoing): After a Move Action in which you spend 2 or more Power moving Units, regain 1 Power.',
+  CursedSlumber: 'Cursed Slumber (Action: Cost 1): Remove your Controlled Gate and its Cultist from the map and place it on your Faction Card. This Gate and Cultist still provide Power and count normally for Doom points, but are immune to enemy action. As a Cost 1 Action, return the Gate and Cultist to any Area lacking a Gate. You may only have one Gate on your Faction Card at a time.',
+  // Windwalker
+  Cannibalism: 'Cannibalism (Post-Battle): After a Battle in which one or more enemy Units were Killed, spawn a Wendigo or Acolyte in that Area, even if you were not involved in the Battle.',
+  Howl: 'Howl (Pre-Battle): Before Battle, if any Wendigos are present, you may force the enemy to Retreat one Unit (of their choice) out of the Area to an adjacent Area.',
+  Berserkergang: 'Berserkergang (Ongoing): For each Gnoph Keh Killed in a Battle, the enemy must Eliminate one Monster or Cultist.',
+  ArcticWind: 'Arctic Wind (Ongoing): When Ithaqua moves, any or all of his Units in the Area can be moved with him for no additional cost.',
+  HeraldOfTheOuterGods: "Herald of the Outer Gods (Ongoing): Pay 5 Power for Windwalker's Ritual of Annihilation, regardless of the position of the Ritual marker.",
+  IceAge: 'Ice Age (Action: Cost 1): Place or move your Ice Age token to any Area. When an enemy Faction takes any Action ending in the Ice Age Area, they must pay +1 Power.',
 };
 
 // Unique faction ability, then each Great Old One: how to Awaken, Combat, and its own abilities.
@@ -77,17 +98,57 @@ export const FACTION_TEXT: Record<FactionId, { ability: string; goos: { name: st
       abilities: ['Vengeance (Post-Battle): If Hastur is involved in a Battle, choose which Combat results are applied to which enemy Unit (e.g. apply a Kill to a particular Great Old One).'],
     }],
   },
+  OW: {
+    ability: 'The Beyond One (Action: Cost 1): Select your Unit with a Cost of 3+ in an Area with a Gate, but lacking an enemy Great Old One. Move your Unit to any Area on the map lacking a Gate. In doing so, your Unit takes the Gate with him, plus any controlling Unit.',
+    goos: [{
+      name: 'Yog-Sothoth',
+      awaken: 'How to Awaken Yog-Sothoth (Cost 6): 1) You must have a Spawn of Yog-Sothoth on the map. 2) Pay 6 Power. Replace the Spawn with Yog-Sothoth.',
+      combat: 'Combat: Equals twice the number of enemy-controlled faction Great Old Ones in play (do not count neutral Great Old Ones).',
+      abilities: ['The Key and the Gate (Ongoing): Yog-Sothoth counts as a Gate for every purpose, except for The Beyond One ability (Also he is not controlled by a Cultist, and can exist in the same Area as another Gate).'],
+    }],
+  },
+  SL: {
+    ability: 'Death From Below (Ongoing): In the Doom phase, place your lowest cost Monster in an Area containing any of your Units.',
+    goos: [{
+      name: 'Tsathoggua',
+      awaken: 'How to Awaken Tsathoggua (Cost 8): 1) You must have a Formless Spawn on the map. 2) Pay 8 Power. Place Tsathoggua in the Area with the Formless Spawn.',
+      combat: "Combat: Equals the opponent's current Power or 2, whichever is greater.",
+      abilities: ['Lethargy (Action: Cost 0): If Tsathoggua is in play, do nothing. This counts as an Action.'],
+    }],
+  },
+  WW: {
+    ability: 'Hibernate (Action: Cost 0): Add +1 Power to your total for each enemy Great Old One in play (but not more than your current Power). You can take no further Actions during this Action Phase. At the start of the next Gather Power Phase, do NOT lose your Power, but add it to your total.',
+    goos: [{
+      name: 'Rhan Tegoth',
+      awaken: 'How to Awaken Rhan Tegoth (Cost 6): 1) Pay 6 Power. 2) Rhan Tegoth appears in an Area containing the Windwalker Glyph (in this game: Arctic Ocean or Antarctica).',
+      combat: 'Combat: 3',
+      abilities: ['Eternal (Post-Battle): If Rhan Tegoth receives a Pain or a Kill, you may pay 1 Power to cancel its effect on him. He can only receive one Combat result per Battle.'],
+    }, {
+      name: 'Ithaqua',
+      awaken: 'How to Awaken Ithaqua (Cost 6): 1) Rhan Tegoth has been awakened (he need not be in play). 2) A Gate must exist in an Area marked with your Glyph (in this game: Arctic Ocean or Antarctica). You need not control the Gate. 3) Pay 6 Power and replace the Gate with Ithaqua.',
+      combat: 'Combat: Equals half the Doom total of your opponent, rounded up.',
+      abilities: ['Ferox (Ongoing): While Ithaqua is in play, your Cultists cannot be captured by enemy Monsters. They are still vulnerable to enemy Great Old Ones.'],
+    }],
+  },
 };
 
 // Combat lines for Monsters whose Combat is not a plain number.
 export const UNIT_COMBAT_TEXT: Partial<Record<string, string>> = {
   Undead: 'Combat: Roll 1 die less than the total Undead in the area. (i.e. 4 undead roll 3 dice in all)',
   Byakhee: 'Combat: Roll 1 die more than the total Byakhee in the area. (i.e. 4 Byakhee roll 5 dice in all)',
+  FormlessSpawn: 'Combat: Roll 1 die per Formless Spawn and Tsathoggua on the map (i.e. if you have 2 Formless Spawn in play, each roll 2 dice - If Tsathoggua were also in play, each would roll 3 dice).',
   HighPriest: 'Combat: 0 (1 with the Black Goat Spellbook Frenzy: "Your Cultists have a Combat value of 1.")',
   Acolyte: 'Combat: 0 (1 with the Black Goat Spellbook Frenzy: "Your Cultists have a Combat value of 1.")',
+};
+
+/** Costs that are not a plain number. */
+export const UNIT_COST_TEXT: Partial<Record<string, string>> = {
+  GnophKeh: 'Cost: Equals the number of Gnoph Kehs in your Unit pool (i.e. if only one Gnoph Keh is in your pool, the Cost is 1).',
 };
 
 /** High Priest card (optional rules). */
 export const OATH_TEXT = "Unspeakable Oath (Ongoing): At the end of any player's Action (even if it is not your turn), Sacrifice your High Priest (return him to your Pool) and gain 2 Power. This may also be done during the Gather Power and Doom Phases.";
 /** Cultists look different in every faction; everything else has one picture. */
-export const face = (f: string, t: string) => (t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);
+export const face = (f: string, t: string) => (t === 'HighPriest' && UNPAINTED.has(f) ? `${f}-Acolyte` : t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);
+/** Factions whose High Priest has no picture or model yet: a larger Acolyte stands in for him. */
+const UNPAINTED = new Set(['OW', 'SL', 'WW']);

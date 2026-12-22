@@ -22,7 +22,10 @@ export const height:Record<UnitType,number>={
  Acolyte:1.02,HighPriest:1.24,Ghoul:1.31,Undead:1.36,DeepOne:1.45,Nightgaunt:1.54,
  Byakhee:1.61,Fungi:1.65,FlyingPolyp:1.76,Shoggoth:1.93,HuntingHorror:2.04,
  DarkYoung:2.15,Starspawn:2.27,KingInYellow:2.66,Hastur:3.23,
- Nyarlathotep:3.48,ShubNiggurath:3.51,Cthulhu:3.72
+ Nyarlathotep:3.48,ShubNiggurath:3.51,Cthulhu:3.72,
+ Mutant:1.33,Abomination:1.83,SpawnOfYog:2.24,YogSothoth:3.6,
+ Wizard:1.42,SerpentMan:1.5,FormlessSpawn:1.98,Tsathoggua:3.05,
+ Wendigo:1.58,GnophKeh:2.08,RhanTegoth:2.72,Ithaqua:3.66
 };
 // Keep the controller on its Gate and reserve the center even for an empty Gate.
 // Fill staggered ranks from back to front, keeping larger silhouettes behind small ones.
@@ -75,7 +78,9 @@ export function areaAt(map:MapId,x:number,y:number){
 // How far a model reaches from its centre, as a share of its height.
 const girth:Record<UnitType,number>={
  Acolyte:.24,HighPriest:.32,Ghoul:.29,Undead:.25,DeepOne:.27,Nightgaunt:.3,Byakhee:.36,Fungi:.34,FlyingPolyp:.34,Shoggoth:.3,HuntingHorror:.32,
- DarkYoung:.28,Starspawn:.3,KingInYellow:.27,Hastur:.28,Nyarlathotep:.26,ShubNiggurath:.31,Cthulhu:.31
+ DarkYoung:.28,Starspawn:.3,KingInYellow:.27,Hastur:.28,Nyarlathotep:.26,ShubNiggurath:.31,Cthulhu:.31,
+ Mutant:.3,Abomination:.33,SpawnOfYog:.34,YogSothoth:.3,Wizard:.34,SerpentMan:.24,FormlessSpawn:.33,Tsathoggua:.4,
+ Wendigo:.28,GnophKeh:.33,RhanTegoth:.42,Ithaqua:.27
 };
 export interface Stand {id:string;type:UnitType;area:AreaId;x:number;y:number;pinned?:boolean;side?:-1|1}
 const GATE=17,UNIT=800/30; // grid units: the stones around a Gate, and one unit of the 3D board

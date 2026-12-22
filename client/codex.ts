@@ -2,13 +2,13 @@
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
 import type { GameState } from '../src/engine/types';
 import { unitTypes } from '../src/engine/engine';
-import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, face } from './cards';
+import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
 
 type Entry = { id: string; title: string; tags: string; body: string };
 
 export const BOOK_FULL = BOOK_TEXT;
 // Bold the card heading ("Name (Timing):") and keep every word of the text.
-export const fmt = (t: string) => { const i = t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
+export const fmt = (t: string) => { const head = t.indexOf('): '), i = head > 0 && head < 70 ? head + 1 : t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
 
 const pretty = (b: string) => b.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Yha Nthlei', "Y'ha Nthlei");
 
@@ -56,6 +56,11 @@ const RULES: Entry[] = [
     <li><b>Decay.</b> When it is your turn and you have no Power, the Decay marker goes up by 1. Before each turn, pay Power equal to Decay. It returns to 0 at Gather Power.</li>
     <li><b>No passing.</b> While you have Power you must take an Action.</li>
     <li>Thousand Forms and Ghroth rolls are halved, rounded up. Once either player has 6 Spellbooks, both have Unlimited Battle.</li></ul>` },
+  { id: 'expansions', title: 'The three newer factions', tags: 'opener of the way sleeper windwalker expansion start ice age slumber sorcery nexus hibernate', body: `
+    <p><b>Setup.</b> Sleeper starts in North America. Windwalker then picks a pole (Arctic Ocean or Antarctica), and Opener of the Way picks any Area nobody holds. Windwalker is never the very first First Player.</p>
+    <p><b>Opener of the Way.</b> Yog-Sothoth is himself a Gate: he makes 2 Power and 1 Doom, and you may Summon where he stands. The Beyond One carries a Gate, with whoever controls it, anywhere on the map.</p>
+    <p><b>Sleeper.</b> A Gate in Cursed Slumber leaves the map but keeps earning. A Serpent Man sent out by Ancient Sorcery lends you one enemy Unique Ability until the next Doom phase.</p>
+    <p><b>Windwalker.</b> Hibernate ends your Actions for the Phase but keeps your Power for the next turn. While the Ice Age token lies on an Area, every enemy Action that ends there costs 1 more.</p>` },
 ];
 
 const FAQ: [string, string][] = [
@@ -82,6 +87,11 @@ const FAQ: [string, string][] = [
   ['Do Screaming Dead and He Who Must Not Be Named make the second Action free?', 'No. The second Action costs its normal Power.'],
   ['What if Thousand Forms rolls more than all enemies\' Power together?', 'Crawling Chaos simply gains the roll.'],
   ['Why does the North Atlantic touch the Pacific near Central America?', 'It marks that the North Atlantic and North Pacific are neighbours.'],
+  ['May Berserkergang take a Unit from outside the battle?', 'Yes. The enemy picks any of their Monsters or Cultists on the map.'],
+  ['Does Yog-Sothoth count toward the 8 and 12 Gates?', 'Yes. He is a Gate for every purpose except The Beyond One.'],
+  ['Can Rhan Tegoth take two results?', 'No. He can only ever receive one Combat result per battle, whether or not you pay for Eternal.'],
+  ['When may Energy Nexus be used?', 'Before any battle in an Area with a Wizard, even one between two other factions. The Action must begin in that Area.'],
+  ['May I use Channel Power more than once?', 'Yes, as long as you can pay 1 Power for each reroll.'],
   ['How are negotiations (Thousand Forms, Ghroth) handled here?', 'Enemies make offers one at a time in turn order. For Ghroth, Black Goat assigns any shortfall and each owner picks which Cultists they lose.'],
 ];
 
@@ -92,7 +102,7 @@ export function factionPage(s: GameState | null, f: FactionId): string {
     const u = UNIT_DEFS[t];
     const goo = ft.goos.find((g) => g.name.replace(/^The /, '') === u.name.replace(/^The |^Great /, '')) ?? (u.kind === 'goo' ? ft.goos[0] : undefined);
     const combat = u.kind === 'goo' ? goo!.combat : UNIT_COMBAT_TEXT[t] ?? `Combat: ${u.combat}`;
-    const cost = u.kind === 'goo' ? 'Awakened (see below)' : `${u.cost} Power`;
+    const cost = u.kind === 'goo' ? 'Awakened (see below)' : UNIT_COST_TEXT[t]?.replace('Cost: ', '') ?? `${u.cost} Power`;
     return `<tr><td><img src="./units/${face(f, t)}.webp" alt=""></td><td><b>${u.name}</b> <span class="muted">×${u.count}</span></td><td>${cost}</td><td>${combat}</td></tr>`;
   }).join('');
   const goos = ft.goos.map((g) => `<div class="cbook"><h4>${g.name}</h4><p>${fmt(g.awaken)}</p><p>${fmt(g.combat)}</p>${g.abilities.map((x) => `<p>${fmt(x)}</p>`).join('')}</div>`).join('');
@@ -107,7 +117,7 @@ export function factionPage(s: GameState | null, f: FactionId): string {
 
 export function codex(s: GameState | null, tab: string, query: string): string {
   const q = query.trim().toLowerCase();
-  const tabs: [string, string][] = [['rules', 'Rules'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['faq', 'FAQ']];
+  const tabs: [string, string][] = [['rules', 'Rules'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['OW', 'Opener of the Way'], ['SL', 'Sleeper'], ['WW', 'Windwalker'], ['faq', 'FAQ']];
   let body = '';
   if (q) {
     const hit = (t: string) => t.toLowerCase().includes(q);

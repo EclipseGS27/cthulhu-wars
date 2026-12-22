@@ -16,6 +16,10 @@ export const RITES: Partial<Record<UnitType, Rite>> = {
   ShubNiggurath: { ground: 2, accent: '#ff3b2a', dark: '#120204', how: 'rise', tentacles: { n: 14, color: '#3a1a18', tall: 1.9, ring: 1.6 }, motes: { n: 520, swirl: .5, up: 1.7, r0: 1.9, r1: 1.6, size: .06, color: '#ff7a4a' } },
   Hastur: { ground: 3, accent: '#ffd84a', dark: '#191203', how: 'form', rags: { n: 260, a: '#a8842f', b: '#2c210c', gather: false }, motes: { n: 700, swirl: 6, up: 3.6, r0: .5, r1: 2.2, size: .04, color: '#ffe48a' }, bolts: [1.4, 2.4, 3.2] },
   KingInYellow: { ground: 4, accent: '#ffc93a', dark: '#1a1002', how: 'form', rags: { n: 230, a: '#c98f1c', b: '#4a2c07', gather: true }, motes: { n: 420, swirl: 1.2, up: 1.5, r0: 1.7, r1: .7, size: .05, color: '#ffe9a0' }, pillar: true },
+  YogSothoth: { ground: 1, accent: '#a24dff', dark: '#050109', how: 'form', motes: { n: 900, swirl: 4.2, up: 1.4, r0: 2.4, r1: .3, size: .055, color: '#cf9bff' }, bolts: [.9, 1.8, 2.6, 3.4], pillar: true },
+  Tsathoggua: { ground: 2, accent: '#ff7a1c', dark: '#140802', how: 'rise', motes: { n: 420, swirl: .3, up: 1.1, r0: 1.9, r1: 1.7, size: .06, color: '#ffa04a' } },
+  RhanTegoth: { ground: 2, accent: '#7fd6f2', dark: '#04141c', how: 'rise', motes: { n: 620, swirl: .9, up: 1.5, r0: 2.1, r1: 1.4, size: .045, color: '#e4f8ff' }, bolts: [2.1, 3] },
+  Ithaqua: { ground: 0, accent: '#8fd4ea', dark: '#0a1c26', how: 'form', rags: { n: 230, a: '#dff2f8', b: '#5d8b9c', gather: true }, motes: { n: 1100, swirl: 7, up: 3.8, r0: 2.2, r1: .6, size: .05, color: '#f2fcff' } },
 };
 /** Seconds: the ground opens, the god comes, it roars, the camera leaves. */
 export const BEAT = { come: 1.5, there: 3.7, roar: 3.85, leave: 5.9, end: 7 };
@@ -41,7 +45,7 @@ void main(){
   } else if (kind == 2) {                           // the soil splits and bleeds
     vec2 k = crack(v*4.6); float reach = open*1.02, near = smoothstep(reach, reach - .35, r + .25*(fbm(v*3.) - .5)), w = mix(.02, .16, near)*(1.3 - r); float slit = smoothstep(w, w*.3, k.y)*near;
     float pit = smoothstep(.5*open, .36*open, r + .16*(fbm(v*4. + 2.) - .5)), beat = .75 + .25*sin(t*5.2);
-    c = mix(dark, accent*(1.1 + .8*fbm(v*9. - t*.7))*beat, slit*(1. - pit)); c = mix(c, vec3(.16, .01, .02) + accent*.5*pow(fbm(v*6. + vec2(t*.5, -t*.3)), 2.5)*2.2*beat, pit);
+    c = mix(dark, accent*(1.1 + .8*fbm(v*9. - t*.7))*beat, slit*(1. - pit)); c = mix(c, accent*.16 + accent*.5*pow(fbm(v*6. + vec2(t*.5, -t*.3)), 2.5)*2.2*beat, pit);
     alpha = max(max(slit, pit), .55*near*(1. - smoothstep(.6, 1., r)));
   } else {                                          // drawn signs of light
     float turn = kind == 3 ? t*.9 : t*.22, b = a + turn, g = 0., R = r/max(.02, open);

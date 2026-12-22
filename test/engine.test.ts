@@ -58,7 +58,7 @@ describe('setup and power', () => {
   it('starts each faction with 6 Cultists and a Gate; 8 Power; GC first', () => {
     const s = createGame(['GC', 'CC', 'BG', 'YS']);
     for (const f of ['GC', 'CC', 'BG', 'YS'] as FactionId[]) {
-      expect(units(s, f, 'Acolyte', FACTIONS[f].start['4p']).length).toBe(6);
+      expect(units(s, f, 'Acolyte', FACTIONS[f].start['4p'] as string).length).toBe(6);
       expect(s.f[f].power).toBe(8);
     }
     expect(s.first).toBe('GC');
