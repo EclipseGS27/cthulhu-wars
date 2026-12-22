@@ -574,7 +574,7 @@ dialog.codex { width: 1440px; height: 860px; max-height: 92vh; overflow: hidden;
 .codex details { border-bottom: 1px solid #ffffff0d; padding: 6px 0; } .codex summary { cursor: pointer; font: 700 16px var(--f-label); color: var(--ink); }
 .codex a { color: var(--bronze-hi); text-decoration: none; border-bottom: 1px dotted #f0d59066; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+:root.calm { *, *::before, *::after { animation: none !important; transition: none !important; } }
 .trayIn { padding: 8px 12px; background: linear-gradient(#0000, #000a 30%); }
 
 /* game over: the results own the screen */
@@ -893,3 +893,23 @@ dialog.viewer { width: min(1500px, 96vw); height: min(900px, 94vh); max-height: 
 .side .altarArt { left: calc(440px + var(--extra, 0px) * .42); } .ritBox { left: calc(900px + var(--extra, 0px) * .42); }
 .sealBtn { width: 184px; height: 184px; } #z-seal .side { right: 194px; }
 #z-seal .side .plaque { width: 164px; min-height: 50px; height: auto; padding: 3px 4px; font-size: 15px; line-height: 1.1; text-align: center; white-space: normal; } #z-seal .side .plaque img.medal { display: none; }
+
+/* ---------- tied on the Doom track: a tight cluster sitting exactly on the number, never a row that looks like a lead */
+.side .chan .dm { translate: var(--dx, 0) var(--dy, 0); } .side .chan .dm.tied { width: 25px; height: 25px; margin-left: -12.5px; padding: 4px; top: calc(50% - 12.5px); } .chan .dm.tied b { left: calc(50% - var(--dx, 0px)); top: 24px; z-index: 3; }
+/* ---------- the eye clears the text under it */
+#z-console .crest { top: -50px; width: 380px; height: 46px; margin-left: -190px; } #z-orders .ctx { padding-top: 3px; }
+#z-seal .side .plaque.sm { flex-direction: column; gap: 1px; } #z-seal .side .plaque.sm small { font: 600 12px/1 var(--f-label); color: #6a3410; }
+/* ---------- a compact war table: dice beside the name, cards sized to fill their half */
+.war { width: 1400px; margin-left: -700px; min-height: 0; padding: 0 24px 0; } .warTop { height: 46px; padding-top: 4px; } .warRow { flex: none; min-height: 0; grid-template-columns: 1fr 64px 1fr; } .vs { align-self: end; padding-bottom: 64px; } .vs img.medal { width: 60px; height: 60px; }
+.ws, .ws.def { display: grid; grid-template-columns: auto 1fr; grid-auto-flow: row; column-gap: 18px; padding: 4px 4px 12px; background: radial-gradient(ellipse 60% 62% at 50% 78%, color-mix(in srgb, var(--p) 40%, #0000), #0000 75%); } .ws.def { grid-template-columns: 1fr auto; }
+.ws header { grid-column: 1; grid-row: 1 / span 2; align-self: center; } .ws.def header { grid-column: 2; } .ws .pool { grid-column: 2; grid-row: 1; justify-content: flex-end; padding: 4px 0; --size: 36px; gap: 7px; } .ws.def .pool { grid-column: 1; justify-content: flex-start; }
+.ws .score { grid-column: 2; grid-row: 2; justify-content: flex-end; margin: 0; min-height: 30px; } .ws.def .score { grid-column: 1; justify-content: flex-start; } .ws:not(:has(.pool)) .score { grid-row: 1 / span 2; align-self: center; }
+body.rolling .ws .pool:not(:has(.well:nth-child(9))) { --size: 40px; gap: 9px; padding: 4px 0; } .ws .rollBtn { height: 50px; min-width: 200px; } .ws .pool:has(.well:nth-child(10)) { --size: 27px !important; gap: 5px !important; }
+.wus, .ws.def .wus { grid-column: 1 / -1; justify-content: center; gap: 8px 6px; margin-top: 10px; max-width: calc(var(--per) * (var(--w) + 6px)); justify-self: center; } .wn { font-size: 14px; } .lossBtn { min-width: 36px; } .lossRow { gap: 4px; }
+/* the bar under it: leather, with the acting faction's light fading out from its seal */
+.war > footer { margin: 6px -24px 0; min-height: 78px; padding: 8px 30px 10px; background: radial-gradient(ellipse 46% 190% at 3% 60%, color-mix(in srgb, var(--p, #333) 62%, #0000), #0000 78%), linear-gradient(#0006, #000a); box-shadow: inset 0 1px 0 #b89a5e55; }
+
+/* the lesson points without locking the table away: a light shade, the gold rings do the work */
+#tutDim { background: #02040552; }
+/* battle: both halves start at the top, long dice pools stay on one line */
+.ws, .ws.def { align-content: start; } .ws .pool:has(.well:nth-child(8)) { --size: 28px !important; gap: 5px !important; } .war > footer { background: radial-gradient(ellipse 30% 170% at 2% 60%, color-mix(in srgb, var(--p, #333) 50%, #0000), #0000 80%), linear-gradient(#0006, #000a); }
