@@ -1,11 +1,12 @@
 import { ELDER_SIGN_MIX, FACTIONS, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
 import { AREAS, MAPS, isArea, mapForPlayers, within, type AreaId, type MapDef } from './map';
-import type { BattleState, FactionState, GameState, Prompt, Side, Unit } from './types';
+import type { BattleState, FactionState, GameState, Options, Prompt, Side, Unit } from './types';
 
 // ---------------------------------------------------------------- commands
 
 export type Command =
-  | { type: 'recruit'; area: AreaId }
+  | { type: 'recruit'; area: AreaId; unit?: 'Acolyte' | 'HighPriest' }
+  | { type: 'oath'; use?: boolean } // Unspeakable Oath: sacrifice your High Priest for 2 Power
   | { type: 'summon'; unit: UnitType; area: AreaId; more?: { unit: UnitType; area: AreaId }[] } // more: Black Goat Fertility Cult
   | { type: 'awaken'; unit: UnitType; area: AreaId; sacrifice?: string[] } // sacrifice: Shub-Niggurath's 2 Cultists
   | { type: 'buildGate'; area: AreaId }
@@ -79,12 +80,13 @@ const d6 = (s: GameState) => (s.diceQueue?.length ? s.diceQueue.shift()! : 1 + M
 
 // ---------------------------------------------------------------- setup
 
-export function createGame(seats: FactionId[], seed = 1): GameState {
+export function createGame(seats: FactionId[], seed = 1, opts: Options = {}): GameState {
   need(seats.length >= 2 && new Set(seats).size === seats.length, 'need 2+ distinct factions');
   const s: GameState = {
-    rng: seed >>> 0, map: mapForPlayers(seats.length), seats: [...seats], f: {}, units: {}, gates: [], turn: 1, phase: 'first',
+    opts: { ...opts, duel: !!opts.duel && seats.length === 2 }, decay: 0,
+    rng: seed >>> 0, map: opts.duel && seats.length === 2 ? '3p' : mapForPlayers(seats.length), seats: [...seats], f: {}, units: {}, gates: [], turn: 1, phase: 'first',
     first: seats.includes('GC') ? 'GC' : seats[0], direction: 1,
-    ritual: { track: ritualTrack(seats.length), pos: 0, instantDeath: false },
+    ritual: { track: ritualTrack(opts.duel && seats.length === 2 ? 4 : seats.length), pos: 0, instantDeath: false },
     elderPool: [], current: null, turnState: { mainDone: false, battled: [], acted: false, ended: false, chained: false, passion: false },
     desecrated: [], ghroth: null,
     thousandFormsUsed: false, pledges: null, battle: null, queue: [], doomRitualQueue: [], doomSpecialsDone: false,
@@ -95,7 +97,7 @@ export function createGame(seats: FactionId[], seed = 1): GameState {
   for (const fid of seats) {
     const def = FACTIONS[fid], start = def.start[s.map];
     s.f[fid] = { id: fid, power: 0, doom: 0, elderSigns: [], revealed: 0, spellbooks: [], reqsMet: [], awakened: {} };
-    for (const t of def.units) for (let i = 0; i < UNIT_DEFS[t].count; i++) {
+    for (const t of unitTypes(s, fid)) for (let i = 0; i < UNIT_DEFS[t].count; i++) {
       const id = `${fid}-${t}-${i + 1}`;
       s.units[id] = { id, faction: fid, type: t, loc: t === 'Acolyte' ? start : 'pool' };
     }
@@ -110,6 +112,11 @@ export function createGame(seats: FactionId[], seed = 1): GameState {
 // ---------------------------------------------------------------- helpers
 
 const log = (s: GameState, m: string) => { s.log.push(m); };
+/** Every kind of Unit a faction owns in this game. */
+export const unitTypes = (s: GameState, fid: FactionId): UnitType[] => (s.opts?.highPriests ? ['Acolyte', 'HighPriest', ...FACTIONS[fid].units.slice(1)] : FACTIONS[fid].units);
+const duel = (s: GameState) => !!s.opts?.duel;
+const rival = (s: GameState, fid: FactionId) => s.seats.find((x) => x !== fid)!;
+export const priestOf = (s: GameState, fid: FactionId) => Object.values(s.units).find((u) => u.faction === fid && u.type === 'HighPriest' && isArea(u.loc));
 export const M = (s: GameState): MapDef => MAPS[s.map];
 const F = (s: GameState, id: FactionId): FactionState => s.f[id] ?? fail(`faction ${id} not in game`);
 const has = (s: GameState, id: FactionId, b: SpellbookId) => !!s.f[id]?.spellbooks.includes(b);
@@ -144,7 +151,14 @@ function placeUnit(s: GameState, u: Unit, loc: Unit['loc']) {
   u.loc = loc;
   if (loc !== 'captured') delete u.capturedBy;
 }
-function eliminate(s: GameState, u: Unit) { placeUnit(s, u, 'pool'); }
+/** Return a Unit to its Pool. In two-player games the enemy gains Doom equal to its cost, unless it is only being replaced. */
+function eliminate(s: GameState, u: Unit, replaced = false) { placeUnit(s, u, 'pool'); if (!replaced) bounty(s, u); }
+/** Two-Player Rules: a lost Unit's (average) Power cost; half of it, rounded up, if the Unit escaped death. */
+function bounty(s: GameState, u: Unit, escaped = false) {
+  if (!duel(s)) return;
+  const cost = u.type === 'Cthulhu' ? 7 : UNIT_DEFS[u.type].cost, n = escaped ? Math.ceil((u.type === 'Cthulhu' ? 4 : cost) / 2) : cost, e = rival(s, u.faction);
+  F(s, e).doom += n; log(s, `${FACTIONS[e].name} gains ${n} Doom for ${UNIT_DEFS[u.type].name}`);
+}
 
 function gainElder(s: GameState, fid: FactionId, n = 1) {
   for (let i = 0; i < n; i++) {
@@ -171,7 +185,7 @@ export function combatOf(s: GameState, fid: FactionId, area: AreaId, opponent: F
   const n = (t: UnitType) => us.filter((u) => u.type === t).length;
   for (const u of us) {
     switch (u.type) {
-      case 'Acolyte': total += has(s, fid, 'Frenzy') ? 1 : 0; break;
+      case 'Acolyte': case 'HighPriest': total += has(s, fid, 'Frenzy') ? 1 : 0; break;
       case 'Undead': case 'Byakhee': break; // group-based below
       case 'Nyarlathotep': total += F(s, fid).spellbooks.length + F(s, opponent).spellbooks.length; break;
       case 'ShubNiggurath':
@@ -191,6 +205,7 @@ export function combatOf(s: GameState, fid: FactionId, area: AreaId, opponent: F
 
 function gatherPower(s: GameState) {
   const abandoned = s.gates.filter((g) => !g.controller).length;
+  s.decay = 0;
   for (const fid of s.seats) {
     const f = F(s, fid);
     let p = mapUnits(s, fid).filter((u) => kind(u) === 'cultist').length + 2 * controlledGates(s, fid).length + abandoned;
@@ -204,12 +219,19 @@ function gatherPower(s: GameState) {
     }
     f.power = p;
   }
+  // Unspeakable Oath may be used in this Phase, before the Minimum Power Rule and the First Player are settled
+  s.phase = 'first';
+  s.gather = {};
+  for (const fid of s.seats) if (priestOf(s, fid)) push(s, { kind: 'oath', faction: fid, when: 'gather' });
+}
+
+function finishGather(s: GameState) {
+  delete s.gather;
   const max = Math.max(...s.seats.map((x) => F(s, x).power));
   for (const fid of s.seats) F(s, fid).power = Math.max(F(s, fid).power, Math.ceil(max / 2));
   log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${x} ${F(s, x).power}`).join(', ')}`);
 
   // Determine First Player
-  s.phase = 'first';
   if (s.turn > 1) {
     const top = Math.max(...s.seats.map((x) => F(s, x).power));
     const tied = s.seats.filter((x) => F(s, x).power === top);
@@ -228,7 +250,7 @@ function startDoom(s: GameState) {
   log(s, `First Player: ${FACTIONS[s.first].name}`);
   if (s.turn === 1) { startAction(s); return; }
   s.phase = 'doom';
-  for (const fid of s.seats) F(s, fid).doom += controlledGates(s, fid).length;
+  if (!duel(s)) for (const fid of s.seats) F(s, fid).doom += controlledGates(s, fid).length; // two players: no Doom for merely holding Gates
   s.doomRitualQueue = order(s);
   s.doomSpecialsDone = false;
 }
@@ -236,7 +258,7 @@ function startDoom(s: GameState) {
 function stepDoom(s: GameState) {
   while (s.doomRitualQueue.length) {
     const fid = s.doomRitualQueue.shift()!;
-    if (F(s, fid).power >= ritualCost(s)) { push(s, { kind: 'ritual', faction: fid }); return; }
+    if (F(s, fid).power + (priestOf(s, fid) ? 2 : 0) >= ritualCost(s)) { push(s, { kind: 'ritual', faction: fid }); return; }
   }
   if (!s.doomSpecialsDone) {
     s.doomSpecialsDone = true;
@@ -260,13 +282,30 @@ function startAction(s: GameState) {
 }
 
 function nextActor(s: GameState) {
+  if (s.current && s.seats.some((x) => F(s, x).doom >= 30)) return endGame(s); // Doom revealed during the turn that just ended
   const ord = order(s), n = ord.length;
   const idx = s.current ? ord.indexOf(s.current) : -1;
   s.turnState = { mainDone: false, battled: [], acted: false, ended: false, chained: false, passion: false };
   for (let k = 1; k <= n; k++) {
     const cand = ord[(idx + k) % n];
-    if (F(s, cand).power > 0) { s.current = cand; return; }
+    if (F(s, cand).power > 0) {
+      s.current = cand;
+      if (duel(s) && k === 2) s.decay = (s.decay ?? 0) + 1; // the other player had no Power: Decay grows
+      if (duel(s) && s.decay) {
+        const f = F(s, cand); f.power = Math.max(0, f.power - s.decay);
+        log(s, `Decay ${s.decay}: ${FACTIONS[cand].name} pays ${f.power ? s.decay : 'the last of its'} Power`);
+        if (!f.power) continue;
+      }
+      return;
+    }
   }
+  // the last Action has been taken: a High Priest can still be sacrificed to act again
+  if (!s.oathAsked) {
+    s.oathAsked = true;
+    const able = ord.filter((x) => priestOf(s, x));
+    if (able.length) { for (const x of able) push(s, { kind: 'oath', faction: x, when: 'lastAction' }); return; }
+  }
+  s.oathAsked = false;
   // everyone is out of Power
   s.current = null;
   s.turn += 1;
@@ -337,13 +376,16 @@ function checkReqs(s: GameState) {
 const summonCost = (s: GameState, fid: FactionId, t: UnitType) =>
   Math.max(0, UNIT_DEFS[t].cost - (has(s, fid, 'ThousandYoung') && gooInPlay(s, fid).some((u) => u.type === 'ShubNiggurath') ? 1 : 0));
 
+/** Six Spellbooks allow Unlimited Battle; with two players, either player's six unlock it for both. */
+const unlimitedBattle = (s: GameState, fid: FactionId) => F(s, fid).spellbooks.length === 6 || (duel(s) && s.seats.some((x) => F(s, x).spellbooks.length === 6));
+
 function turnShouldEnd(s: GameState): boolean {
   const fid = s.current!, f = F(s, fid), ts = s.turnState;
   if (ts.ended || f.power <= 0) return true;
   if (!ts.mainDone) return false;
   // main action done: hold the turn open only if an Unlimited Action is meaningfully available
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
-  const canBattle = f.spellbooks.length === 6 && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
+  const canBattle = unlimitedBattle(s, fid) && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
   // Fertility Cult: Black Goat may still Summon after her Action
   const canSummon = fid === 'BG' && controlledGates(s, fid).length > 0 && unitsOf(s, fid).some((u) => u.loc === 'pool' && kind(u) === 'monster' && summonCost(s, fid, u.type) <= f.power);
   return !(canControl || canBattle || canSummon);
@@ -357,6 +399,7 @@ function advance(s: GameState) {
     if (s.battle) { stepBattle(s); continue; }
     if (s.pledges) { stepPledges(s); continue; }
     if (s.ghroth) { stepGhroth(s); continue; }
+    if (s.gather) { finishGather(s); continue; }
     if (s.phase === 'doom') { stepDoom(s); continue; }
     if (s.phase === 'action') {
       if (s.current && !turnShouldEnd(s)) { push(s, { kind: 'action', faction: s.current }); return; }
@@ -378,7 +421,10 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
     need(s.seats.includes(fid), 'not in game');
     if (cmd.type === 'revealElderSigns') {
       revealAll(s, fid);
-      if (s.phase === 'action' && F(s, fid).doom >= 30) endGame(s);
+      // reaching 30 Doom ends the game when the current player's turn ends (nextActor), or with the Doom Phase
+    } else if (cmd.type === 'oath' && top(s)?.kind !== 'oath') {
+      need(!s.battle && ['action', 'ritual', 'firstPlayerTie', 'direction', 'bloodSacrifice'].includes(top(s)?.kind ?? ''), 'the Oath waits until the end of an Action');
+      swear(s, fid);
     } else if (cmd.type === 'devolve') {
       need(top(s)?.kind === 'action', 'Devolve only between Actions');
       doDevolve(s, fid, cmd.units);
@@ -388,7 +434,7 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
       const ysCultists = s.seats.includes('YS') ? mapUnits(s, 'YS').filter((u) => kind(u) === 'cultist').length : 0;
       handle(s, fid, p!, cmd);
       // Passion: Yellow Sign gains 1 Power when its Cultists are eliminated by an enemy Action (once per Action)
-      if (s.seats.includes('YS') && has(s, 'YS', 'Passion') && s.phase === 'action' && !s.turnState.passion
+      if (s.seats.includes('YS') && has(s, 'YS', 'Passion') && s.phase === 'action' && !s.turnState.passion && cmd.type !== 'oath'
         && mapUnits(s, 'YS').filter((u) => kind(u) === 'cultist').length < ysCultists) {
         s.turnState.passion = true; F(s, 'YS').power += 1; log(s, 'Passion: Yellow Sign gains 1 Power');
       }
@@ -422,6 +468,12 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       need(FACTIONS[fid].spellbooks.includes(sb) && !f.spellbooks.includes(sb), 'invalid Spellbook');
       f.spellbooks.push(sb); s.queue.shift();
       log(s, `${FACTIONS[fid].name} takes Spellbook: ${sb}`);
+      return;
+    }
+    case 'oath': {
+      need(cmd.type === 'oath', 'use the Oath or keep your High Priest');
+      s.queue.shift();
+      if ((cmd as { use?: boolean }).use !== false) { swear(s, fid); if (p.when === 'lastAction') s.oathAsked = false; }
       return;
     }
     case 'firstPlayerTie': {
@@ -468,7 +520,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
     case 'ghrothPledge': {
       need(cmd.type === 'ghrothPledge', 'pledge Cultists');
       const amt = (cmd as { amount: number }).amount;
-      need(Number.isInteger(amt) && amt >= 0 && amt <= Math.min(p.need, acolytesOnMap(s, fid)), 'invalid pledge');
+      need(Number.isInteger(amt) && amt >= 0 && amt <= Math.min(p.need, cultistsOnMap(s, fid)), 'invalid pledge');
       s.ghroth!.offers[fid] = amt; s.queue.shift(); return;
     }
     case 'ghrothAssign': {
@@ -477,7 +529,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       let total = 0;
       for (const [x, n] of Object.entries(counts)) {
         need(x !== fid && s.seats.includes(x as FactionId) && Number.isInteger(n) && n! >= 0, 'invalid assignment');
-        need((g.lose![x as FactionId] ?? 0) + n! <= acolytesOnMap(s, x as FactionId), 'they do not have that many Acolytes');
+        need((g.lose![x as FactionId] ?? 0) + n! <= cultistsOnMap(s, x as FactionId), 'they do not have that many Cultists');
         total += n!;
       }
       need(total === p.need, `assign exactly ${p.need}`);
@@ -485,16 +537,23 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       s.queue.shift(); return;
     }
     case 'loseAcolytes': {
-      need(cmd.type === 'loseAcolytes', 'choose Acolytes to lose');
+      need(cmd.type === 'loseAcolytes', 'choose Cultists to lose');
       const ids = (cmd as { units: string[] }).units;
       need(ids.length === p.count && new Set(ids).size === p.count, `choose ${p.count}`);
-      for (const id of ids) { const u = U(s, id); need(u.faction === fid && u.type === 'Acolyte' && onMap(u), 'your Acolytes on the map'); }
+      for (const id of ids) { const u = U(s, id); need(u.faction === fid && kind(u) === 'cultist' && onMap(u), 'your Cultists on the map'); }
       for (const id of ids) eliminate(s, s.units[id]);
-      log(s, `Ghroth: ${FACTIONS[fid].name} loses ${ids.length} Acolytes`);
+      log(s, `Ghroth: ${FACTIONS[fid].name} loses ${ids.length} Cultist${ids.length === 1 ? '' : 's'}`);
       s.queue.shift(); return;
     }
     default: return handleBattlePrompt(s, fid, p, cmd);
   }
+}
+
+/** Unspeakable Oath: the High Priest returns to the Pool and his Faction gains 2 Power. */
+function swear(s: GameState, fid: FactionId) {
+  const u = priestOf(s, fid) ?? fail('you have no High Priest on the map');
+  eliminate(s, u); F(s, fid).power += 2;
+  log(s, `Unspeakable Oath: ${FACTIONS[fid].name} sacrifices its High Priest for 2 Power`);
 }
 
 function performRitual(s: GameState, fid: FactionId) {
@@ -521,16 +580,17 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
   if ('area' in cmd) need(M(s).areas.includes(cmd.area), 'bad area');
   if ('to' in cmd) need(M(s).areas.includes(cmd.to), 'bad destination');
   switch (cmd.type) {
-    case 'pass': f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
-    case 'endTurn': need(ts.mainDone || ts.battled.length > 0 || (ts.acted && !ts.chained), 'take an Action first'); ts.ended = true; return done();
+    case 'pass': need(!duel(s), 'with two players you may not drop to 0 Power'); f.power = 0; ts.ended = true; log(s, `${FACTIONS[fid].name} passes`); return done();
+    case 'endTurn': need(ts.mainDone || ts.chained || ts.battled.length > 0 || ts.acted, 'take an Action first'); ts.ended = true; return done();
 
     case 'recruit': {
       main();
-      const c = poolUnit(s, fid, 'Acolyte') ?? fail('no Cultists in pool');
+      const type = cmd.unit ?? 'Acolyte'; need(UNIT_DEFS[type]?.kind === 'cultist', 'recruit a Cultist');
+      const c = poolUnit(s, fid, type) ?? fail(type === 'Acolyte' ? 'no Cultists in pool' : 'no High Priest in pool');
       need(isArea(cmd.area), 'bad area');
       need(unitsIn(s, cmd.area, fid).length > 0 || mapUnits(s, fid).length === 0, 'need a Unit in that Area');
-      pay(1); placeUnit(s, c, cmd.area);
-      log(s, `${FACTIONS[fid].name} recruits a Cultist in ${AREAS[cmd.area].name}`);
+      pay(UNIT_DEFS[type].cost); placeUnit(s, c, cmd.area);
+      log(s, `${FACTIONS[fid].name} recruits ${type === 'Acolyte' ? 'a Cultist' : 'its High Priest'} in ${AREAS[cmd.area].name}`);
       return done();
     }
     case 'summon': {
@@ -657,13 +717,13 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       need(gooInPlay(s, fid).some((u) => u.type === 'Nyarlathotep'), 'Nyarlathotep must be in play');
       need(!s.thousandFormsUsed, 'once per Action phase');
       s.thousandFormsUsed = true;
-      const roll = d6(s);
-      log(s, `Thousand Forms: rolled ${roll}`);
+      const die = d6(s), roll = duel(s) ? Math.ceil(die / 2) : die; // two players: halved
+      log(s, `Thousand Forms: rolled ${die}${duel(s) ? `, halved to ${roll}` : ''}`);
       s.pledges = { roll, offers: {}, remaining: order(s).filter((x) => x !== fid && F(s, x).power > 0) };
       return done();
     }
     case 'battle': {
-      const unlimited = f.spellbooks.length === 6;
+      const unlimited = unlimitedBattle(s, fid) && !(ts.chained && !ts.mainDone); // nothing Unlimited fits between two chained Actions
       if (!unlimited) main(); else ts.acted = true;
       need(!ts.battled.includes(cmd.area), 'one Battle per Area per Action');
       need(s.seats.includes(cmd.enemy) && cmd.enemy !== fid && unitsIn(s, cmd.area, cmd.enemy).length > 0, 'no enemy Units there');
@@ -674,6 +734,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       return;
     }
     case 'controlGate': {
+      need(!(ts.chained && !ts.mainDone), 'your second Action comes immediately');
       const g = gateAt(s, cmd.area);
       need(g && !g.controller, 'no abandoned Gate there');
       const c = unitsIn(s, cmd.area, fid).find((u) => canHoldGate(s, u) && (!cmd.unit || u.id === cmd.unit)) ?? fail('need a Cultist there');
@@ -682,6 +743,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       return done();
     }
     case 'abandonGate': {
+      need(!(ts.chained && !ts.mainDone), 'your second Action comes immediately');
       need(controllerOf(s, cmd.area) === fid, 'you do not control that Gate');
       gateAt(s, cmd.area)!.controller = null;
       return done();
@@ -703,7 +765,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
       const fungiAreas = new Set(mapUnits(s, fid).filter((u) => u.type === 'Fungi').map((u) => u.loc)).size;
       const roll = d6(s);
       log(s, `Ghroth: rolled ${roll} vs ${fungiAreas} Area(s) with Fungi`);
-      if (roll <= fungiAreas) s.ghroth = { need: roll, offers: {}, remaining: order(s).filter((x) => x !== fid && acolytesOnMap(s, x) > 0), lose: null };
+      if (roll <= fungiAreas) s.ghroth = { need: duel(s) ? Math.ceil(roll / 2) : roll, offers: {}, remaining: order(s).filter((x) => x !== fid && cultistsOnMap(s, x) > 0), lose: null };
       else if (s.seats.some((x) => poolUnit(s, x, 'Acolyte'))) push(s, { kind: 'ghrothPlace', faction: fid });
       return;
     }
@@ -801,7 +863,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command) {
   }
 }
 
-const acolytesOnMap = (s: GameState, fid: FactionId) => mapUnits(s, fid).filter((u) => u.type === 'Acolyte').length;
+const cultistsOnMap = (s: GameState, fid: FactionId) => mapUnits(s, fid).filter((u) => kind(u) === 'cultist').length;
 
 function stepGhroth(s: GameState) {
   const g = s.ghroth!;
@@ -810,14 +872,14 @@ function stepGhroth(s: GameState) {
     const next = g.remaining.shift();
     if (next && sum() < g.need) { push(s, { kind: 'ghrothPledge', faction: next, need: g.need - sum() }); return; }
     g.lose = { ...g.offers };
-    const avail = s.seats.filter((x) => x !== 'BG').reduce((a, x) => a + acolytesOnMap(s, x) - (g.offers[x] ?? 0), 0);
+    const avail = s.seats.filter((x) => x !== 'BG').reduce((a, x) => a + cultistsOnMap(s, x) - (g.offers[x] ?? 0), 0);
     const short = Math.min(g.need - sum(), avail);
     if (short > 0) { push(s, { kind: 'ghrothAssign', faction: 'BG', need: short }); return; }
   }
   for (const [x, n] of Object.entries(g.lose)) {
     if (!n) continue;
     delete g.lose[x as FactionId];
-    const k = Math.min(n, acolytesOnMap(s, x as FactionId));
+    const k = Math.min(n, cultistsOnMap(s, x as FactionId));
     if (k > 0) { push(s, { kind: 'loseAcolytes', faction: x as FactionId, count: k }); return; }
   }
   s.ghroth = null;
@@ -831,7 +893,7 @@ function doDevolve(s: GameState, fid: FactionId, ids: string[]) {
     need(u.faction === fid && u.type === 'Acolyte' && onMap(u), 'only your Acolytes on the map');
     const d = poolUnit(s, fid, 'DeepOne') ?? fail('no Deep Ones in pool');
     const area = u.loc;
-    eliminate(s, u); placeUnit(s, d, area);
+    eliminate(s, u, true); placeUnit(s, d, area);
   }
   log(s, `Great Cthulhu devolves ${ids.length} Cultist(s)`);
 }
@@ -843,7 +905,7 @@ function handleCaptive(s: GameState, fid: FactionId, p: Extract<Prompt, { kind: 
   need(u.faction === fid && u.loc === p.area && valid, 'invalid Cultist');
   s.queue.shift();
   if (p.reason === 'capture') {
-    placeUnit(s, u, 'captured'); u.capturedBy = p.captor;
+    placeUnit(s, u, 'captured'); u.capturedBy = p.captor; bounty(s, u);
     log(s, `${FACTIONS[p.captor].name} captures a ${FACTIONS[fid].name} Cultist`);
     if (p.captor === 'CC') s.events.push({ faction: 'CC', req: 'CC_Capture' });
   } else if (p.reason === 'avatar') {
@@ -852,12 +914,12 @@ function handleCaptive(s: GameState, fid: FactionId, p: Extract<Prompt, { kind: 
     placeUnit(s, u, from); placeUnit(s, shub, p.area);
     log(s, `Avatar: Shub-Niggurath swaps places with a ${FACTIONS[fid].name} ${UNIT_DEFS[u.type].name}`);
   } else if (p.reason === 'zingaya') {
-    eliminate(s, u);
+    eliminate(s, u, true);
     placeUnit(s, poolUnit(s, p.captor, 'Undead')!, p.area);
     log(s, `Zingaya: a ${FACTIONS[fid].name} Acolyte rises as Undead`);
   } else {
     const g = s.gates.find((x) => x.controller === u.id);
-    eliminate(s, u);
+    eliminate(s, u, true);
     const mine = poolUnit(s, p.captor, 'Acolyte')!;
     placeUnit(s, mine, p.area);
     if (g) g.controller = mine.id;
@@ -1173,7 +1235,7 @@ function handleAssign(s: GameState, fid: FactionId /* owner of the units */, b: 
     if (!rs.length) continue;
     if (kind(u) === 'goo' && enemy === 'CC') b.goosHit.push(u.id);
     if (dead(u)) { eliminate(s, u); b.enemyLosses[enemy] = (b.enemyLosses[enemy] ?? 0) + 1; }
-    else pained.push(u.id);
+    else { pained.push(u.id); if (rs.includes('kill')) bounty(s, u, true); } // it would have died
   }
   b.pained[side] = pained; b.assigned[side] = true; s.queue.shift();
   log(s, `${FACTIONS[fid].name}: ${units.filter(dead).length} killed, ${pained.length} pained`);

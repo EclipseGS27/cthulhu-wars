@@ -166,7 +166,37 @@ def bake(clip, dur, fn):
         for bn, v in loc.items(): B[bn].location = (rest[bn].inverted() @ v) / scale; B[bn].keyframe_insert('location', frame=f)
     tr = arm.animation_data.nla_tracks.new(); tr.name = clip; tr.strips.new(clip, 0, act); arm.animation_data.action = None
     for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
-for clip, (dur, fn) in cfg['clips'](ease).items(): bake(clip, dur, fn)
+def strike(path, t0, t1, wings):
+    """Attack clip made in Tripo for this same skeleton: copy its poses, trimmed to t0..t1 seconds, and walk back to the start by the end."""
+    old = set(bpy.data.objects); acts = set(bpy.data.actions); bpy.ops.import_scene.gltf(filepath=path); new = [o for o in bpy.data.objects if o not in old]
+    src = next(o for o in new if o.type == 'ARMATURE'); r = Matrix.Rotation(math.radians(cfg.get('yaw', 0)), 4, 'Z')
+    for o in [o for o in new if o.parent is None]: o.matrix_world = r @ o.matrix_world
+    bpy.context.view_layer.update(); shared = [b for b in B if b.name in src.pose.bones]; hip = cfg.get('hip', 'Hip'); poses = []; hands = []
+    for b in shared: c = b.constraints.new('COPY_TRANSFORMS'); c.target = src; c.subtarget = b.name
+    n = round((t1 - t0) * FPS / 2) * 2
+    for f in range(0, n + 1, 2):
+        x = t0 * FPS + f; bpy.context.scene.frame_set(int(x), subframe=x % 1); a = arm.evaluated_get(bpy.context.evaluated_depsgraph_get()); poses.append({b.name: arm.convert_space(pose_bone=b, matrix=a.pose.bones[b.name].matrix, from_space='POSE', to_space='LOCAL').decompose()[:2] for b in shared})
+        hands.append([arm.matrix_world @ a.pose.bones[k].head for k in ('L_Hand', 'R_Hand', 'Head')])
+    for b in shared:
+        for c in list(b.constraints): b.constraints.remove(c)
+    for o in new: bpy.data.objects.remove(o)
+    for a in [a for a in bpy.data.actions if a not in acts]: bpy.data.actions.remove(a)
+    act = bpy.data.actions.new('Attack'); arm.animation_data_create(); arm.animation_data.action = act; last = {}; drift = poses[-1][hip][0] - poses[0][hip][0]; up = cfg.get('upright', 0); proud = {'Waist': .2 * up, 'Spine01': .25 * up, 'NeckTwist01': .25 * up, 'Head': .3 * up} if up else {}
+    for i, pose in enumerate(poses):
+        u = i / (len(poses) - 1)
+        for bn, (loc, q) in pose.items():
+            if bn in proud: q = rest[bn].inverted() @ rot(0, -proud[bn], 0) @ rest[bn] @ q                # Tripo stoops people in robes: straighten the back so the face shows
+            if bn in last and last[bn].dot(q) < 0: q.negate()
+            last[bn] = q; B[bn].rotation_quaternion = q; B[bn].keyframe_insert('rotation_quaternion', frame=i * 2)
+            if bn == hip: B[bn].location = loc - drift * smooth(.55, 1, u); B[bn].keyframe_insert('location', frame=i * 2)
+        for bn, q in (wings(u) if wings else {}).items(): B[bn].rotation_quaternion = rest[bn].inverted() @ rot(*q) @ rest[bn]; B[bn].keyframe_insert('rotation_quaternion', frame=i * 2)
+    tr = arm.animation_data.nla_tracks.new(); tr.name = 'Attack'; tr.strips.new('Attack', 0, act); arm.animation_data.action = None
+    for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
+    v = [max((q - p).length for p, q in zip(a, b)) for a, b in zip(hands, hands[1:])]; print('FASTEST at', round((v.index(max(v)) + 1) * 2 / FPS, 2), 's of', round(n / FPS, 2))
+cut = f'tools/attacks/{name}.glb' if 'strike' in cfg else None
+for clip, (dur, fn) in cfg['clips'](ease).items():
+    if clip == 'Attack' and cut: strike(cut, *cfg['strike'], cfg.get('strike_wings'))
+    else: bake(clip, dur, fn)
 
 # ---------------------------------------------------------------- preview and export
 if '--preview' in sys.argv:

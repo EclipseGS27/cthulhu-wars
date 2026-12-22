@@ -1,4 +1,6 @@
 // 3D tabletop: board, Gates, miniatures. Purely a view of the engine state.
+import { strike } from './strikes';
+import { face } from './cards';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
@@ -63,7 +65,7 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const plinth = part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale); g.add(plinth);
   if (!ghost) withProps(() => { g.remove(plinth); g.add(prop('Unit_base', .37 * baseScale, .95)); });
   const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
-  const name = type === 'Acolyte' ? `${f}-Acolyte` : type;
+  const name = face(f, type);
   const t = tex(name);
   const h = height[type];
   const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }); // painted art is shown unlit
@@ -390,15 +392,20 @@ export class BoardScene {
     }
   }
 
+  private kinds = new Map<string, UnitType>(); private strikes: ((dt: number) => boolean)[] = [];
   private war: { area: string; attacker: FactionId; defender: FactionId } | null = null;
   /** Both armies strike while the dice fall. */
   clash(area: string, sides: FactionId[]) {
     let n = 0;
-    for (const [id, f] of this.figs) if (f.area === area && !f.dying && sides.some((x) => id.startsWith(x))) (f.obj.userData.model as Creature | undefined)?.attack(150 + 110 * n++);
+    for (const [id, f] of this.figs) if (f.area === area && !f.dying && sides.some((x) => id.startsWith(x))) {
+      const type = this.kinds.get(id)!, side = sides.find((x) => id.startsWith(x))!;
+      (f.obj.userData.model as Creature | undefined)?.attack(150 + 110 * n++, () => { if (!this.reduced.matches && !f.dying) this.strikes.push(...strike(type, side, f.obj, height[type])); });
+    }
   }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
     this.setMap(s.map);
+    for (const u of Object.values(s.units)) this.kinds.set(u.id, u.type);
     // rings
     for (const [a, r] of this.rings) {
       const c = highlight.get(a) ?? (a === this.hovered ? '#ffffff' : null);
@@ -521,12 +528,14 @@ export class BoardScene {
     this.tween = { p0: this.camera.position.clone(), p1, t0: this.controls.target.clone(), t1, t: 0, dur: this.reduced.matches ? 0.01 : dur };
   }
   /** Glide the camera to an Area; zoom < 1 moves closer. */
-  flyTo(a: AreaId, zoom = 1) {
+  /** `lead`: how far to look past the Area to the left, when a panel covers that edge. */
+  flyTo(a: AreaId, zoom = 1, lead = 0) {
     if (!this.mapId) return;
     // pan toward the Area but keep the board filling the view: the target never leaves the board's middle
     const base = this.home ?? { pos: this.camera.position, target: this.controls.target };
     const off = base.pos.clone().sub(base.target).multiplyScalar(zoom), p = this.toWorld(a), k = 1 - zoom;
     const t1 = new THREE.Vector3(Math.max(-W / 2, Math.min(W / 2, p.x)) * k * 1.6, 0, Math.max(-H / 2, Math.min(H / 2, p.z)) * k * 1.6);
+    if (lead && p.x < -W * .3) t1.x -= lead;
     this.go(t1, t1.clone().add(off));
   }
   /** Battle camera: low, close dolly onto the Area. Call unstage() to return. */
@@ -687,7 +696,7 @@ export class BoardScene {
       this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);
       if (k >= 1) this.tween = null;
     }
-    this.puffs = this.puffs.filter((p) => p.tick(dt));
+    this.puffs = this.puffs.filter((p) => p.tick(dt)); this.strikes = this.strikes.filter((x) => x(dt));
     if (this.rite) {
       const r = this.rite; r.tick(dt);
       const k = r.closeness, base = this.riteFrom!, tall = r.tall, spot = r.group.position, a = -.42 + .11 * r.t, reach = tall * 1.55 + 3.1;

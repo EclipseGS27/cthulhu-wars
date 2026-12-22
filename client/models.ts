@@ -66,7 +66,7 @@ export class Creature {
   }
   /** Show only what is below this height; anything over 900 shows it all. */
   revealTo(y: number) { this.reveal.value = y; }
-  attack(delay = 0) { if (!this.busy) setTimeout(() => this.once('Attack', false), delay); }
+  attack(delay = 0, begin?: () => void) { if (!this.busy) setTimeout(() => { this.once('Attack', false); begin?.(); }, delay); }
   /** Seconds the death takes, or 0 when the model has none. */
   die() { this.once('Death', true); return this.length.Death ?? 0; }
   private once(name: string, hold: boolean) {

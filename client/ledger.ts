@@ -2,27 +2,22 @@ import {FACTIONS,UNIT_DEFS,type FactionId,type UnitType,type SpellbookId} from '
 import {AREAS,isArea} from '../src/engine/map';
 import type {GameState} from '../src/engine/types';
 import {glyph,medal} from './insignia';
-import {FACTION_TEXT} from './cards';
+import {FACTION_TEXT,OATH_TEXT,face} from './cards';
+import {unitTypes} from '../src/engine/engine';
 const fmt=(t:string)=>{const i=t.indexOf(': ');return i>0?`<b>${t.slice(0,i)}:</b> ${t.slice(i+2)}`:t;};
 
-export const portrait=(f:FactionId,t:UnitType)=>`<img class="portrait" alt="" src="./units/${t==='Acolyte'?f+'-Acolyte':t}.webp">`;
+export const portrait=(f:FactionId,t:UnitType)=>`<img class="portrait" alt="" src="./units/${face(f,t)}.webp">`;
 export const patron:Record<FactionId,UnitType>={GC:'Cthulhu',BG:'ShubNiggurath',CC:'Nyarlathotep',YS:'Hastur'};
 export const held=(s:GameState,f:FactionId)=>s.gates.filter(g=>g.controller&&s.units[g.controller].faction===f);
-const art={GC:['wave','shell'],CC:['wing','vortex'],BG:['claw','heart'],YS:['flower','moon']};
+const art={GC:['wave'],CC:['wing'],BG:['claw'],YS:['flower']};
 // Full card text: faction ability, then each Great Old One's Awaken, Combat and abilities. Never shortened.
 const awaken=Object.fromEntries((Object.keys(FACTION_TEXT) as FactionId[]).map(f=>[f,[FACTION_TEXT[f].ability,...FACTION_TEXT[f].goos.flatMap(g=>[g.awaken,g.combat,...g.abilities])].map(fmt).join('<br>')])) as Record<FactionId,string>;
-const advice={
- GC:'A Deep One in reserve gives Devolve a target. Check your Pool before relying on it to escape Capture.',
- CC:'Flight reaches up to two Areas for 1 Power per Unit. Look past the nearest Gate before committing.',
- BG:'Awakening Shub-Niggurath costs 8 Power and two Cultists. Check who holds your Gates first.',
- YS:'Feast rewards presence. Leave a Unit in a desecrated Area to gain 1 Power there during Gather Power.'
-};
 
 function income(s:GameState,f:FactionId){
  const all=Object.values(s.units), field=all.filter(u=>u.faction===f&&isArea(u.loc));
  const books=s.f[f].spellbooks;
  const parts:Record<string,number>={
-  Cultists:field.filter(u=>u.type==='Acolyte').length,
+  Cultists:field.filter(u=>UNIT_DEFS[u.type].kind==='cultist').length,
   'Controlled Gates':held(s,f).length*2,
   'Abandoned Gates':s.gates.filter(g=>!g.controller).length,
   Captives:all.filter(u=>u.loc==='captured'&&u.capturedBy===f).length
@@ -52,8 +47,8 @@ export function ledger(s:GameState,f:FactionId,book:Record<SpellbookId,string>){
  <h3>${glyph('gate')} Gates · ${gates.length}</h3>
  ${gates.map(g=>AREAS[g.area].name).join(' · ')||'No controlled Gates'}
  <h3>${glyph('cult')} Pool · available pieces</h3>
- ${def.units.map(t=>`<div class="entry"><span>${portrait(f,t)}${UNIT_DEFS[t].name}</span><b>${units.filter(u=>u.type===t&&u.loc==='pool').length}</b></div>`).join('')}
- <h3>${medal(art[f][0])} Awakening</h3>${awaken[f]}<p class="hint">${medal(art[f][1])}${advice[f]}</p></section><section>
+ ${unitTypes(s,f).map(t=>`<div class="entry"><span>${portrait(f,t)}${UNIT_DEFS[t].name}</span><b>${units.filter(u=>u.type===t&&u.loc==='pool').length}</b></div>`).join('')}
+ <h3>${medal(art[f][0])} Awakening</h3>${awaken[f]}${s.opts?.highPriests?`<h3>${glyph('cult')} High Priest</h3>${fmt(OATH_TEXT)}`:''}</section><section>
  <h3>${medal('archive')} Requirements · ${st.reqsMet.length}/6</h3>
  ${def.reqs.map(r=>`<div class="requirement ${st.reqsMet.includes(r.id)?'met':''}"><b>${st.reqsMet.includes(r.id)?'✓':'◇'}</b>${r.text}</div>`).join('')}
  <h3>${glyph('book')} Spellbooks</h3>

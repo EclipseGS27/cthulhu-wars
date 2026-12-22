@@ -64,9 +64,18 @@ export type Prompt =
   | { kind: 'ghrothPlace'; faction: FactionId }
   | { kind: 'loseAcolytes'; faction: FactionId; count: number }
   | { kind: 'pledge'; faction: FactionId; roll: number; source: FactionId }
+  | { kind: 'oath'; faction: FactionId; when: 'gather' | 'lastAction' } // a chance to use Unspeakable Oath before the Phase moves on
   | { kind: 'gameOver'; faction: null };
 
+/** Optional rules chosen at the start. */
+export interface Options { highPriests?: boolean; duel?: boolean } // duel: the rulebook's Two-Player Rules
+
 export interface GameState {
+  opts?: Options;
+  decay?: number; // two-player games: the Decay Marker
+  decayPaid?: boolean;
+  oathAsked?: boolean; // the end-of-Phase Oath window has been offered
+  gather?: Record<string, number>; // Power collected, before the Minimum Power Rule
   lastDesecrate?: { area: AreaId; roll: number; target: number; success: boolean };
   lastRoll?: { sequence:number; area:AreaId; attacker:FactionId; defender:FactionId; attack:number[]; defense:number[] };
   rng: number;

@@ -83,5 +83,11 @@ export const FACTION_TEXT: Record<FactionId, { ability: string; goos: { name: st
 export const UNIT_COMBAT_TEXT: Partial<Record<string, string>> = {
   Undead: 'Combat: Roll 1 die less than the total Undead in the area. (i.e. 4 undead roll 3 dice in all)',
   Byakhee: 'Combat: Roll 1 die more than the total Byakhee in the area. (i.e. 4 Byakhee roll 5 dice in all)',
+  HighPriest: 'Combat: 0 (1 with the Black Goat Spellbook Frenzy: "Your Cultists have a Combat value of 1.")',
   Acolyte: 'Combat: 0 (1 with the Black Goat Spellbook Frenzy: "Your Cultists have a Combat value of 1.")',
 };
+
+/** High Priest card (optional rules). */
+export const OATH_TEXT = "Unspeakable Oath (Ongoing): At the end of any player's Action (even if it is not your turn), Sacrifice your High Priest (return him to your Pool) and gain 2 Power. This may also be done during the Gather Power and Doom Phases.";
+/** Cultists look different in every faction; everything else has one picture. */
+export const face = (f: string, t: string) => (t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);

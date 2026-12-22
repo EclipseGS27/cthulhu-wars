@@ -5,7 +5,7 @@ const valid = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x);
 const reply = (body, status=200) => Response.json(body,{status,headers:{'Cache-Control':'private, no-store'}});
 const fail = (error,status=400) => reply({error},status);
 export async function table(db, input) {
-  const {action,room,token,seat,seats,revision,cmd} = input;
+  const {action,room,token,seat,seats,revision,cmd,options} = input;
   if (!valid(token)) return fail('Missing seat key');
   let id = room, rev = 0, data;
   const now = Date.now();
@@ -13,7 +13,7 @@ export async function table(db, input) {
     if (!Array.isArray(seats) || seats.length < 2 || seats.length > 4 || new Set(seats).size !== seats.length ||
         !seats.every(f=>factions.includes(f)) || !seats.includes(seat)) return fail('Select 2–4 factions');
     id = crypto.randomUUID().replaceAll('-','');
-    data = {seats, players:{[seat]:token}};
+    data = {seats, players:{[seat]:token}, options:{highPriests: options?.highPriests === true, duel: seats.length === 2}};
     await db.prepare('INSERT INTO tables_v1 VALUES (?,0,?,?)').bind(id,JSON.stringify(data),now).run();
   } else {
     if (!valid(id)) return fail('Invalid invitation');
@@ -28,7 +28,7 @@ export async function table(db, input) {
       if (action === 'join') {
         if (me || !data.seats.includes(seat) || data.players[seat]) return fail('Seat unavailable');
         data.players[seat] = token;
-        if (data.seats.every(f=>data.players[f])) data.state = createGame(data.seats,crypto.getRandomValues(new Uint32Array(1))[0]);
+        if (data.seats.every(f=>data.players[f])) data.state = createGame(data.seats,crypto.getRandomValues(new Uint32Array(1))[0],data.options);
       } else {
         if (!me || !data.state) return fail('Join a seat first',403);
         if (!cmd || typeof cmd.type !== 'string' || JSON.stringify(cmd).length > 6000) return fail('Invalid move');

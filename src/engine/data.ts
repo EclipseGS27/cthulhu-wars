@@ -4,7 +4,7 @@ export type FactionId = 'GC' | 'CC' | 'BG' | 'YS';
 export type UnitKind = 'cultist' | 'monster' | 'goo';
 
 export type UnitType =
-  | 'Acolyte'
+  | 'Acolyte' | 'HighPriest'
   | 'DeepOne' | 'Shoggoth' | 'Starspawn' | 'Cthulhu'
   | 'Nightgaunt' | 'FlyingPolyp' | 'HuntingHorror' | 'Nyarlathotep'
   | 'Ghoul' | 'Fungi' | 'DarkYoung' | 'ShubNiggurath'
@@ -25,6 +25,7 @@ const U = (type: UnitType, name: string, kind: UnitKind, count: number, cost: nu
 // VERIFY against faction sheets: costs/combat for monsters not printed in the supplied rule text are from the core game.
 export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   Acolyte: U('Acolyte', 'Acolyte Cultist', 'cultist', 6, 1, 0),
+  HighPriest: U('HighPriest', 'High Priest', 'cultist', 1, 3, 0), // optional expansion, one per Faction
   DeepOne: U('DeepOne', 'Deep One', 'monster', 4, 1, 1),
   Shoggoth: U('Shoggoth', 'Shoggoth', 'monster', 2, 2, 2),
   Starspawn: U('Starspawn', 'Starspawn', 'monster', 2, 3, 3),
