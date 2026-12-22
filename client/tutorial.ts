@@ -58,7 +58,7 @@ const STEPS: Step[] = [
   },
   {
     title: 'Point at anything', next: 'Got it',
-    text: `<p>Words with a <b>dotted line</b> explain themselves. Try it: rest your mouse on Gate, Monster or Great Old One in this sentence.</p><p>The same works for every number on a faction board, every Spellbook and every Action. Point at a faction's <b>round seal</b> to read its special power and requirements.</p>`,
+    text: `<p>Words with a <b>dotted line</b> explain themselves. Try it: rest your mouse on Gate, Monster or Great Old One in this sentence.</p><p>The same works for every number on a faction board, every Spellbook and every Action. Point at a faction's <b>round seal</b> to read its special power and requirements.</p><p>The <b>banners on the map</b> count each faction's Units there. Crossed swords show their Combat, and a small Gate means they control it.</p>`,
     spot: () => [{ sel: '.board[data-f="GC"], #z-cartL .cart' }],
   },
   {
