@@ -164,6 +164,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
     // the dice tumble inside the war table, over the armies as they stood when the dice were thrown
     document.body.classList.add('battle', 'rolling');
     if (ui.staged !== roll.area) { ui.staged = roll.area; scene.stage(roll.area); }
+    scene.clash(roll.area, [roll.attacker, roll.defender]);
     rollSound(roll.attack.length, 0, -.25); rollSound(roll.defense.length, rollDelay(roll), .25);
     return reveal(warTable(null, { S: current.battle ? current : prev, area: roll.area, A: roll.attacker, D: roll.defender, exempt: (current.battle ?? prev.battle)?.exempt ?? [] }, roll), rollDelay(roll) * 2 + 1900, finish, 'warRoll');
   }

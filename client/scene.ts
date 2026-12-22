@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
+import { withModel, type Creature } from './models';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
@@ -48,9 +49,11 @@ function tex(name: string) {
   return texCache.get(name)!;
 }
 const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+const hitShape = new THREE.CylinderGeometry(.5, .5, 1, 8).translate(0, .5, 0);
+const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
 const figureTint = { value: new THREE.Color('#ffffff') };
 
-function sculpt(type: UnitType, f: FactionId): THREE.Group {
+function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const c = FACTIONS[f].color;
   const goo = UNIT_DEFS[type].kind === 'goo';
   const g = new THREE.Group();
@@ -68,6 +71,11 @@ function sculpt(type: UnitType, f: FactionId): THREE.Group {
   card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) card.onBeforeRender=()=>{ if(t.image){fit();card.onBeforeRender=()=>{};} };
   card.position.y = 0.04;
   g.add(card);
+  withModel(name, h, c, (model) => {
+    g.remove(card); model.root.position.y = 0.04; g.add(model.root); g.userData.model = model;
+    // pointer hits use a simple column, not thousands of skinned triangles
+    const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
+  }, ghost);
   if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.6, 0.6); g.add(light); }
   return g;
 }
@@ -109,7 +117,7 @@ function portal() {
   return group;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; born: number; kind: string; emerge?: THREE.Vector3; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
@@ -259,7 +267,7 @@ export class BoardScene {
       const centre = this.toWorld(area);
       gs.forEach((g,k)=>{
         const u = s.units[g.unit];
-        const obj = sculpt(u.type, u.faction);
+        const obj = sculpt(u.type, u.faction, true);
         const lights: THREE.Object3D[] = [];
         obj.traverse(o=>{
           if ((o as THREE.Light).isLight) { lights.push(o); return; }
@@ -376,6 +384,12 @@ export class BoardScene {
     }
   }
 
+  private war: { area: string; attacker: FactionId; defender: FactionId } | null = null;
+  /** Both armies strike while the dice fall. */
+  clash(area: string, sides: FactionId[]) {
+    let n = 0;
+    for (const [id, f] of this.figs) if (f.area === area && !f.dying && sides.some((x) => id.startsWith(x))) (f.obj.userData.model as Creature | undefined)?.attack(150 + 110 * n++);
+  }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
     this.setMap(s.map);
@@ -385,6 +399,7 @@ export class BoardScene {
       const m = r.material as THREE.MeshBasicMaterial;
       m.opacity = c ? 0.75 : 0; if (c) m.color.set(c);
     }
+    this.war = s.battle ? { area: s.battle.area, attacker: s.battle.attacker, defender: s.battle.defender } : null;
     const arrivals = this.figs.size > 0 && !this.reduced.matches;
     // gates
     const seenG = new Set<string>();
@@ -446,7 +461,7 @@ export class BoardScene {
         f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
-    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; }
+    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; }
   }
 
   private tween: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number; dur: number } | null = null;
@@ -535,7 +550,10 @@ export class BoardScene {
       const o = f.obj;
       if (f.dying) {
         // Killed: topple backwards, sink and fade
-        f.death = (f.death ?? 0) + dt;
+        f.death = (f.death ?? 0) + dt; const model = o.userData.model as Creature | undefined;
+        model?.tick(dt);
+        if (f.linger && f.death < f.linger + .5 && !calm) continue; // the model plays its own death first
+        if (f.linger) { f.death = f.linger; f.linger = 0; f.death = .31; }
         const k = Math.min(1, f.death / 0.3);
         o.children.forEach((c) => { if (c instanceof THREE.Mesh && c.geometry === plane) c.rotation.x = -k * Math.PI / 2; });
         if (f.death > 0.3) { o.position.y -= dt * 0.6; o.scale.multiplyScalar(1 - dt * 3); }
@@ -571,7 +589,15 @@ export class BoardScene {
       }
       const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
-      o.rotation.y = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
+      const toCamera = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
+      const model = o.userData.model as Creature | undefined;
+      if (model) {
+        if (!calm) model.tick(dt);
+        // models turn to face their enemy in battle, otherwise the player
+        const side = this.war?.area === f.area ? (id.startsWith(this.war.attacker) ? 1 : id.startsWith(this.war.defender) ? -1 : 0) : 0;
+        const turn = toCamera + side * 0.95 - o.rotation.y;
+        o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
+      } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
       const want = FIG * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
