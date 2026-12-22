@@ -13,7 +13,7 @@ import { glyph, medal, actionMark } from './insignia';
 import { ledger, patron, portrait } from './ledger';
 import { codex, fmt } from './codex';
 import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
-import { setBattleMusic, rollSound, play, sting, audioSettings, setAudio, duck } from './audio';
+import { setBattleMusic, setMenuMusic, rollSound, play, sting, audioSettings, setAudio, duck } from './audio';
 import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
@@ -27,7 +27,6 @@ import { AID } from './aid';
 import './menu.css';
 import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
-import { song } from './song';
 import { Tutorial, type View } from './tutorial';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
@@ -496,7 +495,7 @@ scene.onFrame = () => { placeLabels(); placeRings(); botTick(); };
 // ---------------------------------------------------------------- render
 
 function render() {
-  song(!s && !room);
+  setMenuMusic(!s && !room);
   setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {

@@ -80,13 +80,13 @@ export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
   out.connect(master); src.start();
 }
 
-// Two long tracks, one for the table and one for battle. They cross-fade, and each resumes where it left off.
-const TRACKS = { table: { src: './music/table.ogg', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
+// Three long tracks: the main menu, the table and battle. Until music/menu.mp3 exists the menu borrows the table's track. They cross-fade, and each resumes where it left off.
+const TRACKS = { menu: { src: './music/menu.mp3', level: 1 }, table: { src: './music/table.ogg', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
 type Track = keyof typeof TRACKS;
 const decks: Partial<Record<Track, { audio: HTMLAudioElement; mix: number }>> = {};
 let fader = 0, faded = 0, ducked = 1, duckUntil = 0;
 function fade() {
-  const want: Track | '' = held ? '' : fighting ? 'battle' : 'table', now = performance.now(), dip = now < duckUntil ? ducked : 1; let busy = now < duckUntil;
+  const want: Track = onMenu ? 'menu' : fighting ? 'battle' : 'table', now = performance.now(), dip = now < duckUntil ? ducked : 1; let busy = now < duckUntil;
   const dt = Math.min(0.5, (now - faded) / 1000); faded = now;
   for (const k of Object.keys(TRACKS) as Track[]) {
     const d = decks[k]; if (!d) continue;
@@ -100,9 +100,9 @@ function fade() {
   if (!busy) { clearInterval(fader); fader = 0; }
 }
 function syncMusic() { if (decks.table && !fader) faded = performance.now(), fader = window.setInterval(fade, 50); }
-let held = false;
-/** Fade the table music out while the menu song plays. */
-export function holdMusic(on: boolean) { if (held !== on) { held = on; syncMusic(); } }
+let onMenu = false;
+/** The menu has its own track; it cross-fades with the table's when a game starts. */
+export function setMenuMusic(on: boolean) { if (onMenu !== on) { onMenu = on; syncMusic(); } }
 export function setBattleMusic(value: boolean) {
   if (fighting === value) return;
   fighting = value; syncMusic();
@@ -110,8 +110,8 @@ export function setBattleMusic(value: boolean) {
 export function startAmbient() {
   if (decks.table) return;
   for (const k of Object.keys(TRACKS) as Track[]) {
-    const audio = new Audio(TRACKS[k].src); audio.loop = true; audio.preload = k === 'table' ? 'auto' : 'metadata'; audio.volume = 0;
-    audio.onerror = () => { audio.onerror = null; audio.src = './sfx/ambient.mp3'; syncMusic(); };
+    const audio = new Audio(TRACKS[k].src); audio.loop = true; audio.preload = k !== 'battle' ? 'auto' : 'metadata'; audio.volume = 0;
+    audio.onerror = () => { audio.onerror = null; audio.src = k === 'menu' ? TRACKS.table.src : './sfx/ambient.mp3'; syncMusic(); };
     decks[k] = { audio, mix: 0 };
   }
   syncMusic();
