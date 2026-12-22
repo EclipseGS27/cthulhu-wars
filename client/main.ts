@@ -271,11 +271,6 @@ function fitHud() {
 }
 fitHud();
 window.addEventListener('resize', fitHud);
-if (Math.min(innerWidth / 1920, innerHeight / 1080) < .45 && !sessionStorage.getItem('cw-small')) { // a phone: playable, but the print is tiny
-  const note = document.createElement('div'); note.id = 'small'; note.innerHTML = `<p><b>This screen is small for the table.</b> ${innerHeight > innerWidth ? 'Turn it sideways, or better, play' : 'It plays best'} on a tablet or computer.</p><button class="wax">Continue anyway</button>`;
-  note.querySelector('button')!.onclick = () => { note.remove(); try { sessionStorage.setItem('cw-small', '1'); } catch { /* ignore */ } };
-  document.body.append(note);
-}
 let cur: Zone | null = null;
 function zoneOf(id: string) {
   if (!Z[id]) { const el = document.createElement('div'); el.id = 'z-' + id; el.className = 'zone empty'; hud.append(el); Z[id] = { el, html: '\u0000', h: [], tips: [] }; }
