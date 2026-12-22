@@ -1,6 +1,7 @@
 // The Codex: complete in-game rules reference, faction pages (full card text, see cards.ts) and FAQ.
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
 import type { GameState } from '../src/engine/types';
+import { AID } from './aid';
 import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
 
 type Entry = { id: string; title: string; tags: string; body: string };
@@ -99,7 +100,7 @@ export function factionPage(s: GameState | null, f: FactionId): string {
 
 export function codex(s: GameState | null, tab: string, query: string): string {
   const q = query.trim().toLowerCase();
-  const tabs: [string, string][] = [['rules', 'Rules'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['faq', 'FAQ']];
+  const tabs: [string, string][] = [['rules', 'Rules'], ['aid', 'Turn summary'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['faq', 'FAQ']];
   let body = '';
   if (q) {
     const hit = (t: string) => t.toLowerCase().includes(q);
@@ -108,6 +109,7 @@ export function codex(s: GameState | null, tab: string, query: string): string {
     const bk = (Object.keys(BOOK_FULL) as SpellbookId[]).filter((b) => hit(pretty(b) + BOOK_FULL[b])).map((b) => `<div class="cbook"><p>${fmt(BOOK_FULL[b])}</p></div>`);
     body = r.join('') + (bk.length ? `<h3>Spellbooks</h3><div class="cbooks">${bk.join('')}</div>` : '') + (fq.length ? `<h3>FAQ</h3>${fq.join('')}` : '') || `<p class="muted">Nothing found for "${query.replace(/[<>&"]/g, '')}".</p>`;
   } else if (tab === 'faq') body = FAQ.map(([a, b]) => `<details><summary>${a}</summary><p>${b}</p></details>`).join('');
+  else if (tab === 'aid') body = AID.map((x) => `<article><h3>${x.title}</h3>${x.note ? `<p><i>${x.note}</i></p>` : ''}${x.body}</article>`).join('');
   else if (tab in FACTIONS) body = factionPage(s, tab as FactionId);
   else body = `<nav class="toc">${RULES.map((e) => `<a href="#cx-${e.id}">${e.title}</a>`).join('')}</nav>` + RULES.map((e) => `<article id="cx-${e.id}"><h3>${e.title}</h3>${e.body}</article>`).join('');
   return `<div class="cxtabs">${tabs.map(([k, l]) => `<button class="chip ${tab === k && !q ? 'on' : ''}" data-cx="${k}" style="--c:${k in FACTIONS ? FACTIONS[k as FactionId].color : 'var(--gold)'}">${l}</button>`).join('')}

@@ -23,6 +23,11 @@ import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
 import { AID } from './aid';
+import './menu.css';
+import { botMove, type BotLevel } from '../src/engine/bot';
+import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
+import { song } from './song';
+import { Tutorial, type View } from './tutorial';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
@@ -34,16 +39,20 @@ const ROMAN = ['I', 'II', 'III', 'IV'];
 // ---------------------------------------------------------------- state
 
 const SAVE = 'cw-client-v1';
+const hasSave = () => { try { return !!localStorage.getItem(SAVE); } catch { return false; } };
 let s: GameState | null = null;
 let history: GameState[] = [];
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
   menu: false, showOff: false, noAdvice: false, handed: null as FactionId | null, staged: null as AreaId | null,
+  turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed,
   handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click',
 };
-function save() { try { localStorage.setItem(SAVE, JSON.stringify({ s, history: history.slice(-60) })); } catch { /* no storage */ } }
-function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (d?.s) { s = d.s; history = d.history ?? []; } } catch { /* ignore */ } }
+let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in this local game
+let tutor: Tutorial | null = null;
+function save() { if (tutor) return; try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
+function load() { try { const d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); if (d?.s) { s = d.s; bots = d.bots ?? {}; history = d.history ?? []; } } catch { /* ignore */ } }
 const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false }); ui.picked.clear(); };
 
 // The room link is an invitation. The seat key never goes in the URL.
@@ -58,6 +67,11 @@ lobby.oncancel = e => { if (room) { e.preventDefault(); leaveRoom(); } };
 const netStatus = document.createElement('div');
 netStatus.className = 'netStatus';
 document.body.append(netStatus);
+/** Whose point of view the HUD shows while someone else decides. */
+const isBot = (f?: FactionId | null) => !room && !!f && !!bots[f];
+const humans = () => s!.seats.filter((f) => !bots[f]);
+const seat = (): FactionId | undefined => (room ? me : humans().length === 1 || !ui.handed ? humans()[0] : ui.handed);
+const waitingOn = (p: Prompt | undefined) => (p?.faction && (room ? p.faction !== me : isBot(p.faction)) ? p.faction : null);
 function leaveRoom() { location.replace(location.pathname + '?home=1'); }
 async function invite() {
   try {
@@ -115,16 +129,10 @@ async function syncRoom(action: string, extra = {}) {
     label.textContent = msg + (poll ? ' · Retrying' : '');
   } finally { if (poll) polling = false; else sending = false; }
 }
-function onlineMenu() {
-  if (!/^https?:$/.test(location.protocol)) return '';
-  const last = localStorage.getItem('cw-last-table');
-  return `<div class="onlineStart"><button class="wax" ${on(() => showSeats([...ui.setup]))} ${ui.setup.size < 2 ? 'disabled' : ''}>Host online</button>
-    ${last && /^[a-f0-9]{32}$/.test(last) ? `<a href="#table=${last}">Rejoin last table</a>` : ''}</div>`;
-}
 window.addEventListener('hashchange', () => location.reload());
 function waitingOrders(f: FactionId, p: Prompt) {
   return `<p class="ctx">Waiting for ${FACTIONS[f].name}</p>` +
-    (me === 'GC' && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
+    (seat() === 'GC' && !tutor && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
       ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '');
 }
 
@@ -134,13 +142,18 @@ function send(f: FactionId, cmd: Command) {
     if (me === f) void syncRoom('play',{cmd});
     return;
   }
+  if (tutor && !isBot(f)) {
+    const ok = tutor.allows(view(), cmd);
+    if (ok !== true) { tutor.hint = ok; play('error'); return render(); }
+    tutor.hint = '';
+  }
   const r = apply(s!, f, cmd);
   if (!r.ok) { ui.err = r.error; play('error'); return render(); }
   acceptState(r.state, f, cmd);
 }
 function acceptState(state: GameState, f: FactionId, cmd: Command) {
   const next = activePrompt(state);
-  if (!next || !('faction' in next) || next.faction !== f) ui.sel = null;
+  if (!isBot(f) && (!next || !('faction' in next) || next.faction !== f)) ui.sel = null; // a bot's move keeps your selection
   if (!room) history.push(s!);
   const prev = s!; s = state;
   resetUi(); if (!room) save();
@@ -304,7 +317,7 @@ const scene = new BoardScene(document.getElementById('stage')!, (a) => clickArea
 scene.onUnit = (id) => {
   if (!s) return false;
   const p = activePrompt(s), u = s.units[id];
-  if (room && p?.faction !== me) return false;
+  if (waitingOn(p)) return false;
   if (p?.kind === 'assign' && s.battle && u.loc === s.battle.area) {
     const owner = p.side === 'A' ? s.battle.attacker : s.battle.defender;
     if (u.faction !== owner) return false;
@@ -406,28 +419,31 @@ function placeLabels() {
     el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, 0)`;
   }
 }
-scene.onFrame = placeLabels;
+scene.onFrame = () => { placeLabels(); placeRings(); botTick(); };
 
 // ---------------------------------------------------------------- render
 
 function render() {
+  song(!s && !room);
   setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
     for (const id of ['cartL', 'altar', 'cartR', 'sys', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
-    document.body.className = 'title';
-    paint('setup', setup); syncLabels(); return;
+    document.body.className = `title pg-${menu.page}`;
+    const x = menuCtx();
+    paint('mback', () => backdrop(x)); paint('setup', () => menuPage(x)); afterMenuPaint(); syncLabels(); syncTutor(); return;
   }
-  paint('setup', () => '');
+  paint('mback', () => ''); paint('setup', () => '');
+  tutor?.check(view());
   const p = activePrompt(s);
   document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : ''].join(' ');
   const [left, right] = sides();
   paint('cartL', () => carts(left, p));
   paint('altar', altar);
   paint('cartR', () => carts(right, p));
-  const waiting = room && p && p.faction && p.faction !== me ? p.faction : null;
+  const waiting = waitingOn(p);
   paint('sys', () => sys() + (room && me ? `<div class="roomBar" style="--c:${C(me)}">You · ${FACTIONS[me].name} · ${waiting ? FACTIONS[waiting].name + ' deciding' : p?.kind === 'gameOver' ? 'Finished' : 'Your decision'} ${B('Invite',invite,'plaque sm')} ${B('Leave',leaveRoom,'plaque sm')}</div>` : ''));
-  paint('folio', () => waiting ? folioHead(me!, 'Your faction') + (ui.sel ? roster(ui.sel,me!,false) : armies(me!)) : folio(p));
+  paint('folio', () => waiting ? folioHead(seat()!, 'Your faction') + (ui.sel ? roster(ui.sel,seat()!,false) : armies(seat()!)) : folio(p));
   paint('orders', () => waiting ? waitingOrders(waiting,p!) : orders(p));
   paint('seal', () => waiting ? '' : sealZone(p));
   paint('overlay', () => waiting && !s!.battle ? '' : overlay(p));
@@ -435,24 +451,120 @@ function render() {
   paint('drawer', drawer);
   moveMarkers();
   updateBoard();
+  syncTutor();
 }
 
 // ---------------------------------------------------------------- title
 
-function setup() {
-  const all: FactionId[] = ['GC', 'CC', 'BG', 'YS'];
-  let hasSave = false; try { hasSave = !!localStorage.getItem(SAVE); } catch { /* ignore */ }
-  const n = ui.setup.size;
-  const begin = () => { s = createGame(all.filter((f) => ui.setup.has(f)), Math.floor(Math.random() * 1e9)); history = []; ui.handed = null; save(); render(); scene.home_(); };
-  return `<div class="titleScreen">${onlineMenu()}
-    <label class="chooseMusic">Gameplay soundtrack · Choose the Dreamescape MP3<input type="file" class="soundtrack" accept="audio/mpeg"></label><div class="logo"><span class="ed">The Drowned Atlas</span><h1>Cthulhu Wars</h1><p>Choose two to four Great Old Ones</p></div>
-    <div class="gods">${all.map((f) => `<button class="god ${ui.setup.has(f) ? 'on' : ''}" aria-pressed="${ui.setup.has(f)}" style="--c:${C(f)};--p:${P(f)}" ${on(() => { ui.setup.has(f) ? ui.setup.delete(f) : ui.setup.add(f); play('select'); render(); })}>
-      <img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>`).join('')}</div>
-    <div class="titleActions">
-      ${hasSave ? `<button class="plaque" ${on(() => { load(); ui.handed = null; render(); afterChange(null, s!); })}>Continue</button>` : ''}
-      <button class="sealBtn big ${n >= 2 ? 'lit' : ''}" style="--c:#f0d590" ${n >= 2 ? on(begin) : 'disabled'}><span class="in"><b>Begin</b><small>${n < 2 ? 'Pick at least two' : n === 3 ? '13-region Earth' : '17-region Earth'}</small></span></button>
-      <button class="plaque" ${on(() => openCodex())}>How to play</button>
-    </div></div>`;
+function startLocal(seats: FactionId[], who: Partial<Record<FactionId, BotLevel>>) {
+  s = createGame(seats, Math.floor(Math.random() * 1e9)); bots = who; history = []; tutor = null;
+  Object.assign(ui, { handed: null, turnShown: 0, sel: null, staged: null }); resetUi(); markerPos.clear();
+  save(); render(); scene.home_(); afterChange(null, s);
+}
+function menuCtx(): MenuCtx {
+  const last = localStorage.getItem('cw-last-table');
+  const x: MenuCtx = {
+    on, render, C, P, hasSave: hasSave(), web: /^https?:$/.test(location.protocol), roster: ui.setup, handoff: ui.handoff,
+    lastTable: last && /^[a-f0-9]{32}$/.test(last) ? last : null,
+    get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
+    resume: () => { load(); tutor = null; Object.assign(ui, { handed: null, turnShown: 0, staged: null }); render(); scene.home_(); if (s) afterChange(null, s); },
+    tutorial: startTutorial, rulebook: () => openCodex(),
+    begin: () => {
+      const who: Partial<Record<FactionId, BotLevel>> = {};
+      for (const f of ALL) if (menu.seats[f] === 'bot') who[f] = menu.level;
+      startLocal(ALL.filter((f) => menu.seats[f] !== 'out'), who);
+    },
+    host: () => showSeats(ALL.filter((f) => ui.setup.has(f))),
+    join: (text) => {
+      const id = text.match(/[a-f0-9]{32}/)?.[0];
+      if (!id) { menu.joinError = 'That does not look like an invite link.'; play('error'); return render(); }
+      location.hash = `table=${id}`; // the hashchange listener reloads into the room
+    },
+  };
+  return x;
+}
+/** Back to the main menu. The game stays saved unless it was abandoned or finished. */
+function toMenu(discard = false) {
+  if (discard && !tutor) try { localStorage.removeItem(SAVE); } catch { /* ignore */ }
+  document.querySelectorAll('dialog.reveal').forEach((d) => d.remove());
+  s = null; tutor = null; bots = {}; history = []; Object.assign(ui, { sel: null, menu: false, chron: false, staged: null, handed: null }); resetUi();
+  endCeremony(); scene.home_(); go('main', render, false);
+}
+
+// ---------------------------------------------------------------- tutorial
+
+const view = (): View => ({ s: s!, sel: ui.sel, picked: ui.picked, moves: ui.moves });
+const tutEl = document.createElement('aside'); tutEl.id = 'tutor'; tutEl.setAttribute('aria-live', 'polite'); document.body.append(tutEl);
+const ringLayer = document.createElement('div'); ringLayer.id = 'rings'; document.body.append(ringLayer);
+let tutHtml = '';
+function startTutorial() {
+  s = Tutorial.start(); bots = { CC: 'easy' }; tutor = new Tutorial(); history = []; ui.noAdvice = true;
+  Object.assign(ui, { handed: null, turnShown: 1, sel: null, staged: null }); resetUi(); markerPos.clear();
+  play('book'); render(); scene.home_();
+}
+function syncTutor() {
+  document.body.classList.toggle('tutoring', !!tutor && !!s);
+  if (!tutor || !s) { if (tutHtml) { tutEl.innerHTML = tutHtml = ''; ringLayer.innerHTML = ''; } return; }
+  const t = tutor, st = t.step, v = view();
+  const html = `<div class="tHead"><span>${t.index + 1} of ${t.total}</span><button data-t="quit">Leave</button></div><div class="tBar"><i style="width:${(t.index + 1) / t.total * 100}%"></i></div>
+    ${t.shown ? `<h2>${st.title}</h2>${st.text}` : ''}
+    ${st.next && t.shown ? `<button class="wax" data-t="next">${st.next}</button>${t.last ? '<button class="plaque" data-t="done">Main menu</button>' : ''}${t.last && hasSave() ? '<p class="tNote">Playing on replaces your saved game.</p>' : ''}` : `<p class="tTodo">${t.todo(v)}</p>`}
+    ${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}`;
+  if (html !== tutHtml) {
+    const fresh = !tutHtml.includes(`<h2>${st.title}</h2>`) && t.shown;
+    tutEl.innerHTML = tutHtml = html;
+    if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
+    if (t.last) try { localStorage.setItem('cw-tutorial-done', '1'); } catch { /* ignore */ }
+  }
+}
+tutEl.addEventListener('click', (e) => {
+  const what = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t; if (!what || !tutor) return;
+  if (what === 'quit' || what === 'done') return toMenu();
+  if (!tutor.last) { tutor.next(); return render(); }
+  tutor = null; ui.noAdvice = false; save(); render(); // the lesson becomes an ordinary game against an easy bot
+});
+/** Gold rings follow whatever the current step points at, on the HUD or on the board. */
+function placeRings() {
+  const spots = tutor && s && !document.querySelector('dialog[open]') && !cer.classList.contains('show') ? tutor.spots(view()) : [];
+  const boxes: { x: number; y: number; w: number; h: number; dot?: boolean }[] = [];
+  for (const q of spots) {
+    if ('area' in q) { const p = scene.screenOf(q.area); boxes.push({ x: p.x - 46, y: p.y - 46, w: 92, h: 92, dot: true }); continue; }
+    const el = document.querySelector(q.sel); if (!el) continue;
+    const r = el.getBoundingClientRect(); if (r.width) boxes.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 });
+  }
+  while (ringLayer.children.length > boxes.length) ringLayer.lastChild!.remove();
+  while (ringLayer.children.length < boxes.length) ringLayer.append(document.createElement('i'));
+  boxes.forEach((b, i) => {
+    const el = ringLayer.children[i] as HTMLElement, css = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+    if (el.className !== (b.dot ? 'dot' : '')) el.className = b.dot ? 'dot' : '';
+    if (el.style.cssText.replace(/ /g, '') !== css + ';') el.style.cssText = css;
+  });
+}
+
+// ---------------------------------------------------------------- bots
+
+const PACE: Record<BotSpeed, number> = { slow: 1700, normal: 850, fast: 220 };
+const feed = document.createElement('div'); feed.id = 'botFeed'; document.body.append(feed);
+let botAt = 0;
+/** One bot decision at a time, only while nothing is covering the table. */
+function botTick() {
+  const p = s && !room ? activePrompt(s) : undefined;
+  if (!p?.faction || !isBot(p.faction) || ui.menu || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
+  const now = performance.now();
+  if (!botAt) { botAt = now + (tutor ? 1100 : PACE[ui.botSpeed]); return; }
+  if (now < botAt) return;
+  botAt = 0;
+  const f = p.faction, from = s!.log.length;
+  const cmd = tutor ? Tutorial.rival(s!) : botMove(s!, bots[f]);
+  const r = apply(s!, f, cmd);
+  if (!r.ok) { console.error('bot', f, cmd, r.error); if (p.kind === 'action') send(f, { type: 'pass' }); return; }
+  const lines = r.state.log.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
+  send(f, cmd);
+  for (const l of lines.slice(0, 3)) {
+    const el = document.createElement('p'); el.style.setProperty('--c', C(f)); el.innerHTML = `${seal(f)}<span>${esc(l)}</span>`;
+    feed.append(el); setTimeout(() => el.remove(), 5200);
+  }
+  while (feed.children.length > 4) feed.firstChild!.remove();
 }
 
 // ---------------------------------------------------------------- cartouches and the Doom Altar
@@ -513,7 +625,7 @@ function moveMarkers() {
 
 function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
-    <div class="sysR"><button class="medal-btn" title="Codex (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
+    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
 }
 function drawer() {
   if (!ui.chron || !s) return '';
@@ -528,11 +640,10 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${item('Codex', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}
+    ${item('Resume', () => render())}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
     <div class="settings"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
-      <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
-      <label>Gameplay soundtrack <input type="file" class="soundtrack" accept="audio/mpeg"></label><h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
-    <button class="abandon" ${hold(() => { if (room) return leaveRoom(); ui.menu = false; s = null; ui.sel = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button></div>`;
+      <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label><h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
+    ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button>`}</div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
@@ -560,9 +671,9 @@ function openCodex(tab = 'rules', q = '') {
   document.querySelector('dialog.codex')?.remove();
   const dialog = document.createElement('dialog');
   dialog.className = 'folio codex';
-  dialog.setAttribute('aria-label', 'Codex');
+  dialog.setAttribute('aria-label', 'Rulebook');
   const draw = (focus = false, turn = false) => {
-    dialog.innerHTML = `<header><b>The Codex</b><button class="cxclose">Close</button></header><div class="spread">` + codex(s, tab, q) + `</div>`;
+    dialog.innerHTML = `<header><b>Rulebook</b><button class="cxclose">Close</button></header><div class="spread">` + codex(s, tab, q) + `</div>`;
     if (turn) dialog.querySelector('.cxbody')?.classList.add('turn');
     dialog.querySelector<HTMLButtonElement>('.cxclose')!.onclick = () => dialog.close();
     dialog.querySelectorAll<HTMLElement>('[data-cx]').forEach((b) => { b.onclick = () => { tab = b.dataset.cx!; q = ''; play('book', 0.6); draw(false, true); }; });
@@ -591,8 +702,8 @@ function sheet(title: string, html: string, color: string) {
   dialog.showModal();
 }
 function privateSigns(f: FactionId) {
-  if (room && f !== me) return;
-  sheet('Private hand-off', `<section><h2>Pass to ${FACTIONS[f].name}</h2><p>Only this player should see the values. Close before passing the screen back.</p><button class="main">View my Elder Signs</button></section>`, C(f));
+  if (room ? f !== me : isBot(f)) return;
+  sheet('Elder Signs', `<section><h2>${FACTIONS[f].name}</h2>${!room && humans().length > 1 ? '<p>Only this player should see the values. Close before passing the screen back.</p>' : ''}<button class="main">View my Elder Signs</button></section>`, C(f));
   const d = document.querySelector('dialog')!;
   d.querySelector('section button')!.addEventListener('click', () => {
     d.querySelector('section')!.innerHTML = `<h2>${FACTIONS[f].name}</h2><p>${s!.f[f].elderSigns.map((v) => glyph('sign') + ' ' + v).join(' &nbsp; ')} · ${s!.f[f].elderSigns.reduce((a, b) => a + b, 0)} hidden Doom</p>`;
@@ -601,7 +712,7 @@ function privateSigns(f: FactionId) {
 }
 function inspect(f: FactionId) {
   const S = s!;
-  const canReveal = (!room || me === f) && S.phase !== 'over' && S.f[f].elderSigns.length > 0;
+  const canReveal = (room ? me === f : !isBot(f)) && !tutor && S.phase !== 'over' && S.f[f].elderSigns.length > 0;
   sheet('Faction · ' + FACTIONS[f].name, ledger(S, f, BOOK) + (canReveal ? '<footer class="responses"><button data-reveal>Reveal Elder Signs</button></footer>' : ''), C(f));
   const d = document.querySelector<HTMLDialogElement>('dialog[open]')!;
   d.classList.add('sheet'); d.style.setProperty('--art', `url(./units/${patron[f]}.webp)`); d.style.setProperty('--p', P(f));
@@ -672,12 +783,12 @@ function roster(a: AreaId, f: FactionId, mine: boolean) {
     const planned = ui.moves.find((m) => m.unit === u.id);
     const click = mine && x === f && ui.moving ? on(() => { if (planned) ui.moves = ui.moves.filter((m) => m.unit !== u.id); else ui.picked.has(u.id) ? ui.picked.delete(u.id) : ui.picked.add(u.id); ui.err = ''; render(); })
       : mine && x === f ? on(() => { ui.moving = true; ui.picked.add(u.id); ui.err = ''; render(); }) : '';
-    return `<button class="port ${ui.picked.has(u.id) ? 'picked' : ''} ${planned ? 'planned' : ''} ${S.gates.some((g) => g.controller === u.id) ? 'gk' : ''}" ${click} ${tipOf(unitTip(u))}><img src="${art(u)}" alt="">${planned ? `<span class="to">→ ${AREAS[planned.to].name}</span>` : ''}</button>`;
+    return `<button data-unit="${u.id}" class="port ${ui.picked.has(u.id) ? 'picked' : ''} ${planned ? 'planned' : ''} ${S.gates.some((g) => g.controller === u.id) ? 'gk' : ''}" ${click} ${tipOf(unitTip(u))}><img src="${art(u)}" alt="">${planned ? `<span class="to">→ ${AREAS[planned.to].name}</span>` : ''}</button>`;
   }).join('')}</div></div>`).join('');
 }
 function armies(f: FactionId) {
   const S = s!, occ = M(S).areas.filter((x) => unitsAt(x, f).length);
-  return `<div class="armies">${occ.map((x) => `<button class="army ${ui.sel === x ? 'on' : ''}" ${on(() => { clickArea(x); scene.flyTo(x, 0.85); })}><span class="an">${S.gates.some((q) => q.area === x && q.controller && S.units[q.controller].faction === f) ? glyph('gate') : ''}${AREAS[x].name}</span><span class="th">${unitsAt(x, f).map((u) => `<img src="${art(u)}" alt="">`).join('')}</span></button>`).join('') || '<p class="muted">No Units on the map. Recruit a Cultist anywhere.</p>'}</div>`;
+  return `<div class="armies">${occ.map((x) => `<button data-army="${x}" class="army ${ui.sel === x ? 'on' : ''}" ${on(() => { clickArea(x); scene.flyTo(x, 0.85); })}><span class="an">${S.gates.some((q) => q.area === x && q.controller && S.units[q.controller].faction === f) ? glyph('gate') : ''}${AREAS[x].name}</span><span class="th">${unitsAt(x, f).map((u) => `<img src="${art(u)}" alt="">`).join('')}</span></button>`).join('') || '<p class="muted">No Units on the map. Recruit a Cultist anywhere.</p>'}</div>`;
 }
 function advice(f: FactionId) {
   if (ui.noAdvice || s!.turn > 2) return '';
@@ -717,7 +828,7 @@ function medallion(o: Order, n: number, f: FactionId) {
     ? unitTip({ type: o.cmd.unit, faction: f }, o.cost) + (off ? `<p class="why">${esc(o.reason!)}</p>` : '')
     : riteHtml(o.title, o.cost, text, o.preview ?? '', o.reason ?? '');
   const spend = !off && typeof o.cost === 'number' ? `data-spend="${o.cost}"` : '';
-  return `<button ${spend} class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
+  return `<button data-cmd="${o.cmd.type}${'unit' in o.cmd ? `:${o.cmd.unit}` : ''}" ${spend} class="med ${o.cls ?? ''} ${off ? 'off' : ''}" ${off ? 'disabled' : on(() => chooseAction(f, o.cmd, o.title, o.cost))} ${tipOf(detail)} ${off ? '' : `data-hk="${n}"`} ${o.key ? `data-key="${o.key}"` : ''}>
     <span class="sock">${o.icon}</span>${o.cost !== null && o.cost !== '' ? `<span class="cb">${typeof o.cost === 'number' ? o.cost : '·'}</span>` : ''}${off ? '' : `<span class="hk">${n}</span>`}<span class="lb">${esc(o.title)}</span></button>`;
 }
 const iconFor = (t: string, f: FactionId, piece?: UnitType) => piece ? `<img class="pc" src="./units/${piece === 'Acolyte' ? f + '-Acolyte' : piece}.webp" alt="">` : actionMark(t) === 'gate' ? medal('build') : glyph(actionMark(t));
@@ -838,7 +949,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 // ---------------------------------------------------------------- the Seal (End Turn), Pass, Undo (bottom-right)
 
-function undo() { if (!room && history.length) { s = history.pop()!; ui.sel = null; resetUi(); save(); render(); } }
+function undo() { if (!room && !tutor && history.length) { do s = history.pop()!; while (history.length && isBot(activePrompt(s)?.faction)); botAt = 0; ui.sel = null; resetUi(); save(); render(); } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -868,7 +979,7 @@ function sealZone(p: Prompt | undefined): string {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
-  const undoBtn = room ? '' : `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
+  const undoBtn = room || tutor ? '' : `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
   let main = '', side = '';
   if (p.kind === 'action') {
     const pending = ui.moving ? new Set([...ui.moves.map(m => m.unit), ...ui.picked]).size : 0;
@@ -896,7 +1007,7 @@ function sealZone(p: Prompt | undefined): string {
       main = sealButton('<b>Confirm</b>', need === null ? `${ui.picked.size} Ghouls` : `${ui.picked.size}/${need}`, ok ? go : null, '#ff8a78');
     }
   }
-  return `<div class="side">${side}</div>${main}${undoBtn}`;
+  return `<div class="side">${tutor ? '' : side}</div>${main}${undoBtn}`;
 }
 
 // ---------------------------------------------------------------- overlay: decree cards, battle plates, results
@@ -956,7 +1067,7 @@ function results() {
     ${win ? `<img class="victor" src="./units/${patron[win]}.webp" alt="">` : ''}
     <div class="rbody"><h1>${w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} rules the Earth` : 'Humanity survives'}</h1><p class="sub">${w.length ? 'The stars are right.' : 'No faction gathered all six Spellbooks. Everyone loses.'}</p>
     <table><tr><th>Faction</th><th>Doom</th><th>Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
-    <button class="sealBtn lit" style="--c:#f0d590" ${on(() => { if (room) return leaveRoom(); s = null; history = []; try { localStorage.removeItem(SAVE); } catch { /* ignore */ } scene.home_(); render(); })}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
+    <button class="sealBtn lit" style="--c:#f0d590" ${on(() => (room ? leaveRoom() : toMenu(true)))}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
 }
 
 // ---------------------------------------------------------------- battle staging
@@ -1085,8 +1196,13 @@ function afterChange(prev: GameState | null, cur: GameState) {
     }
   }
   // hand-off: when the faction taking Actions changes
-  if (!room && p?.kind === 'action' && p.faction !== ui.handed) { ui.handed = p.faction; if (!cur.battle) ceremony(p.faction); }
-  if (p?.kind !== 'action' && cur.phase !== 'action') ui.handed = null;
+  // with a single human at the table, only when a new turn starts
+  if (!room && p?.kind === 'action' && !isBot(p.faction)) {
+    const fresh = humans().length === 1 ? ui.turnShown !== cur.turn : p.faction !== ui.handed;
+    ui.handed = p.faction; ui.turnShown = cur.turn;
+    if (fresh && !cur.battle) ceremony(p.faction);
+  }
+  if (p?.kind !== 'action' && cur.phase !== 'action' && !isBot(p?.faction)) ui.handed = null;
   // Spellbook pip ignites
   if (prev) for (const f of cur.seats) if (cur.f[f].spellbooks.length > prev.f[f].spellbooks.length) {
     setTimeout(() => { const el = document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips i:nth-child(${cur.f[f].spellbooks.length})`); el?.classList.add('ignite'); burst(el); }, 500);
@@ -1097,11 +1213,11 @@ function afterChange(prev: GameState | null, cur: GameState) {
 
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog.reveal')) return;
-  if (e.key === 'Alt') { e.preventDefault(); if (!ui.showOff) { ui.showOff = true; render(); } return; }
+  if (e.key === 'Alt' && s) { e.preventDefault(); if (!ui.showOff) { ui.showOff = true; render(); } return; }
   if (e.key === 'F1' || (e.key === '?' && !(e.target instanceof HTMLInputElement))) { e.preventDefault(); openCodex(); return; }
   if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
   if (cer.classList.contains('show') && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); endCeremony(); return; }
-  if (!s) return;
+  if (!s) { if (menuKey(e, render)) e.preventDefault(); return; }
   const p = activePrompt(s);
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
@@ -1183,9 +1299,7 @@ if (room) {
   netStatus.textContent = 'Joining private table…';
   void syncRoom('poll');
 } else {
-  if (!location.search.includes('home=1')) load();
-  render();
-  if (s) afterChange(null, s);
+  render(); // always open on the main menu; Continue resumes the autosave
 }
 if (/^https?:$/.test(location.protocol)) setInterval(() => {
   if (room && s?.phase !== 'over') void syncRoom('poll');

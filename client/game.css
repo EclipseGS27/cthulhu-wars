@@ -414,24 +414,7 @@ body.handoff #hud .zone:not(#z-overlay) { opacity: .25; transition: opacity var(
 @keyframes dust { to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
 
 /* ---------- title screen */
-body.title #stage { filter: blur(3px) brightness(.4); }
-#z-setup { inset: 0; }
-.titleScreen { position: absolute; inset: 0; background: linear-gradient(180deg, #0004 0%, #0000 35%, #000c 80%), url(../hud/keyart.webp) center 30%/cover; display: flex; flex-direction: column; align-items: center; }
-.titleScreen .logo { margin-top: 70px; text-align: center; animation: fadeIn 900ms; }
-.titleScreen .ed { font: 600 14px var(--f-label); letter-spacing: .4em; color: var(--bronze-hi); text-shadow: 0 2px 4px #000; }
-.titleScreen h1 { font: 120px/1 'IM Fell English SC', Georgia, serif; margin: 6px 0; color: #f3e2b4; letter-spacing: .04em; text-shadow: 0 4px 14px #000, 0 0 40px #a3242b66; }
-.titleScreen p { font: italic 20px var(--f-body); color: var(--ink); text-shadow: 0 2px 4px #000; margin: 0; }
-.gods { position: absolute; left: 0; right: 0; bottom: 196px; display: flex; justify-content: center; gap: 40px; }
-.god { position: relative; width: 300px; height: 440px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; transition: transform var(--t-m) var(--e-out), filter var(--t-m); filter: brightness(.35) saturate(.4); }
-.god img { height: 390px; object-fit: contain; filter: drop-shadow(0 10px 20px #000); transition: filter var(--t-m); }
-.god.on { filter: none; }
-.god.on img { filter: drop-shadow(0 0 24px color-mix(in srgb, var(--c) 70%, transparent)) drop-shadow(0 10px 20px #000); }
-.god:hover { transform: translateY(-8px); }
-.god .gn { display: flex; align-items: center; gap: 8px; font: 700 18px var(--f-label); letter-spacing: .06em; color: var(--c); text-shadow: 0 2px 4px #000; margin-top: 6px; }
-.god .gn .seal { width: 28px; height: 28px; }
-.titleActions { position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 40px; }
 .sealBtn.big { width: 150px; height: 150px; }
-.titleActions .plaque { min-width: 170px; }
 
 /* ---------- folio dialogs: faction sheet, confirmations, Codex */
 dialog.folio { padding: 0; color: var(--ink); background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; border: 26px solid transparent; border-image: var(--frame) 64 / 26px stretch; box-shadow: 0 20px 100px #000; width: 860px; max-height: 88vh; font: 15px/1.45 var(--f-body); }
@@ -546,9 +529,6 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 /* Keep the roster scrollable without native scrollbar chrome. */
 .roster, .armies, .ports { scrollbar-width: none; }
 .roster::-webkit-scrollbar, .armies::-webkit-scrollbar, .ports::-webkit-scrollbar { display: none; }
-.chooseMusic { position:absolute; right:24px; bottom:24px; background:#111b; padding:12px; color:var(--bronze-hi); }
-.soundtrack { display:block; margin-top:6px; max-width:310px; font:15px var(--f-label); }
-.soundtrack::file-selector-button { border:0; padding:8px 14px; color:var(--ink); background:url(../hud/ui/btn.webp) center/100% 100%; cursor:pointer; }
 
 /* The idle seal becomes a non-interactive power counter beside Pass. */
 #z-seal .powerReadout {
@@ -570,8 +550,6 @@ body.over .resultsVeil { background: radial-gradient(ellipse at 45% 45%, #000c 0
 .powerReadout .spent { background:#16120f; border:1px solid #af8d60; box-shadow:none; }
 #z-seal:has(.powerReadout) .undoBtn { bottom:88px; right:4px; }
 #z-seal:has(.powerReadout) .side { right:170px; bottom:14px; }
-.onlineStart {position:absolute;bottom:54px;left:60px;display:grid;gap:12px;text-align:center}
-.onlineStart a {color:var(--bronze-hi);font-size:19px}
 .onlineLobby {width:min(580px,96vw);text-align:center;background:#0c1315 url(../hud/ui/leather.webp) center/cover;color:var(--ink);border:18px solid transparent;border-image:var(--frame) 64 / 18px;padding:24px;font:18px var(--f-body)}
 .onlineLobby::backdrop {background:#020609dd}
 .onlineLobby h2 {color:var(--bronze-hi);margin:0;font:34px var(--f-title)}

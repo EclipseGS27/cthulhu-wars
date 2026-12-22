@@ -15,6 +15,13 @@ Milestone 2: everyone plays on one screen. Board art comes from `reference/` (lo
 Click an Area to see its Units and the legal Actions there. Tick Units, click a destination to plan a Move, then Confirm.
 Undo steps back one decision. The game autosaves in the browser.
 
+## Main menu, bots and tutorial
+- `client/menu.ts`, `client/menu.css`: main menu, Versus Bots, Online, Factions and Options pages. `client/factions.ts` holds the play advice.
+- `src/engine/bot.ts`: `botMove(state, level)` returns a command for whichever faction must decide. One Action of lookahead; dice are judged by odds, never by reading the RNG.
+- `client/tutorial.ts`: the guided game. A list of steps over a real game with a scripted rival and fixed dice.
+- `client/song.ts`: the menu song, streamed through YouTube's embedded player, and the video guide link.
+- `tools/cutout.py`: re-run it on `art-source/*.png` for clean unit cutouts. Keep the current Flying Polyp and Nyarlathotep files; their sources do not key well or are out of date.
+
 ## Layout
 - `src/engine/map.ts` Earth map, 2/4-player layout (West 3P side, East 5P side), 17 Areas and adjacency.
 - `src/engine/data.ts` factions, units, spellbooks, spellbook requirements, ritual tracks.

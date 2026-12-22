@@ -91,8 +91,12 @@ function stream(url: string, direct = false) {
   else ctx!.createMediaElementSource(audio).connect(ambientGain!);
   return audio;
 }
+let held = false;
+/** Silence the in-game score while the menu song plays. */
+export function holdMusic(on: boolean) { if (held !== on) { held = on; syncMusic(); } }
 function syncMusic() {
   if (!combat || !normal) return;
+  if (held) { normal.pause(); combat.pause(); return; }
   const active = fighting ? combat : normal;
   (fighting ? normal : combat).pause();
   if (active.paused) void active.play().catch(() => {});
@@ -110,24 +114,11 @@ export function startAmbient() {
   combat = stream('./sfx/combat.mp3');
   combat.onerror = () => { combat!.onerror = null; combat!.src = './sfx/ambient.mp3'; syncMusic(); };
   normal = stream('./' + soundtrack, true);
-  normal.onloadedmetadata = () => {
-    if (normal!.duration > 3000) document.querySelector('.chooseMusic')?.remove();
-  };
   normal.onerror = () => {
     normal!.onerror = null;
     normal!.src = './sfx/ambient.mp3';
     syncMusic();
   };
-  syncMusic();
-}
-
-function useSoundtrack(file: File) {
-  startAmbient();
-  if (!normal) return;
-  if (normal.src.startsWith('blob:')) URL.revokeObjectURL(normal.src);
-  normal.onerror = null;
-  normal.src = URL.createObjectURL(file);
-  document.querySelector('.chooseMusic')?.remove();
   syncMusic();
 }
 
@@ -154,20 +145,7 @@ export function setAudio(p: Partial<typeof settings>) {
 
 // Unlock audio on the first gesture (browsers require it), then UI sounds on buttons.
 if (typeof document !== 'undefined') {
-  document.addEventListener('change', e => {
-    const input = e.target;
-    if (input instanceof HTMLInputElement && input.matches('.soundtrack') && input.files?.[0]) {
-      const file = input.files[0];
-      useSoundtrack(file);
-      if ('caches' in window) void caches.open('cw-score').then(cache => cache.put('/gameplay.mp3', new Response(file))).catch(() => {});
-    }
-  });
-  if ('caches' in window) void caches.open('cw-score').then(cache => cache.match('/gameplay.mp3'))
-    .then(async res => {
-      if (!res) return;
-      const file = new File([await res.blob()], soundtrack, { type: 'audio/mpeg' });
-      if (!normal?.src.startsWith('blob:')) useSoundtrack(file);
-    }).catch(() => {});
+  if ('caches' in window) void caches.delete('cw-score').catch(() => {}); // forget MP3s picked in older versions
   addEventListener('pointerdown', () => { ensure(); void load('dice'); ctx?.resume().catch(() => {}); startAmbient(); syncMusic(); }, { once: true });
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
