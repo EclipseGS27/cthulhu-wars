@@ -1,8 +1,8 @@
 // Main menu and its pages. Pure markup builders: main.ts owns state and passes in its helpers.
 import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import type { BotLevel } from '../src/engine/bot';
-import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
-import { audioSettings, play } from './audio';
+import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
+import { audioSettings, play, sting } from './audio';
 import { fmt } from './codex';
 import { GUIDE } from './factions';
 import { glyph, medal } from './insignia';
@@ -13,12 +13,13 @@ import { VIDEO } from './links';
 export type Page = 'main' | 'solo' | 'online' | 'factions' | 'options';
 export type Seat = 'you' | 'bot' | 'human' | 'out';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
-export const ALL: FactionId[] = ['GC', 'CC', 'BG', 'YS'];
+export const ALL: FactionId[] = ['GC', 'CC', 'BG', 'YS', 'OW', 'SL', 'WW'];
+const MAX = 4;
 const flag = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 export const menu = {
   page: 'main' as Page, face: 'GC' as FactionId, tab: 'units' as 'units' | 'books' | 'reqs',
-  seats: { GC: 'you', CC: 'bot', BG: 'bot', YS: 'bot' } as Record<FactionId, Seat>,
+  seats: { GC: 'you', CC: 'bot', BG: 'bot', YS: 'bot', OW: 'out', SL: 'out', WW: 'out' } as Record<FactionId, Seat>,
   level: (flag('cw-bot-level') ?? 'normal') as BotLevel, joinError: '',
 };
 
@@ -26,7 +27,7 @@ export interface MenuCtx {
   on: (fn: () => void) => string; render: () => void;
   C: (f: FactionId) => string; P: (f: FactionId) => string;
   hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
-  handoff: 'auto' | 'click'; botSpeed: BotSpeed;
+  handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
   resume: () => void; tutorial: () => void; rulebook: () => void;
   begin: () => void; host: () => void; join: (text: string) => void;
 }
@@ -36,7 +37,7 @@ export function go(page: Page, render: () => void, sound = true) { menu.page = p
 /** The painted backdrop. Its markup never changes, so it survives page changes without restarting. */
 export function backdrop(x: MenuCtx) {
   return `<div class="mb"><div class="mbArt"><i class="corona"></i>${ALL.map((f) => `<i class="glow g${f}" style="--c:${x.C(f)}"></i>`).join('')}<canvas class="mbEmbers"></canvas></div><div class="mbShade"></div><div class="mbHot">
-    ${ALL.map((f) => `<button class="shrine s${f}" style="--c:${x.C(f)}" tabindex="-1" aria-label="View ${FACTIONS[f].name}" ${x.on(() => { menu.face = f; menu.tab = 'units'; play(`sting-${f}`); go('factions', x.render, false); })}><span>${FACTIONS[f].name}</span></button>`).join('')}
+    ${ALL.map((f) => `<button class="shrine s${f}" style="--c:${x.C(f)}" tabindex="-1" aria-label="View ${FACTIONS[f].name}" ${x.on(() => { menu.face = f; menu.tab = 'units'; sting(f); go('factions', x.render, false); })}><span>${FACTIONS[f].name}</span></button>`).join('')}
     </div></div>`;
 }
 
@@ -60,7 +61,7 @@ function main(x: MenuCtx) {
       ${taught ? '' : lesson}
       ${item('Versus Bots', 'Play against one to three computer factions, or share this screen with friends.', () => go('solo', x.render))}
       ${item('Online Play', 'Host a private table and send your friends the link.', () => go('online', x.render))}
-      ${item('Factions', 'Meet the four factions and find the one that suits you.', () => go('factions', x.render))}
+      ${item('Factions', 'Meet the seven factions and find the one that suits you.', () => go('factions', x.render))}
       ${taught ? lesson : ''}
       ${item('Rulebook', 'Every rule, Spellbook and common question, searchable.', x.rulebook)}
       ${item('Options', 'Sound, bot speed and display.', () => go('options', x.render))}
@@ -75,17 +76,26 @@ const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 
 // ---------------------------------------------------------------- versus bots
 
+/** Sit down as a faction. The seat you leave goes to a bot, and the table never holds more than four. */
+function claim(f: FactionId) {
+  for (const g of ALL) if (menu.seats[g] === 'you') menu.seats[g] = 'bot';
+  menu.seats[f] = 'you';
+  const extra = ALL.filter((g) => menu.seats[g] !== 'out' && g !== f);
+  while (extra.length >= MAX) menu.seats[extra.pop()!] = 'out';
+}
+const priests = (x: MenuCtx) => `<span class="priests" title="${OATH_TEXT.replace(/"/g, '&quot;')}"><span class="lbl">High Priests</span>${seg(x, x.priests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { x.priests = v === 'on'; }, 'High Priests, an optional rule')}</span>`;
 function solo(x: MenuCtx) {
   const playing = ALL.filter((f) => menu.seats[f] !== 'out'), bots = ALL.filter((f) => menu.seats[f] === 'bot');
   const ready = playing.length >= 2;
-  const take = (f: FactionId) => { for (const g of ALL) if (menu.seats[g] === 'you') menu.seats[g] = 'bot'; menu.seats[f] = 'you'; play(`sting-${f}`); x.render(); };
-  return `<div class="pg solo">${head(x, 'Versus Bots', 'Click a figure to play that faction. Set the others below it.')}
+  const take = (f: FactionId) => { claim(f); sting(f); x.render(); };
+  const full = playing.length >= MAX;
+  return `<div class="pg solo">${head(x, 'Versus Bots', 'Click a figure to play that faction, then fill the other seats. Two to four factions.')}
     <div class="gods">${ALL.map((f) => { const st = menu.seats[f]; return `<div class="godCol ${st}" style="--c:${x.C(f)};--p:${x.P(f)}">
       <button class="god ${st !== 'out' ? 'on' : ''}" aria-pressed="${st === 'you'}" ${x.on(() => take(f))}><img src="./units/${patron[f]}.webp" alt=""><span class="gn">${seal(f)}<b>${FACTIONS[f].name}</b></span></button>
-      ${st === 'you' ? '<span class="youTag">You</span>' : seg(x, st, [['bot', 'Bot'], ['human', 'Friend'], ['out', 'Out']], (v) => { menu.seats[f] = v; }, `${FACTIONS[f].name} seat`)}</div>`; }).join('')}</div>
-    <div class="soloBar"><div class="soloSide"><span class="lbl">Bot difficulty</span>${seg(x, menu.level, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], (v) => { menu.level = v; store('cw-bot-level', v); }, 'Bot difficulty')}</div>
+      ${st === 'you' ? '<span class="youTag">You</span>' : seg(x, st, st === 'out' && full ? [['out', 'Table full']] : [['bot', 'Bot'], ['human', 'Friend'], ['out', 'Out']], (v) => { menu.seats[f] = v; }, `${FACTIONS[f].name} seat`)}</div>`; }).join('')}</div>
+    <div class="soloBar"><div class="soloSide"><span class="lbl">Bot difficulty</span>${seg(x, menu.level, [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], (v) => { menu.level = v; store('cw-bot-level', v); }, 'Bot difficulty')}</div>${priests(x)}
       <button class="sealBtn big ${ready ? 'lit' : ''}" style="--c:#f0d590" ${ready ? x.on(x.begin) : 'disabled'}><span class="in"><b>Begin</b><small>${playing.length} factions</small></span></button>
-      <p class="soloSide note">${!ready ? 'Add at least one opponent.' : bots.length ? `${playing.length === 3 ? '13' : '17'} Areas on this map.` : 'No bots: everyone shares this screen.'}${x.hasSave ? ' Starting replaces your saved game.' : ''}</p></div></div>`;
+      <p class="soloSide note">${!ready ? 'Add at least one opponent.' : bots.length ? `${playing.length === 2 ? 'Two-player rules.' : playing.length === 3 ? '13 Areas on this map.' : '17 Areas on this map.'}` : 'No bots: everyone shares this screen.'}${x.hasSave ? ' Starting replaces your saved game.' : ''}</p></div></div>`;
 }
 
 // ---------------------------------------------------------------- online
@@ -95,8 +105,8 @@ function online(x: MenuCtx) {
   if (!x.web) return `<div class="pg online">${head(x, 'Online Play', 'Online tables need the hosted version of the game.')}</div>`;
   return `<div class="pg online">${head(x, 'Online Play', 'Private tables for two to four players. No account needed.')}
     <div class="cols2"><section class="slab"><h3>Host a table</h3><p>Pick the factions in play. You choose your own seat next, then share the link.</p>
-      <div class="pickers">${ALL.map((f) => `<button class="pick ${x.roster.has(f) ? 'on' : ''}" aria-pressed="${x.roster.has(f)}" style="--c:${x.C(f)}" ${x.on(() => { x.roster.has(f) ? x.roster.delete(f) : x.roster.add(f); play('select'); x.render(); })}><img src="./units/${patron[f]}.webp" alt=""><b>${FACTIONS[f].name}</b></button>`).join('')}</div>
-      <button class="wax" ${n >= 2 ? x.on(x.host) : 'disabled'}>${n >= 2 ? `Host for ${n} players` : 'Pick at least two factions'}</button></section>
+      <div class="pickers">${ALL.map((f) => `<button class="pick ${x.roster.has(f) ? 'on' : ''}" aria-pressed="${x.roster.has(f)}" style="--c:${x.C(f)}" ${x.on(() => { if (x.roster.has(f)) x.roster.delete(f); else { if (x.roster.size >= MAX) x.roster.delete([...x.roster][0]); x.roster.add(f); } play('select'); x.render(); })}><img src="./units/${patron[f]}.webp" alt=""><b>${FACTIONS[f].name}</b></button>`).join('')}</div>
+      ${priests(x)}<button class="wax" ${n >= 2 ? x.on(x.host) : 'disabled'}>${n >= 2 ? `Host for ${n} players` : 'Pick at least two factions'}</button></section>
     <section class="slab"><h3>Join a table</h3><p>Open the invite link your host sent you, or paste it here.</p>
       <input id="joinLink" type="text" autocomplete="off" spellcheck="false" placeholder="Invite link" aria-label="Invite link">
       <p class="err" role="status">${menu.joinError}</p>
@@ -108,16 +118,16 @@ function online(x: MenuCtx) {
 
 function factions(x: MenuCtx) {
   const f = menu.face, d = FACTIONS[f], g = GUIDE[f], ft = FACTION_TEXT[f];
-  const show = (n: FactionId) => { menu.face = n; play(`sting-${n}`); x.render(); };
+  const show = (n: FactionId) => { menu.face = n; sting(n); x.render(); };
   const unitRows = d.units.map((t) => {
     const u = UNIT_DEFS[t], goo = u.kind === 'goo' ? ft.goos.find((q) => q.name.replace(/^The /, '') === u.name.replace(/^The |^Great /, '')) ?? ft.goos[0] : undefined;
-    const text = goo ? [goo.awaken, goo.combat, ...goo.abilities].map((p) => `<p>${fmt(p)}</p>`).join('') : `<p>${fmt(UNIT_COMBAT_TEXT[t] ?? `Combat: ${u.combat}`)}</p>`;
-    return `<div class="uRow ${u.kind}"><img src="./units/${t === 'Acolyte' ? `${f}-Acolyte` : t}.webp" alt=""><div><h4>${u.name}<small>${goo ? 'Great Old One' : `${u.count} in your Pool`}</small></h4>${text}</div>${goo ? '' : `<span class="uCost" title="Cost in Power">${glyph('power')}<b>${u.cost}</b></span>`}</div>`;
+    const text = goo ? [goo.awaken, goo.combat, ...goo.abilities].map((p) => `<p>${fmt(p)}</p>`).join('') : `${UNIT_COST_TEXT[t] ? `<p>${fmt(UNIT_COST_TEXT[t]!)}</p>` : ''}<p>${fmt(UNIT_COMBAT_TEXT[t] ?? `Combat: ${u.combat}`)}</p>`;
+    return `<div class="uRow ${u.kind}"><img src="./units/${face(f, t)}.webp" alt=""><div><h4>${u.name}<small>${goo ? 'Great Old One' : `${u.count} in your Pool`}</small></h4>${text}</div>${goo ? '' : `<span class="uCost" title="Cost in Power">${glyph('power')}<b>${UNIT_COST_TEXT[t] ? '✱' : u.cost}</b></span>`}</div>`;
   });
   const body = menu.tab === 'units' ? unitRows.reverse().join('') // Great Old Ones first
     : menu.tab === 'books' ? d.spellbooks.map((b) => `<div class="bRow"><img src="./hud/${b}.png" alt=""><p>${fmt(BOOK_TEXT[b])}</p></div>`).join('')
       : `<p class="hint">Meet a requirement once and take any Spellbook you like. All six are needed to win.</p>${d.reqs.map((r, i) => `<div class="rRow"><b>${i + 1}</b><p>${r.text}</p></div>`).join('')}`;
-  return `<div class="pg fac" style="--c:${x.C(f)};--p:${x.P(f)}">${head(x, 'Factions', 'Four ways to end the world.')}
+  return `<div class="pg fac" style="--c:${x.C(f)};--p:${x.P(f)}">${head(x, 'Factions', 'Seven ways to end the world.')}
     <nav class="facTabs" aria-label="Factions">${ALL.map((n) => `<button class="${n === f ? 'on' : ''}" style="--c:${x.C(n)}" aria-pressed="${n === f}" ${x.on(() => show(n))}>${seal(n)}<span>${FACTIONS[n].name}</span></button>`).join('')}</nav>
     <img class="facGod" src="./units/${patron[f]}.webp" alt="">
     <section class="facIntro"><h2>${d.name}</h2><p class="tag">${g.tag}</p><span class="lvl">${g.level}</span>
@@ -125,7 +135,7 @@ function factions(x: MenuCtx) {
       <dl class="meters">${g.meters.map(([k, v]) => `<dt>${k}</dt><dd aria-label="${v} of 5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < v ? 'f' : ''}"></i>`).join('')}</dd>`).join('')}</dl>
       <dl class="plan">${g.plan.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       <p class="likes"><b>You will like it if you enjoy</b> ${g.likes.charAt(0).toLowerCase() + g.likes.slice(1)}.</p>
-      <button class="wax" ${x.on(() => { for (const n of ALL) if (menu.seats[n] === 'you') menu.seats[n] = 'bot'; menu.seats[f] = 'you'; go('solo', x.render); })}>Play ${d.name}</button></section>
+      <button class="wax" ${x.on(() => { claim(f); go('solo', x.render); })}>Play ${d.name}</button></section>
     <section class="facData"><div class="facAbility"><p>${fmt(ft.ability)}</p></div>${seg(x, menu.tab, [['units', 'Units'], ['books', 'Spellbooks'], ['reqs', 'How to earn them']], (v) => { menu.tab = v; }, 'Faction details')}
       <div class="facBody" tabindex="0">${body}</div></section></div>`;
 }
@@ -165,7 +175,7 @@ for (const ev of ['pointerover', 'focusin']) document.addEventListener(ev, (e) =
 export function menuKey(e: KeyboardEvent, render: () => void): boolean {
   if (e.key === 'Escape' && menu.page !== 'main') { go('main', render); return true; }
   if (menu.page === 'factions' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-    menu.face = ALL[(ALL.indexOf(menu.face) + (e.key === 'ArrowRight' ? 1 : 3)) % 4]; play(`sting-${menu.face}`); render(); return true;
+    menu.face = ALL[(ALL.indexOf(menu.face) + (e.key === 'ArrowRight' ? 1 : ALL.length - 1)) % ALL.length]; sting(menu.face); render(); return true;
   }
   if (menu.page !== 'main') return false;
   const items = Array.from(document.querySelectorAll<HTMLElement>('.mi2')), i = items.findIndex((n) => n.classList.contains('cur'));

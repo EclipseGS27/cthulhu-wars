@@ -16,12 +16,14 @@ body.title #stage { visibility: hidden; }
 .glow { position: absolute; mix-blend-mode: soft-light; opacity: 0; background: radial-gradient(ellipse, #fff, var(--c) 30%, transparent 68%); transition: opacity 400ms; }
 .gGC { left: 3%; top: -22%; width: 42%; height: 86%; } .gCC { left: 53%; top: -22%; width: 36%; height: 80%; }
 .gYS { left: 58%; top: 4%; width: 50%; height: 80%; } .gBG { left: 32%; top: 46%; width: 34%; height: 78%; }
-.mb:has(.sGC:hover) .gGC, .mb:has(.sBG:hover) .gBG, .mb:has(.sCC:hover) .gCC, .mb:has(.sYS:hover) .gYS { opacity: .95; }
+.gOW { left: 36%; top: -20%; width: 28%; height: 56%; } .gSL { left: 66%; top: 48%; width: 38%; height: 66%; } .gWW { left: -8%; top: 18%; width: 36%; height: 84%; }
+.mb:has(.sGC:hover) .gGC, .mb:has(.sBG:hover) .gBG, .mb:has(.sCC:hover) .gCC, .mb:has(.sYS:hover) .gYS, .mb:has(.sOW:hover) .gOW, .mb:has(.sSL:hover) .gSL, .mb:has(.sWW:hover) .gWW { opacity: .95; }
 .mbShade { background: linear-gradient(transparent 62%, #020b0ad9 88%, #010706); }
 .shrine { position: absolute; display: flex; align-items: flex-end; justify-content: center; }
 .mb .shrine { pointer-events: auto; }
 .sGC { left: 11%; top: 2%; width: 26%; height: 44%; } .sCC { left: 60%; top: 2%; width: 23%; height: 34%; }
 .sYS { left: 66%; top: 36%; width: 27%; height: 28%; } .sBG { left: 38%; top: 66%; width: 22%; height: 12%; }
+.sOW { left: 42%; top: 1%; width: 16%; height: 19%; } .sSL { left: 71%; top: 65%; width: 25%; height: 20%; } .sWW { left: 6%; top: 47%; width: 20%; height: 32%; }
 .shrine span { font: 34px 'IM Fell English SC', Georgia, serif; color: #f4fff8; text-shadow: 0 2px 4px #000, 0 0 18px #000, 0 0 30px var(--c); opacity: 0; transform: translateY(10px); transition: opacity var(--t-m), transform var(--t-m) var(--e-out); }
 .shrine:hover span, .shrine:focus-visible span { opacity: 1; transform: none; }
 .sBG span { display: none; }
@@ -49,6 +51,9 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 
 /* ---------- menu song: a visible YouTube player, as YouTube requires for embeds */
 #song { position: fixed; z-index: 14; right: 24px; bottom: 58px; zoom: var(--hud-scale, 1); }
+/* keep the player clear of each page's panels */
+body.title:not(.pg-main) #song { right: auto; left: 40px; bottom: 34px; }
+body.pg-factions #song { bottom: auto !important; top: 150px; left: 24px !important; }
 #song .box { width: 244px; padding: 10px; border: 12px solid transparent; border-image: var(--frame) 64 fill / 12px stretch; }
 #song iframe { display: block; width: 200px; height: 200px; border: 0; }
 #song button { font: 700 16px var(--f-label); color: #d7ebe0; padding: 6px 4px; text-shadow: 0 1px 4px #000; }
@@ -72,28 +77,30 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 .slab button.wax { margin-top: 16px; }
 
 /* ---------- versus bots */
-.gods { position: absolute; left: 0; right: 0; top: 160px; display: flex; justify-content: center; gap: 34px; }
-.godCol { width: 330px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.god { width: 330px; height: 540px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; filter: brightness(.55) saturate(.65); transition: transform var(--t-m) var(--e-out), filter var(--t-m); }
-.god img { height: 470px; max-width: 330px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 12px 18px #000); }
+.gods { position: absolute; left: 0; right: 0; top: 160px; display: flex; justify-content: center; gap: 8px; }
+.godCol { width: 258px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.god { width: 258px; height: 540px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; filter: brightness(.55) saturate(.65); transition: transform var(--t-m) var(--e-out), filter var(--t-m); }
+.god img { height: 470px; max-width: 270px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 12px 18px #000); }
 .god:hover { transform: translateY(-6px); filter: brightness(.85); }
 .godCol.out .god { filter: brightness(.16) saturate(0); }
 .godCol.you .god { filter: none; }
 .godCol.you .god img { filter: drop-shadow(0 0 28px color-mix(in srgb, var(--c) 75%, transparent)) drop-shadow(0 12px 18px #000); }
-.god .gn { display: flex; align-items: center; gap: 10px; margin-top: 12px; font: 400 29px 'IM Fell English SC', Georgia, serif; color: var(--c); text-shadow: 0 2px 4px #000; }
+.god .gn { display: flex; align-items: center; gap: 10px; margin-top: 12px; white-space: nowrap; font: 400 24px 'IM Fell English SC', Georgia, serif; color: var(--c); text-shadow: 0 2px 4px #000; }
 .god .gn b { font-weight: 400; }
 .god .gn .seal { width: 34px; height: 34px; }
 .youTag { height: 54px; min-width: 170px; display: grid; place-items: center; font: 700 19px var(--f-label); color: #2b1a0b; border: 10px solid transparent; border-image: url(../hud/ui/plaque.webp) 52 70 fill / 10px 18px stretch; }
-.soloBar { position: absolute; bottom: 28px; left: 50%; width: 1300px; margin-left: -650px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 44px; }
+.soloBar { position: absolute; bottom: 28px; left: 320px; right: 60px; display: flex; justify-content: center; align-items: center; gap: 38px; }
+.priests { display: inline-flex; align-items: center; gap: 14px; }
+.slab .priests { display: flex; margin-top: 14px; }
 .soloSide { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin: 0; }
 .soloSide.note { justify-content: flex-start; font: italic 18px var(--f-body); color: var(--ink); }
 .lbl { font: 700 17px var(--f-label); color: var(--ink); }
 
 /* ---------- online */
-.pickers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 16px 0 6px; }
+.pickers { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 16px 0 6px; }
 .pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; filter: brightness(.35) saturate(.3); transition: filter var(--t-m), transform var(--t-s); }
-.pick img { height: 190px; width: 100%; object-fit: contain; }
-.pick b { font: 700 15px var(--f-label); color: var(--c); }
+.pick img { height: 150px; width: 100%; object-fit: contain; }
+.pick b { min-height: 34px; font: 700 14px/1.15 var(--f-label); color: var(--c); }
 .pick.on { filter: none; } .pick:hover { transform: translateY(-3px); }
 #joinLink { width: 100%; margin-top: 10px; padding: 13px 14px; font: 18px var(--f-body); color: #2b1d10; background: url(../hud/ui/vellum.webp) center/160% 900%; border: 0; box-shadow: inset 0 2px 8px #0008; }
 #joinLink::placeholder { color: #5d4a33; }
@@ -113,10 +120,10 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 /* ---------- faction viewer */
 .fac::before { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 46% 80% at 19% 62%, color-mix(in srgb, var(--p) 70%, transparent), transparent 72%); }
 .facTabs { position: absolute; top: 44px; right: 60px; display: flex; gap: 8px; }
-.facTabs button { display: flex; align-items: center; gap: 10px; padding: 8px 16px; font: 400 23px 'IM Fell English SC', Georgia, serif; color: var(--c); opacity: .55; transition: opacity var(--t-s); }
+.facTabs button { display: flex; align-items: center; gap: 6px; padding: 8px 9px 12px; font: 400 19px 'IM Fell English SC', Georgia, serif; color: var(--c); opacity: .55; transition: opacity var(--t-s); }
 .facTabs button:hover { opacity: .9; }
 .facTabs button.on { opacity: 1; background: url(../hud/ui/divider.webp) center bottom/90% 14px no-repeat; }
-.facTabs .seal { width: 40px; height: 40px; }
+.facTabs .seal { width: 32px; height: 32px; }
 .facGod { position: absolute; left: 30px; bottom: 20px; width: 640px; height: 850px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 0 46px color-mix(in srgb, var(--c) 45%, transparent)) drop-shadow(0 20px 26px #000); pointer-events: none; animation: godIn 520ms var(--e-out); }
 @keyframes godIn { from { opacity: 0; transform: translateX(-40px); } }
 .facIntro { position: absolute; left: 700px; top: 170px; width: 470px; font: 18px/1.5 var(--f-body); text-shadow: 0 1px 3px #000; }
@@ -148,8 +155,7 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 /* ---------- tutorial */
 #tutor { position: fixed; z-index: 60; left: 18px; top: 108px; width: 400px; zoom: var(--hud-scale, 1); }
 #tutor:not(:empty) { padding: 32px 38px 46px; color: #2b1d10; font: 18px/1.42 var(--f-body); border: 0; background: url(../hud/ui/vellum.webp) center/100% 100% no-repeat; filter: drop-shadow(0 12px 26px #000); }
-/* in battle the note drops to the empty lower left so both battle plates stay readable */
-body.battle #tutor { top: auto; bottom: 22px; }
+body.tutoring #z-reqs { display: none; }
 body.tutoring .decree.wide { translate: 80px 0; }
 /* let a title card finish before asking for a choice */
 body:has(#cine.show) .decree { visibility: hidden; }

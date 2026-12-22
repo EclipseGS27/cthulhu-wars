@@ -8,9 +8,7 @@ const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
-let normal: HTMLAudioElement | undefined, combat: HTMLAudioElement | undefined;
 let fighting = false;
-const soundtrack = '1 Hour of Dark Cthulhu Music_ Dreamescape Official Soundtrack.mp3';
 let settings = { muted: false, volume: 0.8, music: 0.35, sfx: 1 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('cw-audio') ?? '{}')); } catch { /* no storage */ }
 
@@ -82,70 +80,53 @@ export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
   out.connect(master); src.start();
 }
 
-// Stream long tracks. Pause the inactive track so returning to the map resumes it.
-function stream(url: string, direct = false) {
-  const audio = new Audio(url);
-  audio.loop = true;
-  // Local file URLs cannot be routed through Web Audio in some browsers.
-  if (direct) audio.volume = scoreVolume();
-  else ctx!.createMediaElementSource(audio).connect(ambientGain!);
-  return audio;
+// Two long tracks, one for the table and one for battle. They cross-fade, and each resumes where it left off.
+const TRACKS = { table: { src: './music/table.ogg', level: 1 }, battle: { src: './music/battle.mp3', level: 0.55 } }; // the battle track is mastered about 6 dB louder
+type Track = keyof typeof TRACKS;
+const decks: Partial<Record<Track, { audio: HTMLAudioElement; mix: number }>> = {};
+let fader = 0, faded = 0, ducked = 1, duckUntil = 0;
+function fade() {
+  const want: Track | '' = held ? '' : fighting ? 'battle' : 'table', now = performance.now(), dip = now < duckUntil ? ducked : 1; let busy = now < duckUntil;
+  const dt = Math.min(0.5, (now - faded) / 1000); faded = now;
+  for (const k of Object.keys(TRACKS) as Track[]) {
+    const d = decks[k]; if (!d) continue;
+    const goal = k === want ? 1 : 0, rate = dt / (goal ? 1 : 1.6); // seconds in, seconds out
+    if (goal && d.audio.paused && !settings.muted) void d.audio.play().catch(() => {});
+    d.mix += Math.max(-rate, Math.min(rate, goal * dip - d.mix));
+    d.audio.volume = Math.max(0, Math.min(1, settings.muted ? 0 : settings.music * settings.volume * TRACKS[k].level * d.mix));
+    if (!goal && d.mix <= 0 && !d.audio.paused) d.audio.pause();
+    if (Math.abs(goal * dip - d.mix) > 0.001) busy = true;
+  }
+  if (!busy) { clearInterval(fader); fader = 0; }
 }
+function syncMusic() { if (decks.table && !fader) faded = performance.now(), fader = window.setInterval(fade, 50); }
 let held = false;
-/** Silence the in-game score while the menu song plays. */
+/** Fade the table music out while the menu song plays. */
 export function holdMusic(on: boolean) { if (held !== on) { held = on; syncMusic(); } }
-function syncMusic() {
-  if (!combat || !normal) return;
-  if (held) { normal.pause(); combat.pause(); return; }
-  const active = fighting ? combat : normal;
-  (fighting ? normal : combat).pause();
-  if (active.paused) void active.play().catch(() => {});
-}
 export function setBattleMusic(value: boolean) {
   if (fighting === value) return;
-  fighting = value;
-  syncMusic();
+  fighting = value; syncMusic();
 }
 export function startAmbient() {
-  const c = ensure(); if (!c || !master || normal) return;
-  ambientGain = c.createGain();
-  ambientGain.gain.value = settings.music;
-  ambientGain.connect(master);
-  combat = stream('./sfx/combat.mp3');
-  combat.onerror = () => { combat!.onerror = null; combat!.src = './sfx/ambient.mp3'; syncMusic(); };
-  normal = stream('./' + soundtrack, true);
-  normal.onerror = () => {
-    normal!.onerror = null;
-    normal!.src = './sfx/ambient.mp3';
-    syncMusic();
-  };
+  if (decks.table) return;
+  for (const k of Object.keys(TRACKS) as Track[]) {
+    const audio = new Audio(TRACKS[k].src); audio.loop = true; audio.preload = k === 'table' ? 'auto' : 'metadata'; audio.volume = 0;
+    audio.onerror = () => { audio.onerror = null; audio.src = './sfx/ambient.mp3'; syncMusic(); };
+    decks[k] = { audio, mix: 0 };
+  }
   syncMusic();
 }
-
-const scoreVolume = () => settings.muted ? 0 : settings.music * settings.volume;
-let restoreMusic = 0;
-let ambientGain: GainNode | null = null;
-
-/** Lower the ambient loop by db for ms, then bring it back. */
-export function duck(db: number, ms: number) {
-  if (!ambientGain || !ctx) return;
-  clearTimeout(restoreMusic);
-  if (normal) normal.volume = scoreVolume() * Math.pow(10, db / 20);
-  restoreMusic = window.setTimeout(() => { if (normal) normal.volume = scoreVolume(); }, ms);
-  const g = ambientGain.gain, now = ctx.currentTime, low = settings.music * Math.pow(10, db / 20);
-  g.cancelScheduledValues(now); g.setTargetAtTime(low, now, 0.08); g.setTargetAtTime(settings.music, now + ms / 1000, 0.3);
-}
+/** Lower the music by db for ms, then bring it back. */
+export function duck(db: number, ms: number) { ducked = Math.pow(10, db / 20); duckUntil = performance.now() + ms; syncMusic(); }
 export function audioSettings() { return { ...settings }; }
 export function setAudio(p: Partial<typeof settings>) {
   Object.assign(settings, p); apply();
-  if (ambientGain) { ambientGain.gain.cancelScheduledValues(0); ambientGain.gain.value = settings.music; }
-  if (normal) normal.volume = scoreVolume();
+  syncMusic(); fade();
   try { localStorage.setItem('cw-audio', JSON.stringify(settings)); } catch { /* ignore */ }
 }
 
 // Unlock audio on the first gesture (browsers require it), then UI sounds on buttons.
 if (typeof document !== 'undefined') {
-  if ('caches' in window) void caches.delete('cw-score').catch(() => {}); // forget MP3s picked in older versions
   addEventListener('pointerdown', () => { ensure(); void load('dice'); ctx?.resume().catch(() => {}); startAmbient(); syncMusic(); }, { once: true });
   document.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
@@ -153,3 +134,7 @@ if (typeof document !== 'undefined') {
     play(b.classList.contains('main') ? 'select' : 'click');
   }, true);
 }
+
+/** Each faction's call. The three newer factions borrow a recorded one, pitched to suit them. */
+const STING: Record<string, [Sfx, number]> = { GC: ['sting-GC', 1], CC: ['sting-CC', 1], BG: ['sting-BG', 1], YS: ['sting-YS', 1], OW: ['sting-CC', .72], SL: ['sting-GC', .74], WW: ['sting-YS', 1.24] };
+export const sting = (f: string, vol = 1) => { const [name, rate] = STING[f]; play(name, vol, undefined, rate); };

@@ -36,4 +36,25 @@ export const GUIDE: Record<FactionId, Guide> = {
     plan: [['Early', 'Awaken the King for only 4 Power, on the first turn if you can.'], ['Middle', 'Desecrate one Area of each glyph. More Units beside the King means better odds.'], ['Late', 'Bring in Hastur. He chooses which enemies die in his battles.'], ['Watch out', 'If the King falls in the wrong place, your whole plan stalls.']],
     likes: 'Long journeys, risk, an unusual win path',
   },
+  OW: {
+    tag: 'Every Gate on Earth is yours to move', level: 'For experienced players',
+    pitch: 'You want the map covered in Gates, whoever owns them. Your big Monsters pick up a Gate, Cultist and all, and carry it anywhere. Losing fights helps you too: survivors grow into something worse.',
+    meters: [['Combat', 3], ['Economy', 3], ['Mobility', 4], ['Trickery', 5]],
+    plan: [['Early', 'Start wherever is safest, then build. You are happy when rivals build as well.'], ['Middle', 'Get a Spawn of Yog-Sothoth out. It carries Gates now and becomes Yog-Sothoth for 6 Power later.'], ['Late', 'Yog-Sothoth is a walking Gate and hits harder for each enemy Great Old One. Double one big Ritual.'], ['Watch out', 'An enemy Great Old One pins a Gate in place, so steal it before they arrive.']],
+    likes: 'Puzzles, theft, turning losses into gains',
+  },
+  SL: {
+    tag: 'Do less, gain more', level: 'Takes a game to learn',
+    pitch: 'A patient faction that spends little and outlasts everyone. Three Spellbooks can simply be bought. A free Monster crawls up every Doom phase, one Gate can sleep safely off the map, and Tsathoggua can wait while rivals burn their Power.',
+    meters: [['Combat', 3], ['Economy', 5], ['Mobility', 2], ['Trickery', 5]],
+    plan: [['Early', 'Buy Spellbooks for 3 Power each and settle the Americas.'], ['Middle', 'Put a Formless Spawn on the map, then Awaken Tsathoggua on top of it for 8.'], ['Late', 'Act last. Tsathoggua fights with as many dice as his enemy has Power left.'], ['Watch out', 'You start slowly. Early raids hurt you more than anyone.']],
+    likes: 'Patience, bargains, borrowing other factions\' tricks',
+  },
+  WW: {
+    tag: 'Endure the winter, then hunt', level: 'Takes a game to learn',
+    pitch: 'You begin alone at one of the poles and save up. Hibernate lets you sit out a turn and keep your Power for the next, so you arrive with more than anyone else. Two Great Old Ones, both cheap, and one of them shrugs off death for 1 Power.',
+    meters: [['Combat', 5], ['Economy', 3], ['Mobility', 3], ['Trickery', 3]],
+    plan: [['Early', 'Awaken Rhan Tegoth for 6. He is hard to remove and opens the way to Ithaqua.'], ['Middle', 'See that a Gate stands at the opposite pole. It earns a Spellbook, even if it is not yours.'], ['Late', 'Trade a polar Gate for Ithaqua and attack whoever leads: he rolls half their Doom.'], ['Watch out', 'Some of your Spellbooks depend on rivals. Finish the ones you control first.']],
+    likes: 'Saving up, sudden big turns, hunting the leader',
+  },
 };

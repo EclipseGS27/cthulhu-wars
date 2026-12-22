@@ -4,7 +4,7 @@ Milestone 1: a server-authoritative rules engine in TypeScript. No graphics yet.
 
 ```
 npm install
-npm test          # 86 tests, including 65 random full games (25 GC vs CC, 40 with all four factions)
+npm test          # 211 tests, including random full games over many seatings of all seven factions
 npm run typecheck
 npm run dev       # hotseat prototype in the browser (http://localhost:5173)
 ```
@@ -13,12 +13,14 @@ npm run dev       # hotseat prototype in the browser (http://localhost:5173)
 Milestone 2: everyone plays on one screen. Board art comes from `reference/` (local only).
 3 factions use the 3-player map (13 Areas); 2 and 4 factions use the 4-player map (West 3P + East 5P, 17 Areas).
 Click an Area to see its Units and the legal Actions there. Tick Units, click a destination to plan a Move, then Confirm.
+Keys: R hides the Spellbook requirements panel, C cycles the table light (`client/candles.ts`).
 Undo steps back one decision. The game autosaves in the browser.
 
 ## Main menu, bots and tutorial
 - `client/menu.ts`, `client/menu.css`: main menu, Versus Bots, Online, Factions and Options pages. `client/factions.ts` holds the play advice.
 - `src/engine/bot.ts`: `botMove(state, level)` returns a command for whichever faction must decide. One Action of lookahead; dice are judged by odds, never by reading the RNG.
 - `client/tutorial.ts`: the guided game. A list of steps over a real game with a scripted rival and fixed dice.
+- Bots play all seven factions, High Priests and the two-player rules.
 - `client/song.ts`: the menu song, streamed through YouTube's embedded player, and the video guide link.
 - `tools/cutout.py`: re-run it on `art-source/*.png` for clean unit cutouts. Keep the current Flying Polyp and Nyarlathotep files; their sources do not key well or are out of date.
 
@@ -41,12 +43,15 @@ Every `apply` returns a new state or a rule error. Dice come from a seeded RNG s
 - Black Goat: Fertility Cult, Shub-Niggurath (2-Cultist sacrifice, combat formula, Avatar), all 6 Spellbooks (Frenzy, Necrophagy, Ghroth, Red Sign, Blood Sacrifice, Thousand Young), all 6 requirements.
 - Yellow Sign: Feast, King in Yellow (Desecrate), Hastur (Vengeance, combat = Ritual cost), Undead/Byakhee group combat, all 6 Spellbooks (Passion, Zingaya, Shriek, Screaming Dead, He Who Must Not Be Named, Third Eye), all 6 requirements.
 
+- Opener of the Way, Sleeper and Windwalker: every ability, Great Old One, Spellbook and requirement (`test/expansion.test.ts`). A table seats 2 to 4 of the 7 factions.
+
 ## Rules checked against the Factions & Expansions compendium
 Unit counts, costs and Combat for all four factions; Spellbook costs (Dreams is 2 Power per the Onslaught 3 errata); Un-Submerge is free; Thousand Forms once per turn; Passion triggers once per enemy action however many Cultists are lost; King in Yellow awakens beside any of your Units in an Area without a Gate; Awaken Hastur gives an Elder Sign; "Share Areas with all enemies" gives 1 Power per enemy.
 
+Capture: any Monster (even Combat 0) takes a Cultist with no Monster or Great Old One guarding it; a Great Old One ignores Monsters. Abduct needs a Battle, so at least 1 Combat die in the Area. Desecration glyphs are read from the board art and include Scandinavia.
+
 ## Still to verify
-- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only.
-- Which regions carry the three Yellow Sign Desecration glyphs.
+- Map edges: Arctic Ocean to North Pacific, North Atlantic to Arabia (Mediterranean), South America touching South Pacific only (checked against the board art, not against an official list).
 - Ghroth: enemies pledge Acolytes in turn order; Black Goat assigns any shortfall.
 
 ## Reference material (`reference/`)

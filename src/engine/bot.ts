@@ -1,8 +1,8 @@
 // Computer opponent. Looks one Action ahead, scores the position, and takes the best result.
 // It plays fair: anything decided by dice is judged by its odds, never by peeking at the seeded RNG,
 // and enemy Elder Signs only ever count as "one hidden sign", never by value.
-import { activePrompt, apply, battleTargets, combatOf, M, moveTargets, preOptions, type Command } from './engine';
-import { FACTIONS, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
+import { activePrompt, apply, battleTargets, combatOf, gateCount, hasAbility, M, moveTargets, preOptions, priestOf, promotable, ritualCostFor, summonCost, summonSite, unspent, type Command } from './engine';
+import { FACTIONS, POLES, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
 import { AREAS, isArea, type AreaId } from './map';
 import type { GameState, Prompt, Side, Unit } from './types';
 
@@ -23,12 +23,11 @@ const gatesOf = (s: GameState, f: FactionId) => s.gates.filter((g) => g.controll
 const holdsGate = (s: GameState, u: Unit) => s.gates.some((g) => g.controller === u.id);
 const has = (s: GameState, f: FactionId, b: SpellbookId) => s.f[f].spellbooks.includes(b);
 const unmet = (s: GameState, f: FactionId, r: ReqId) => !s.f[f].reqsMet.includes(r);
-const ritualCost = (s: GameState) => (s.ritual.instantDeath ? 10 : s.ritual.track[s.ritual.pos]);
-const gooWorth: Partial<Record<UnitType, number>> = { Cthulhu: 9, Nyarlathotep: 10, ShubNiggurath: 9, Hastur: 10, KingInYellow: 6 };
+const gooWorth: Partial<Record<UnitType, number>> = { Cthulhu: 9, Nyarlathotep: 10, ShubNiggurath: 9, Hastur: 10, KingInYellow: 6, YogSothoth: 10, Tsathoggua: 9, RhanTegoth: 7, Ithaqua: 9 };
 const worth = (s: GameState, u: Unit) => (kind(u) === 'goo' ? gooWorth[u.type]! : kind(u) === 'cultist' ? 1.6 + (holdsGate(s, u) ? 3 : 0) : 0.75 * UNIT_DEFS[u.type].cost + 0.25);
 
 const GLYPHS: [ReqId, AreaId[]][] = [
-  ['YS_DesecrateEurasia', ['Europe', 'Asia', 'Arabia', 'NorthAsia', 'SouthAsia']],
+  ['YS_DesecrateEurasia', ['Europe', 'Scandinavia', 'Asia', 'Arabia', 'NorthAsia', 'SouthAsia']],
   ['YS_DesecrateAmericas', ['NorthAmerica', 'SouthAmerica']],
   ['YS_DesecrateSouth', ['Africa', 'WestAfrica', 'EastAfrica', 'Australia']],
 ];
@@ -51,7 +50,7 @@ function standing(s: GameState, f: FactionId): number {
   v += s.queue.filter((p) => p.kind === 'chooseSpellbook' && p.faction === f).length * book;
   v += s.queue.filter((p) => p.kind === 'chooseCaptive' && p.captor === f && p.reason === 'capture').length * (f === 'CC' && unmet(s, 'CC', 'CC_Capture') ? BOOK + 1.5 : 1.5);
   v += Object.values(s.units).filter((u) => u.loc === 'captured' && u.capturedBy === f).length * 1.2;
-  v += gates.length * 4.6;
+  v += gateCount(s, f) * 4.6 + Object.values(s.sorcery ?? {}).length * (f === 'SL' ? 1.8 : 0);
   for (const u of units) v += kind(u) === 'cultist' ? 1.6 : worth(s, u);
   for (const u of Object.values(s.units)) if (u.faction === f && u.loc === 'submerged') v += worth(s, u) * 0.9;
 
@@ -92,6 +91,19 @@ function ambitions(s: GameState, f: FactionId, areas: Set<AreaId>, units: Unit[]
   if (f === 'CC') {
     if (unmet(s, f, 'CC_Gates3Power12')) v += Math.min(3, gates.length) * 0.8;
     if (unmet(s, f, 'CC_Gates4Power15')) v += Math.min(4, gates.length) * 0.6;
+  }
+  if (f === 'OW') {
+    const world = s.gates.length + (units.some((u) => u.type === 'YogSothoth') ? 1 : 0), far = s.seats.length <= 3 ? 10 : 12;
+    if (unmet(s, f, 'OW_Gates8')) v += Math.min(8, world) * 0.7; else if (unmet(s, f, 'OW_Gates12')) v += Math.min(far, world) * 0.7;
+    if (unmet(s, f, 'OW_EnemyGates')) v += Math.min(2, s.gates.filter((g) => g.controller && s.units[g.controller].faction !== f && areas.has(g.area)).length) * 1.3;
+    if (first('YogSothoth') && units.some((u) => u.type === 'SpawnOfYog')) v += power >= 6 ? 3.5 : 2;
+    if (unmet(s, f, 'OW_ShareGoo')) { const y = units.find((u) => u.type === 'YogSothoth'); if (y && onMap(s).some((u) => u.faction !== f && kind(u) === 'goo' && M(s).adj[y.loc as AreaId].includes(u.loc as AreaId))) v += 1; }
+  }
+  if (f === 'SL' && first('Tsathoggua') && units.some((u) => u.type === 'FormlessSpawn')) v += power >= 8 ? 3.5 : 2;
+  if (f === 'WW') {
+    if (unmet(s, f, 'WW_OtherPole')) { const pole = POLES.find((a) => a !== s.f[f].start)!; if (units.some((u) => u.loc === pole && kind(u) === 'cultist')) v += power >= 3 ? 3 : 1.6; else if (units.some((u) => kind(u) === 'cultist' && M(s).adj[pole].includes(u.loc as AreaId))) v += 0.9; }
+    if (s.f[f].awakened.RhanTegoth && first('Ithaqua') && POLES.some((a) => gateOf(s, a))) v += power >= 6 ? 2 : 0.8;
+    if (s.iceAge) v += Math.min(2, onMap(s).filter((u) => u.loc === s.iceAge && u.faction !== f).length * 0.4 + (owner(s, s.iceAge) === f ? 0.8 : 0));
   }
   if (f === 'BG') {
     const goal = unmet(s, f, 'BG_Areas4') ? 4 : unmet(s, f, 'BG_Areas6') ? 6 : unmet(s, f, 'BG_Areas8') ? 8 : 0;
@@ -146,6 +158,8 @@ function battleValue(s: GameState, f: FactionId, a: AreaId, e: FactionId) {
     if (unmet(s, f, 'GC_Kill1')) v += BOOK * kill;
     if (unmet(s, f, 'GC_Kill2') && theirs.length > 1) v += BOOK * Math.min(1, (m / 6 + eat) / 2) * 0.8;
   }
+  if (f === 'OW' && unmet(s, f, 'OW_LoseUnit')) v += BOOK * (1 - Math.pow(5 / 6, t)) * 0.9; // losing a Unit earns a Spellbook
+  if (f === 'SL' && unmet(s, f, 'SL_Roll6') && m >= 6) v += BOOK;
   if (f === 'CC' && mine.some((u) => u.type === 'Nyarlathotep') && theirs.some((u) => kind(u) === 'goo') && m / 2 >= theirs.length) v += 4;
   return v;
 }
@@ -155,14 +169,17 @@ function battleValue(s: GameState, f: FactionId, a: AreaId, e: FactionId) {
 function* actions(s: GameState, f: FactionId): Generator<Command> {
   const areas = M(s).areas, enemies = s.seats.filter((x) => x !== f), units = onMap(s, f), power = s.f[f].power;
   const mineIn = [...new Set(units.map((u) => u.loc as AreaId))];
-  for (const a of areas) { yield { type: 'controlGate', area: a }; }
-  if (s.turnState.mainDone) return;
-  for (const a of mineIn.length ? mineIn : areas) yield { type: 'recruit', area: a };
+  for (const a of areas) yield { type: 'controlGate', area: a };
+  if (s.turnState.mainDone) {
+    if (hasAbility(s, f, 'BG')) for (const a of areas) if (summonSite(s, f, a)) for (const t of FACTIONS[f].units) if (UNIT_DEFS[t].kind === 'monster') yield { type: 'summon', unit: t, area: a };
+    return;
+  }
+  for (const a of mineIn.length ? mineIn : areas) { yield { type: 'recruit', area: a }; if (s.opts?.highPriests) yield { type: 'recruit', area: a, unit: 'HighPriest' }; }
   for (const a of mineIn) yield { type: 'buildGate', area: a };
-  for (const g of gatesOf(s, f)) for (const t of FACTIONS[f].units) if (UNIT_DEFS[t].kind === 'monster') yield { type: 'summon', unit: t, area: g.area };
+  for (const a of areas) if (summonSite(s, f, a)) for (const t of FACTIONS[f].units) if (UNIT_DEFS[t].kind === 'monster') yield { type: 'summon', unit: t, area: a };
   for (const t of FACTIONS[f].units) if (UNIT_DEFS[t].kind === 'goo') {
     const spare = units.filter((u) => u.type === 'Acolyte').sort((x, y) => Number(holdsGate(s, x)) - Number(holdsGate(s, y))).slice(0, 2).map((u) => u.id);
-    for (const a of mineIn) yield { type: 'awaken', unit: t, area: a, sacrifice: t === 'ShubNiggurath' ? spare : undefined };
+    for (const a of f === 'WW' ? POLES : mineIn) yield { type: 'awaken', unit: t, area: a, sacrifice: t === 'ShubNiggurath' ? spare : undefined };
   }
   for (const a of mineIn) for (const e of enemies) {
     yield { type: 'capture', area: a, enemy: e };
@@ -205,13 +222,29 @@ function* actions(s: GameState, f: FactionId): Generator<Command> {
     if (has(s, f, 'HeWhoMustNotBeNamed')) for (const to of areas) yield { type: 'heWhoMustNotBeNamed', to };
   }
   if (f === 'GC') for (const a of areas) yield { type: 'unsubmerge', area: a };
+  if (hasAbility(s, f, 'OW')) for (const u of units) if (UNIT_DEFS[u.type].cost >= 3 && owner(s, u.loc as AreaId) !== f && gateOf(s, u.loc as AreaId)) for (const to of areas) yield { type: 'beyondOne', unit: u.id, to };
+  if (f === 'SL') {
+    yield { type: 'bargain', which: 'give1' }; yield { type: 'bargain', which: 'drain1' };
+    for (const e of enemies) yield { type: 'bargain', which: 'give3', faction: e };
+    for (const a of mineIn) { yield { type: 'cursedSlumber', area: a }; for (const e of enemies) yield { type: 'captureMonster', area: a, enemy: e }; }
+    const snake = units.find((u) => u.type === 'SerpentMan');
+    if (snake) for (const e of enemies) yield { type: 'ancientSorcery', unit: snake.id, faction: e };
+  }
+  if (f === 'WW') { for (const a of areas) yield { type: 'iceAge', area: a }; yield { type: 'sacrificeIthaqua' }; }
 }
 
 function chooseActionCmd(state: GameState, f: FactionId, level: BotLevel, rnd: () => number): Command {
   const s: GameState = { ...state, log: [] }; // the log only slows down cloning
   const base = score(s, f), power = s.f[f].power, noise = () => rnd() * NOISE[level];
-  let best: Command = s.turnState.mainDone || s.turnState.battled.length ? { type: 'endTurn' } : { type: 'pass' };
-  let bestV = best.type === 'pass' ? -power * POWER - 0.6 : 0.05;
+  const st = s.f[f], rivals = s.seats.filter((x) => x !== f);
+  // Orders outside the usual Action: cash in a won game, match a richer rival, take Windwalker's open Spellbook.
+  const known = (x: FactionId) => s.f[x].doom + s.f[x].elderSigns.length * SIGN, own = st.doom + st.elderSigns.reduce((a, b) => a + b, 0);
+  if (st.elderSigns.length && st.spellbooks.length === 6 && st.doom < 30 && own >= 30 && rivals.every((x) => s.f[x].spellbooks.length < 6 || known(x) + 2 < own)) return { type: 'revealElderSigns' };
+  if (f === 'WW' && unmet(s, f, 'WW_AnyTime') && (s.turn >= 5 || rivals.some((x) => s.f[x].spellbooks.length === 6))) return { type: 'takeSpellbook' };
+  if (f === 'OW' && unspent(s, f, 'DragonAscending')) { const rich = [...rivals].sort((a, b) => s.f[b].power - s.f[a].power)[0]; if (s.f[rich].power >= power + 6) return { type: 'dragonAscending', faction: rich }; }
+  let best: Command = s.turnState.mainDone || s.turnState.battled.length || s.turnState.acted ? { type: 'endTurn' } : { type: 'pass' };
+  // with two players nobody may pass, so the least bad Action has to do
+  let bestV = best.type === 'pass' ? (s.opts?.duel ? -Infinity : -power * POWER - 0.6) : 0.05;
   const offer = (cmd: Command, v: number) => { if (v > bestV) { bestV = v; best = cmd; } };
 
   for (const cmd of actions(s, f)) {
@@ -221,7 +254,7 @@ function chooseActionCmd(state: GameState, f: FactionId, level: BotLevel, rnd: (
   }
   // Dice: judged by the odds, and only then checked for legality.
   const legal = (cmd: Command) => apply(s, f, cmd).ok;
-  const free = s.f[f].spellbooks.length === 6;
+  const free = st.spellbooks.length === 6 || (!!s.opts?.duel && s.seats.some((x) => s.f[x].spellbooks.length === 6));
   if (!s.turnState.mainDone || free) for (const a of M(s).areas) if (!s.turnState.battled.includes(a)) for (const e of battleTargets(s, f, a)) {
     const cmd: Command = { type: 'battle', area: a, enemy: e }, v = battleValue(s, f, a, e) + noise();
     if (v > bestV && legal(cmd)) offer(cmd, v);
@@ -239,11 +272,27 @@ function chooseActionCmd(state: GameState, f: FactionId, level: BotLevel, rnd: (
         if (legal(cmd)) offer(cmd, p * (2 + (wanted ? BOOK : 0) - (wanted ? 4 * p : 1.2 * p)) + (gain ? 1.6 : 0) - cost * POWER + noise());
       }
     }
+    if (f === 'WW') { // sitting out keeps the Power, which beats scattering it
+      const n = Math.min(power, rivals.reduce((a, x) => a + onMap(s, x).filter((u) => kind(u) === 'goo').length, 0));
+      if (legal({ type: 'hibernate' })) offer({ type: 'hibernate' }, n * 0.45 + (power >= 2 ? 0.35 : -0.6) + noise());
+    }
+    if (f === 'SL' && rivals.some((x) => s.f[x].power > 0) && legal({ type: 'lethargy' })) offer({ type: 'lethargy' }, 0.3 + noise());
+    if (f === 'OW' && has(s, f, 'DreadCurse')) {
+      const n = onMap(s, f).filter((u) => u.type === 'Abomination' || u.type === 'SpawnOfYog').length / (s.opts?.duel ? 2 : 1);
+      for (const a of M(s).areas) {
+        const prey = onMap(s).filter((u) => u.loc === a && u.faction !== f); if (!prey.length || n < 2) continue;
+        const v = expectedLoss(s, prey, n) * 0.6 + (owner(s, a) && owner(s, a) !== f && n / 2 >= prey.length ? 2 : 0) - 2 * POWER + noise();
+        if (v > bestV && legal({ type: 'dreadCurse', area: a })) offer({ type: 'dreadCurse', area: a }, v);
+      }
+    }
     if (f === 'CC' && legal({ type: 'thousandForms' })) offer({ type: 'thousandForms' }, 1.6 + noise());
     if (f === 'BG' && has(s, f, 'Ghroth')) {
       const n = new Set(onMap(s, f).filter((u) => u.type === 'Fungi').map((u) => u.loc)).size;
       if (n >= 2 && legal({ type: 'ghroth' })) offer({ type: 'ghroth' }, (n / 6) * n * 1.6 - 2 * POWER + noise());
     }
+  }
+  if (bestV === -Infinity) { // no scored move is legal: take any march
+    for (const u of onMap(s, f)) for (const to of moveTargets(s, u)) { const cmd: Command = { type: 'move', moves: [{ unit: u.id, to }] }; if (legal(cmd)) return cmd; }
   }
   return best;
 }
@@ -255,19 +304,26 @@ const SHELF: Record<FactionId, SpellbookId[]> = {
   CC: ['ThousandForms', 'SeekAndDestroy', 'Abduct', 'Emissary', 'Invisibility', 'Madness'],
   BG: ['RedSign', 'ThousandYoung', 'BloodSacrifice', 'Frenzy', 'Necrophagy', 'Ghroth'],
   YS: ['Passion', 'Shriek', 'Zingaya', 'ScreamingDead', 'ThirdEye', 'HeWhoMustNotBeNamed'],
+  OW: ['TheyBreakThrough', 'DreadCurse', 'DragonDescending', 'MillionFavoredOnes', 'DragonAscending', 'ChannelPower'],
+  SL: ['CursedSlumber', 'AncientSorcery', 'DemandSacrifice', 'Burrow', 'CaptureMonster', 'EnergyNexus'],
+  WW: ['HeraldOfTheOuterGods', 'Cannibalism', 'ArcticWind', 'IceAge', 'Howl', 'Berserkergang'],
 };
 
+/** Dragon Descending works once, so it waits for a Ritual worth doubling. */
+const wantsDescend = (s: GameState, f: FactionId) => unspent(s, f, 'DragonDescending') && (gateCount(s, f) >= 4 || s.seats.some((x) => s.f[x].doom >= 22));
 function wantsRitual(s: GameState, f: FactionId): boolean {
-  const cost = ritualCost(s), st = s.f[f], gates = gatesOf(s, f).length;
+  const cost = ritualCostFor(s, f), st = s.f[f], gates = gateCount(s, f) * (wantsDescend(s, f) ? 2 : 1);
+  if (st.power < cost) return false;
   const goos = Object.values(s.units).filter((u) => u.faction === f && kind(u) === 'goo' && (isArea(u.loc) || u.loc === 'submerged')).length;
   const total = (x: FactionId, bonus = 0) => s.f[x].doom + s.f[x].elderSigns.length * SIGN + bonus;
   const mine = total(f, gates + goos * SIGN);
   const threats = s.seats.filter((x) => x !== f && s.f[x].spellbooks.length === 6);
-  const ends = cost === 10 && !s.ritual.instantDeath;
+  const ends = !s.ritual.instantDeath && s.ritual.pos >= s.ritual.track.length - 1;
   if (ends) return st.spellbooks.length === 6 && threats.every((x) => total(x) <= mine);
   // The game stops this phase if someone is at 30: squeeze out every point, unless it hands over the win.
   if (s.seats.some((x) => s.f[x].doom >= 30)) return true;
   if (st.doom + gates >= 30 && st.spellbooks.length < 6) return false;
+  if (f === 'SL' && unmet(s, f, 'SL_Ritual') && st.power - cost >= 1) return true; // it earns a Spellbook
   const nextGoo = FACTIONS[f].units.find((t) => UNIT_DEFS[t].kind === 'goo' && !st.awakened[t]);
   if (nextGoo && st.power >= UNIT_DEFS[nextGoo].cost && st.power - cost < UNIT_DEFS[nextGoo].cost) return false;
   return (gates + goos * SIGN) * 1.15 >= cost * 0.62 && st.power - cost >= 2;
@@ -302,14 +358,14 @@ export function botMove(s: GameState, level: BotLevel = 'normal', rnd: () => num
     case 'chooseSpellbook': return { type: 'chooseSpellbook', spellbook: SHELF[f].find((x) => !has(s, f, x))! };
     case 'firstPlayerTie': return { type: 'chooseFirst', faction: p.tied.includes(f) ? f : p.tied[0] };
     case 'direction': return { type: 'direction', dir: rnd() < 0.5 ? 1 : -1 };
-    case 'ritual': return { type: 'ritual', perform: wantsRitual(s, f) };
+    case 'ritual': return { type: 'ritual', perform: wantsRitual(s, f), descend: wantsDescend(s, f) };
     case 'pledge': { // refusing hands Crawling Chaos the whole roll, so pay a fair share
       const left = p.roll - Object.values(s.pledges!.offers).reduce((a, x) => a + (x ?? 0), 0);
       const payers = s.pledges!.remaining.length + 1;
       return { type: 'pledge', amount: Math.max(0, Math.min(s.f[f].power, left, Math.ceil(left / payers))) };
     }
     case 'chooseCaptive': {
-      const ok = inArea(s, p.area, f).filter((u) => (p.reason === 'avatar' ? kind(u) !== 'goo' : p.reason === 'capture' ? kind(u) === 'cultist' : u.type === 'Acolyte'));
+      const ok = inArea(s, p.area, f).filter((u) => (p.reason === 'avatar' ? kind(u) !== 'goo' : p.reason === 'captureMonster' ? kind(u) === 'monster' : p.reason === 'capture' ? kind(u) === 'cultist' : u.type === 'Acolyte'));
       return { type: 'chooseCaptive', unit: cheap(ok)[0].id };
     }
     case 'ghrothPlace': {
@@ -322,17 +378,66 @@ export function botMove(s: GameState, level: BotLevel = 'normal', rnd: () => num
       const spare = onMap(s, f).filter((u) => kind(u) === 'cultist' && !holdsGate(s, u));
       return { type: 'bloodSacrifice', unit: spare.length > 1 ? spare[0].id : null };
     }
-    case 'ghrothPledge': return { type: 'ghrothPledge', amount: Math.min(p.need, onMap(s, f).filter((u) => u.type === 'Acolyte').length, Math.ceil(p.need / (s.ghroth!.remaining.length + 1))) };
+    case 'ghrothPledge': return { type: 'ghrothPledge', amount: Math.min(p.need, onMap(s, f).filter((u) => kind(u) === 'cultist').length, Math.ceil(p.need / (s.ghroth!.remaining.length + 1))) };
     case 'ghrothAssign': {
       const counts: Partial<Record<FactionId, number>> = {}, lose = s.ghroth!.lose!;
       let left = p.need;
       for (const x of s.seats.filter((y) => y !== f).sort((x, y) => standing(s, y) - standing(s, x))) {
-        const n = Math.min(left, onMap(s, x).filter((u) => u.type === 'Acolyte').length - (lose[x] ?? 0));
+        const n = Math.min(left, onMap(s, x).filter((u) => kind(u) === 'cultist').length - (lose[x] ?? 0));
         if (n > 0) { counts[x] = n; left -= n; }
       }
       return { type: 'ghrothAssign', counts };
     }
-    case 'loseAcolytes': return { type: 'loseAcolytes', units: cheap(onMap(s, f).filter((u) => u.type === 'Acolyte')).slice(0, p.count).map((u) => u.id) };
+    case 'loseAcolytes': return { type: 'loseAcolytes', units: cheap(Object.values(s.units).filter((u) => u.faction === f && kind(u) === 'cultist' && (isArea(u.loc) || u.loc === 'slumber'))).slice(0, p.count).map((u) => u.id) };
+
+    // starting places and the newer factions
+    case 'setup': { // plenty of neighbours, few rivals nearby
+      const near = (a: AreaId) => M(s).adj[a].filter((b) => gateOf(s, b)).length;
+      return { type: 'setup', area: [...p.areas].sort((a, b) => near(a) - near(b) || M(s).adj[b].length - M(s).adj[a].length)[0] };
+    }
+    case 'oath': { // the last Action of the turn is worth a priest only when it buys something at once
+      const rich = priestOf(s, f) && p.when === 'lastAction' && s.f[f].doom >= 24;
+      return { type: 'oath', use: !!rich };
+    }
+    case 'ascend': {
+      const rich = s.seats.filter((x) => x !== f).sort((a, b) => s.f[b].power - s.f[a].power)[0];
+      return s.f[rich].power >= s.f[f].power + 5 ? { type: 'dragonAscending', faction: rich } : { type: 'skip' };
+    }
+    case 'nexus': return { type: 'skip' };
+    case 'deathBelow': case 'serpentReturn': { // stand guard where a Gate has none
+      const mine = [...new Set(onMap(s, f).map((u) => u.loc as AreaId))], open = mine.length ? mine : M(s).areas;
+      const need = (a: AreaId) => (owner(s, a) === f ? 3 : 0) - inArea(s, a, f).filter((u) => kind(u) !== 'cultist').length + inArea(s, a).filter((u) => u.faction !== f).length * 0.3;
+      return { type: 'placeFree', area: [...open].sort((a, b) => need(b) - need(a))[0] };
+    }
+    case 'curseSplit': {
+      const c = s.curse!, split: Partial<Record<FactionId, { kills: number; pains: number }>> = {};
+      let k = c.kills, n = c.pains;
+      for (const x of [...p.victims].sort((a, b) => standing(s, b) - standing(s, a))) { // the leader suffers first
+        let room = inArea(s, c.area, x).length; const kills = Math.min(k, room); room -= kills; k -= kills;
+        split[x] = { kills, pains: 0 };
+      }
+      for (const x of p.victims) { const room = inArea(s, c.area, x).length - split[x]!.kills, m = Math.min(n, room); split[x]!.pains = m; n -= m; }
+      return { type: 'curseSplit', split };
+    }
+    case 'curseSuffer': { const us = cheap(inArea(s, s.curse!.area, f)).map((u) => u.id); return { type: 'suffer', kills: us.slice(0, p.kills), pains: us.slice(p.kills, p.kills + p.pains) }; }
+    case 'curseRetreat': {
+      const to = [...M(s).adj[s.curse!.area]].sort((a, b) => inArea(s, b, f).length - inArea(s, a, f).length)[0];
+      return { type: 'retreat', dest: Object.fromEntries(p.units.map((id) => [id, to])) };
+    }
+    case 'channel': return { type: 'channel', use: p.misses >= 3 && s.f[f].power >= 2 };
+    case 'eternal': return { type: 'eternal', pay: s.f[f].power >= 1 && p.result === 'kill' };
+    case 'berserk': return { type: 'berserk', units: cheap(onMap(s, f).filter((u) => kind(u) !== 'goo')).slice(0, p.count).map((u) => u.id) };
+    case 'cannibalism': { const pool = (t: UnitType) => Object.values(s.units).some((u) => u.faction === f && u.type === t && u.loc === 'pool'); return { type: 'cannibalism', unit: pool('Acolyte') ? 'Acolyte' : pool('Wendigo') ? 'Wendigo' : null }; }
+    case 'promote': { // Spawns stay as they are, and whoever sits on a Gate stays a Cultist
+      const u = promotable(s).find((x) => x.type !== 'SpawnOfYog' && !holdsGate(s, x) && !(x.type === 'Acolyte' && onMap(s, f).filter((y) => y.type === 'Acolyte').length <= 4));
+      return { type: 'promote', unit: u?.id ?? null };
+    }
+    case 'demand': return { type: 'demand', choice: combatOf(s, f, b!.area, f === b!.attacker ? b!.defender : b!.attacker, b!.exempt) >= 5 ? 'elder' : 'mercy' };
+    case 'howl': {
+      const foe = f === b!.attacker ? b!.defender : b!.attacker, us = fighting(f);
+      const to = [...M(s).adj[b!.area]].sort((x, y) => inArea(s, x, foe).length - inArea(s, y, foe).length)[0];
+      return { type: 'howl', unit: cheap(us)[0].id, to };
+    }
 
     // battle
     case 'preBattle': {
@@ -353,6 +458,7 @@ export function botMove(s: GameState, level: BotLevel = 'normal', rnd: () => num
         const food = cheap(mine.filter((u) => (u.type === 'DeepOne' || u.type === 'Acolyte') && !holdsGate(s, u) && u.id !== sh.id)).slice(0, 1);
         if (food.length) return { type: 'absorb', shoggoth: sh.id, eat: food.map((u) => u.id) };
       }
+      if (o.includes('howl')) return { type: 'howl' };
       return { type: 'preDone' };
     }
     case 'chooseVictims': return { type: 'chooseVictims', units: cheap(fighting(f).filter((u) => kind(u) !== 'goo')).slice(0, p.count).map((u) => u.id) };

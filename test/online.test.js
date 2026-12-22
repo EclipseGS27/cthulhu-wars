@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {it,expect} from 'vitest';
 import {table} from '../server/index.js';
 import {readFileSync} from 'node:fs';
+import {MAPS} from '../src/engine/map.ts';
 function database(){
  const sql=new DatabaseSync(':memory:');
  sql.exec(readFileSync('drizzle/0000_tables.sql','utf8'));
@@ -18,9 +19,14 @@ it('separates seat authority, resolves simultaneous claims and resumes a redacte
  expect([one.status,two.status]).toEqual([200,409]);
  expect((await one.json()).state.queue[0].faction).toBe('GC');
  expect((await (await request(c,'poll',-1)).json()).state).toBeUndefined();
- expect((await request(b,'play',1,{type:'pass'})).ok).toBe(false);
- expect((await request(a,'play',1,{type:'pass'})).ok).toBe(true);
+ const start=JSON.parse(db.sql.prepare('SELECT payload FROM tables_v1').get().payload).state;
+ expect(start.opts).toEqual({highPriests:false,duel:true});
+ const u=start.units['GC-Acolyte-2'], march={type:'move',moves:[{unit:u.id,to:MAPS[start.map].adj[u.loc][0]}]};
+ expect((await request(b,'play',1,march)).ok).toBe(false);
+ expect((await request(a,'play',1,march)).ok).toBe(true);
  expect((await request(b,'play',1,{type:'pass'})).status).toBe(409);
+ const now=JSON.parse(db.sql.prepare('SELECT payload FROM tables_v1').get().payload).state;
+ if(now.queue[0].faction==='GC') expect((await request(a,'play',2,{type:'endTurn'})).ok).toBe(true);
  const d=JSON.parse(db.sql.prepare('SELECT payload FROM tables_v1').get().payload);
  d.state.f.CC.elderSigns=[3];
  db.sql.prepare('UPDATE tables_v1 SET payload=?').run(JSON.stringify(d));
@@ -31,4 +37,15 @@ it('separates seat authority, resolves simultaneous claims and resumes a redacte
  expect(owner.state.f.CC.elderSigns).toEqual([0]);
  expect(owner.state.rng).toBe(0);
  expect(JSON.stringify(owner)).not.toContain(b);
+});
+it('seats the newer factions online and lets each pick its starting Area in turn',async()=>{
+ const db=database(), a='a'.repeat(32),b='b'.repeat(32);
+ const {room}=await (await table(db,{action:'create',token:a,seats:['OW','WW'],seat:'OW'})).json();
+ const ask=(token,action,revision,cmd)=>table(db,{token,room,action,revision,cmd,seat:'WW'});
+ expect((await (await ask(b,'join',0)).json()).state.queue[0]).toMatchObject({kind:'setup',faction:'WW',areas:['ArcticOcean','Antarctica']});
+ expect((await ask(a,'play',1,{type:'setup',area:'Asia'})).ok).toBe(false);
+ expect((await ask(b,'play',1,{type:'setup',area:'Antarctica'})).ok).toBe(true);
+ expect((await ask(a,'play',2,{type:'setup',area:'Asia'})).ok).toBe(true);
+ const s=(await (await ask(a,'poll',-1)).json()).state;
+ expect(s.gates.map(g=>g.area)).toEqual(['Antarctica','Asia']);
 });
