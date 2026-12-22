@@ -1,3 +1,4 @@
+import { reduced, setReduced } from './motion';
 // Main menu and its pages. Pure markup builders: main.ts owns state and passes in its helpers.
 import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import type { BotLevel } from '../src/engine/bot';
@@ -158,7 +159,7 @@ function options(x: MenuCtx) {
       <div class="oRow"><span>Bot speed</span>${seg(x, x.botSpeed, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], (v) => { x.botSpeed = v; store('cw-bot-speed', v); }, 'Bot speed')}</div>
       <div class="oRow"><span>Tips in bot games</span>${seg(x, x.tips ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], (v) => x.setTips(v === 'on'), 'Tips')}</div>
       <label class="oRow"><span>Wait for a click between turns<small>Hides the table while friends swap seats</small></span><input type="checkbox" data-set="handoff" ${x.handoff === 'click' ? 'checked' : ''}></label>
-      <h3>Display</h3><div class="oRow"><span>Faction boards</span>${seg(x, x.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => x.setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, x.facing, [['action', 'March and enemy'], ['camera', 'Always you']], (v) => x.setFacing(v), 'Models face')}</div><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
+      <h3>Display</h3><div class="oRow"><span>Faction boards</span>${seg(x, x.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => x.setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Animations</span>${seg(x, reduced.matches ? 'reduced' : 'full', [['full', 'Full'], ['reduced', 'Reduced']], (v) => setReduced(v === 'reduced'), 'Animations')}</div><div class="oRow"><span>Models face</span>${seg(x, x.facing, [['action', 'March and enemy'], ['camera', 'Always you']], (v) => x.setFacing(v), 'Models face')}</div><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
       <h3>Controls</h3><dl class="keys"><dt>W A S D</dt><dd>Pan the map</dd><dt>Tab</dt><dd>Next army</dd><dt>1 to 9</dt><dd>Take an Action</dd><dt>Space</dt><dd>End turn</dd><dt>F1</dt><dd>Rulebook</dd><dt>Esc</dt><dd>Back, or pause</dd></dl></section></div></div>`;
 }
 
@@ -191,7 +192,7 @@ export function menuKey(e: KeyboardEvent, render: () => void): boolean {
 }
 
 function embers(c: HTMLCanvasElement) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (reduced.matches) return;
   const g = c.getContext('2d')!, N = 70;
   // sparks thrown off the rim of the eclipse, in the painting's own coordinates
   const born = () => { const q = Math.random() * 6.283, sp = 0.006 + Math.random() * 0.016; return { x: 0.4902 + Math.cos(q) * 0.0955, y: 0.4396 + Math.sin(q) * 0.0955 * 2.344, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp * 2.344 - 0.008, t: 0, life: 4 + Math.random() * 6, r: 0.6 + Math.random() * 1.6 }; };

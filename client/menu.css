@@ -176,7 +176,7 @@ body:has(#cine.show) .decree { visibility: hidden; }
 body.title #botFeed, body.battle #botFeed { display: none; }
 @keyframes feedIn { 0% { opacity: 0; transform: translateX(24px); } 5%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
-@media (prefers-reduced-motion: reduce) {
+:root.calm {
   .corona, #rings i, .pg, .mm h1, .facGod, #tutor.turn { animation: none; }
   .mbArt { transition: none; transform: none !important; }
 }

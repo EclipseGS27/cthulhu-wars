@@ -1,3 +1,4 @@
+import { reduced } from './motion';
 // 3D tabletop: board, Gates, miniatures. Purely a view of the engine state.
 import { Strike, HUES, type Score } from './strikes';
 import { Vfx } from './vfx';
@@ -290,7 +291,7 @@ export class BoardScene {
   private overlay = document.createElement('canvas');
   private selected = new Set<string>(); private picks: THREE.Mesh[] = [];
   private routes: {from:AreaId; to:AreaId; preview:boolean; count:number}[] = [];
-  private reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  private reduced = reduced;
   plan(s:GameState, picked:Set<string>, moves:{unit:string;to:AreaId}[], hover:AreaId|null) {
     this.selected = new Set(picked);
     this.routes = [];

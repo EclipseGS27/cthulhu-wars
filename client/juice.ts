@@ -1,3 +1,4 @@
+import { reduced } from './motion';
 // Juice: numbers count up or down silently, then slam; spending floats a red delta.
 
 const shown = new Map<string, number>();
@@ -8,7 +9,7 @@ export function juice(root: HTMLElement) {
     const key = el.dataset.key!, to = Number(el.dataset.num);
     const from = shown.get(key);
     shown.set(key, to);
-    if (from === undefined || from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) continue;
+    if (from === undefined || from === to || reduced.matches) continue;
     const steps = Math.abs(to - from), dir = Math.sign(to - from), dur = Math.min(500, 90 * steps + 120);
     el.textContent = String(from);
     const t0 = performance.now();

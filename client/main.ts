@@ -1,3 +1,4 @@
+import { reduced, setReduced } from './motion';
 // Game client: 3D ritual table + HUD over the rules engine (hotseat for now; the server will slot in at apply()).
 // Layout and feel follow docs/ui-review.md: the board sits on a table, the HUD lives in the bands above and below it,
 // and every HUD zone is a persistent element that only redraws when its own content changes.
@@ -169,7 +170,7 @@ function anytime(list: FactionId[], turn: FactionId | null) {
   if (list.includes('OW') && S.f.OW && S.seats.some((e) => e !== 'OW' && S.f[e].power > S.f.OW.power && legal('OW', { type: 'dragonAscending', faction: e })))
     out.push(`<button class="plaque sm" style="--c:${C('OW')}" ${on(ascendSheet)} ${tipOf(riteHtml('Dragon Ascending', null, BOOK_TEXT.DragonAscending))}>${medal('DragonAscending')}Dragon Ascending</button>`);
   if (list.includes('WW') && (room || turn === 'WW') && legal('WW', { type: 'takeSpellbook' }))
-    out.push(`<button class="plaque sm" style="--c:${C('WW')}" ${on(() => chooseAction('WW', { type: 'takeSpellbook' }, 'Take a Spellbook', null))} ${tipOf(riteHtml('Take a Spellbook', null, `Spellbook requirement: ${FACTIONS.WW.reqs.find((x) => x.id === 'WW_AnyTime')!.text}`))}>${glyph('book')}Take a Spellbook</button>`);
+    out.push(`<button class="plaque sm" style="--c:${C('WW')}" ${on(() => chooseAction('WW', { type: 'takeSpellbook' }, 'Claim free Spellbook', null))} ${tipOf(riteHtml('Claim free Spellbook', null, `One of Windwalker\'s six requirements is free, once per game. Waiting makes it worth more. Its rule: ${FACTIONS.WW.reqs.find((x) => x.id === 'WW_AnyTime')!.text}`))}>Claim free Spellbook<small>${reqProgress('WW', 'WW_AnyTime').toLowerCase()}</small></button>`);
   return out.join('');
 }
 const dragonTargets = () => s!.seats.filter((e) => e !== 'OW' && legal('OW', { type: 'dragonAscending', faction: e }));
@@ -844,7 +845,7 @@ function boards(p: Prompt | undefined) {
 /** Paint a list of boards and let any that changed place glide there. */
 function slide(id: string, build: () => string) {
   const el = zoneOf(id).el, was = new Map([...el.querySelectorAll<HTMLElement>('[data-f]')].map((x) => [x.dataset.f, x.offsetTop]));
-  paint(id, build); if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  paint(id, build); if (reduced.matches) return;
   for (const x of el.querySelectorAll<HTMLElement>('[data-f]')) { const from = was.get(x.dataset.f); if (from !== undefined && Math.abs(from - x.offsetTop) > 4) x.animate([{ transform: `translateY(${from - x.offsetTop}px)`, zIndex: 3 }, { transform: 'none', zIndex: 3 }], { duration: 650, easing: 'cubic-bezier(.3,1.2,.4,1)' }); }
 }
 /** The wide top band: the phase on the left, the Doom track, the Ritual on the right. */
@@ -852,14 +853,14 @@ function wideAltar() {
   const S = s!, r = S.ritual, cost = r.instantDeath ? 10 : r.track[r.pos], phase = S.phase === 'over' ? 'action' : S.phase === 'first' ? 'first' : S.phase, info = PHASES.find((x) => x[0] === phase)!;
   const same = new Map<number, FactionId[]>(); for (const f of S.seats) { const d = Math.min(30, S.f[f].doom); same.set(d, [...same.get(d) ?? [], f]); }
   const marks = S.seats.map((f) => {
-    const d = Math.min(S.f[f].doom, 30), group = same.get(d)!, k = group.indexOf(f), pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
-    return `<span class="dm" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--k:${k}" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}${k === group.length - 1 ? `<b>${S.f[f].doom}</b>` : ''}</span>`;
+    const d = Math.min(S.f[f].doom, 30), group = same.get(d)!, k = group.indexOf(f), n = group.length, pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
+    return `<span class="dm ${n > 1 ? 'tied' : ''} ${n > 2 ? 'four' : ''}" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--dx:${n < 2 ? 0 : n === 3 && k === 2 ? 0 : k % 2 ? 13 : -13}px;--dy:${n < 3 ? 0 : k < 2 ? -13 : 13}px" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}${k === group.length - 1 ? `<b>${S.f[f].doom}</b>` : ''}</span>`;
   }).join('');
   const steps = r.track.map((v, i) => `<span class="tok ${r.instantDeath || i < r.pos ? 'past' : i === r.pos ? 'now' : ''}">${v}</span>`).join('');
   const at = PHASES.indexOf(info), signs = [glyph('power'), '<i class="firstTok"></i>', glyph('doom'), glyph('battle')];
   return `<div class="phaseBox"><div class="turnNo"><small>Turn</small><b>${S.turn}</b></div><div><h2>${S.phase === 'over' ? 'Game over' : info[1]}</h2><ol class="pips4">${PHASES.map((x, i) => `<li class="${i === at ? 'now' : i < at ? 'past' : ''}" ${tipOf(`<h4>${i + 1}. ${x[1]}</h4><p>${x[2]}</p>`)}>${signs[i]}</li>`).join('')}</ol><p>${S.phase === 'over' ? '' : info[2]}</p></div></div>
     <div class="altarArt" title="The game ends after a Doom phase in which anyone reaches 30 Doom"><div class="chan">${[5, 10, 15, 20, 25].map((t) => `<i style="left:${t / 30 * 100}%"><em>${t}</em></i>`).join('')}${marks}<span class="end">30</span></div></div>
-    <div class="ritBox ${ui.rits ? '' : 'shut'}" ${tipOf(termHtml('ritual') + '<p>The row of numbers is the price of each Ritual in turn. After the last one comes Instant Death.</p>')}><h3>${r.instantDeath ? 'Instant Death' : 'Ritual'}</h3>${r.instantDeath ? '' : `<b class="cost">${cost}</b><small>Power</small>`}${ui.rits ? `<div class="rits">${steps}<span class="tok skull ${r.instantDeath ? 'now' : ''}"></span></div>${S.opts?.duel ? `<small title="Two players: before each turn, pay Power equal to Decay. It rises each time a player with no Power would act, and returns to 0 at Gather Power.">Decay ${S.decay ?? 0}</small>` : ''}` : ''}<button class="fold" aria-expanded="${ui.rits}" title="${ui.rits ? 'Fold away' : 'Show the whole Ritual track'}" ${on(() => { ui.rits = !ui.rits; try { localStorage.setItem('cw-rits', ui.rits ? 'open' : 'shut'); } catch { /* ignore */ } render(); })}>${ui.rits ? '‹' : '›'}</button></div>`;
+    <div class="ritBox ${ui.rits ? '' : 'shut'}" ${tipOf(termHtml('ritual') + '<p>The row of numbers is the price of each Ritual in turn. After the last one comes Instant Death.</p>')}><h3>${r.instantDeath ? 'Instant Death' : ui.rits ? 'Ritual cost' : 'Ritual'}</h3>${r.instantDeath || ui.rits ? '' : `<b class="cost">${cost}</b><small>Power</small>`}${ui.rits ? `<div class="rits">${steps}<span class="tok skull ${r.instantDeath ? 'now' : ''}"></span></div>${S.opts?.duel ? `<small title="Two players: before each turn, pay Power equal to Decay. It rises each time a player with no Power would act, and returns to 0 at Gather Power.">Decay ${S.decay ?? 0}</small>` : ''}` : ''}<button class="fold" aria-expanded="${ui.rits}" title="${ui.rits ? 'Fold away' : 'Show the whole Ritual track'}" ${on(() => { ui.rits = !ui.rits; try { localStorage.setItem('cw-rits', ui.rits ? 'open' : 'shut'); } catch { /* ignore */ } render(); })}>${ui.rits ? '‹' : '›'}</button></div>`;
 }
 function setSide(on: boolean) { ui.side = on; try { localStorage.setItem('cw-boards', on ? 'side' : 'top'); } catch { /* ignore */ } render(); }
 function setFacing(v: 'action' | 'camera') { scene.facing = v; try { localStorage.setItem('cw-facing', v); } catch { /* ignore */ } render(); }
@@ -895,14 +896,14 @@ function pauseMenu() {
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
     ${item('Resume', () => render())}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); startTutorial(); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
-      <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label>
+      <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label><label class="chk"><input type="checkbox" data-set="motion" ${reduced.matches ? 'checked' : ''}> Reduce animations</label>
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
     ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button>`}</div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
-  if (k === 'side') setSide(el.checked); else if (k === 'facing') setFacing(el.checked ? 'camera' : 'action');
+  if (k === 'side') setSide(el.checked); else if (k === 'motion') setReduced(el.checked); else if (k === 'facing') setFacing(el.checked ? 'camera' : 'action');
   else if (k === 'muted') setAudio({ muted: el.checked });
   else if (k === 'handoff') { ui.handoff = el.checked ? 'click' : 'auto'; try { localStorage.setItem('cw-handoff', ui.handoff); } catch { /* ignore */ } }
   else setAudio({ [k]: Number(el.value) });
@@ -1484,7 +1485,7 @@ function pickBook(f: FactionId, b: SpellbookId) {
   // the chosen card flies into the faction's Spellbook pips, then the choice is sent
   const card = (document.activeElement as HTMLElement | null)?.closest('.bookCard') as HTMLElement | null;
   const pip = document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips`);
-  if (card && pip && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  if (card && pip && !reduced.matches) {
     const a = card.getBoundingClientRect(), t = pip.getBoundingClientRect(), c = card.cloneNode(true) as HTMLElement;
     c.className = 'bookCard flying'; Object.assign(c.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
     document.body.append(c);
@@ -1601,16 +1602,15 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
     return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt="">${S.gates.some((g) => g.controller === u.id) ? '<i class="onGate" title="Controls the Gate here"></i>' : ''}</button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
   }).join('');
   const dice = roll ? (k === 'A' ? roll.attack : roll.defense) : null;
-  const base = 0;
+  const base = 0, rows = units.length <= 7 ? 1 : units.length <= 14 ? 2 : 3, per = Math.ceil(units.length / rows), wide = Math.min(134, Math.floor((612 - (per - 1) * 6) / Math.max(1, per))), size = `--w:${wide}px;--h:${Math.min(rows === 1 ? 150 : rows === 2 ? 92 : 62, Math.round(wide * 1.12))}px;--per:${per}`; // cards grow to fill their half
   const count = dice ? dice.length : combatOf(S, f, w.area, foe, w.exempt, b?.absorb);
   const hits = (r: string) => dice!.filter((d) => result(d) === r).length;
   const score = dice
     ? `<div class="pool ${p ? 'settled' : ''}">${dice.map((d, i) => die(d, i, base)).join('') || '<span class="muted">No Combat dice</span>'}</div><p class="score ${p ? '' : 'late'}" style="--d:${base + Math.min(11, dice.length) * 38 + 850}ms">deals ${medal('kill')}<b>${hits('kill')}</b> ${hits('kill') === 1 ? 'Kill' : 'Kills'} ${medal('pain')}<b>${hits('pain')}</b> ${hits('pain') === 1 ? 'Pain' : 'Pains'}</p>`
     : `<p class="score">rolls <b>${count}</b> ${count === 1 ? 'die' : 'dice'}, about ${(count / 6).toFixed(1)} Kills and ${(count / 3).toFixed(1)} Pains</p>`;
-  const n = units.length, size = n <= 6 ? 'big' : n <= 12 ? 'mid' : 'tiny';
   return `<section class="ws ${k === 'A' ? 'att' : 'def'} ${act === f ? 'mine' : ''}" style="--c:${C(f)};--p:${P(f)}">
     <header>${seal(f)}<div><small>${k === 'A' ? 'Attacker' : 'Defender'}</small><b>${FACTIONS[f].name}</b></div></header>${score}
-    <div class="wus ${size}">${cards || '<span class="muted">No Units left</span>'}</div></section>`;
+    <div class="wus" style="${size}">${cards || '<span class="muted">No Units left</span>'}</div></section>`;
 }
 
 /** The bar at the foot of the war table: who decides, what, and the buttons to do it. */
