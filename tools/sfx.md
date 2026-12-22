@@ -23,7 +23,7 @@ Trim each to the moment (ffmpeg `-ss/-t`, short fades) and keep one-shots under 
 | move | d41aefbc-6feb-495c-9fbf-f0607df8e648 | Marching, Small Group, Armor | 0-1.5 s |
 | doom | 8466b766-60b6-4f8b-8725-1f7aff917d34 | Grandfather Clock Chime, Church, Dark | 0-4 s |
 | ritual | e0fd93e5-808e-4e65-bb81-fcb5c9931a54 | Stinger, Dark Cinematic Choir, Drum Roll 01 | full |
-| book | 1f102216-9c1e-4036-a692-60d57cd8fc03 | Book Page Turn | 0-1.2 s |
+| book | f138f23f-9c86-4748-b820-35d9b10b0a32 | Paper, Handle, Sliding Hand Across, Gentle Movement, Close | 0.02-0.87 s, long fade, highs softened, kept quiet |
 | turn | 2f0a40ab-f23a-4927-a911-1d70459d52e7 | Boom, Cinematic, Deep | full |
 | whisper | 9179e59c-78e3-4a0a-9a9a-a152192b94ba | Whisper, Ghostly, Evil, Haunted Ship 03 | 0-2 s |
 | submerge | dd37de2f-bd8a-4c84-9a58-868f8dcf8426 | Underwater, Submerge, Bubbles | 0-3 s |

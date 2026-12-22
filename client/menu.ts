@@ -28,6 +28,7 @@ export interface MenuCtx {
   on: (fn: () => void) => string; render: () => void;
   C: (f: FactionId) => string; P: (f: FactionId) => string;
   tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
+  side: boolean; setSide: (on: boolean) => void; facing: 'action' | 'camera'; setFacing: (v: 'action' | 'camera') => void; models: (f?: FactionId) => void;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
   resume: () => void; tutorial: () => void; priestLesson: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
   begin: () => void; host: () => void; join: (text: string) => void;
@@ -55,7 +56,7 @@ export function menuPage(x: MenuCtx): string {
 function main(x: MenuCtx) {
   const taught = !!flag('cw-tutorial-done');
   const item = (label: string, desc: string, fn: () => void, cls = '') => `<button class="mi2 ${cls}" data-desc="${desc}" ${x.on(fn)}><span>${label}</span></button>`;
-  const lesson = item('Tutorial', taught ? 'Play the guided first game again. About 8 minutes.' : 'New here? Learn by playing a short guided game. About 8 minutes.', x.tutorial, taught ? '' : 'fresh');
+  const lesson = item('Tutorial', taught ? 'Play the guided first game again. About 12 minutes.' : 'New here? Learn by playing a short guided game. About 12 minutes.', x.tutorial, taught ? '' : 'fresh');
   return `<div class="mm">
     <nav class="mmNav" aria-label="Main menu">
       ${x.hasSave ? item('Continue', 'Return to your saved game.', x.resume) : ''}
@@ -63,7 +64,7 @@ function main(x: MenuCtx) {
       ${taught ? '' : lesson}
       ${item('Versus Bots', 'Play against one to three computer factions, or share this screen with friends.', () => go('solo', x.render))}
       ${item('Online Play', 'Host a private table and send your friends the link.', () => go('online', x.render))}
-      ${item('Factions', 'Meet the seven factions and find the one that suits you.', () => go('factions', x.render))}
+      ${item('Factions', 'Meet the seven factions, and look at every model up close.', () => go('factions', x.render))}
       ${taught ? lesson : ''}
       ${item('High Priest Lesson', 'Know the game already? Learn the optional High Priest in about 2 minutes.', x.priestLesson, 'sub')}
       ${item('Rulebook', 'Every rule, Spellbook and common question, searchable.', x.rulebook)}
@@ -139,7 +140,7 @@ function factions(x: MenuCtx) {
       <dl class="meters">${g.meters.map(([k, v]) => `<dt>${k}</dt><dd aria-label="${v} of 5">${Array.from({ length: 5 }, (_, i) => `<i class="${i < v ? 'f' : ''}"></i>`).join('')}</dd>`).join('')}</dl>
       <dl class="plan">${g.plan.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
       <p class="likes"><b>You will like it if you enjoy</b> ${g.likes.charAt(0).toLowerCase() + g.likes.slice(1)}.</p>
-      <button class="wax" ${x.on(() => { claim(f); go('solo', x.render); })}>Play ${d.name}</button></section>
+      <button class="wax" ${x.on(() => { claim(f); go('solo', x.render); })}>Play ${d.name}</button><button class="plaque" ${x.on(() => x.models(f))}>View the models</button></section>
     <section class="facData"><div class="facAbility"><p>${fmt(ft.ability)}</p></div>${seg(x, menu.tab, [['units', 'Units'], ['books', 'Spellbooks'], ['reqs', 'How to earn them']], (v) => { menu.tab = v; }, 'Faction details')}
       <div class="facBody" tabindex="0">${body}</div></section></div>`;
 }
@@ -157,7 +158,7 @@ function options(x: MenuCtx) {
       <div class="oRow"><span>Bot speed</span>${seg(x, x.botSpeed, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], (v) => { x.botSpeed = v; store('cw-bot-speed', v); }, 'Bot speed')}</div>
       <div class="oRow"><span>Tips in bot games</span>${seg(x, x.tips ? 'on' : 'off', [['on', 'On'], ['off', 'Off']], (v) => x.setTips(v === 'on'), 'Tips')}</div>
       <label class="oRow"><span>Wait for a click between turns<small>Hides the table while friends swap seats</small></span><input type="checkbox" data-set="handoff" ${x.handoff === 'click' ? 'checked' : ''}></label>
-      <h3>Display</h3><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
+      <h3>Display</h3><div class="oRow"><span>Faction boards</span>${seg(x, x.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => x.setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, x.facing, [['action', 'March and enemy'], ['camera', 'Always you']], (v) => x.setFacing(v), 'Models face')}</div><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
       <h3>Controls</h3><dl class="keys"><dt>W A S D</dt><dd>Pan the map</dd><dt>Tab</dt><dd>Next army</dd><dt>1 to 9</dt><dd>Take an Action</dd><dt>Space</dt><dd>End turn</dd><dt>F1</dt><dd>Rulebook</dd><dt>Esc</dt><dd>Back, or pause</dd></dl></section></div></div>`;
 }
 

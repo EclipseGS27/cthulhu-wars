@@ -273,19 +273,21 @@ export function combatOf(s: GameState, fid: FactionId, area: AreaId, opponent: F
 function gatherPower(s: GameState) {
   const abandoned = s.gates.filter((g) => !g.controller).length + (s.slumber && !s.slumber.controller ? 1 : 0);
   s.decay = 0;
+  s.gathered = { turn: s.turn, done: false, rows: {} };
   for (const fid of s.seats) {
-    const f = F(s, fid);
-    let p = mapUnits(s, fid).filter((u) => kind(u) === 'cultist').length + (fid === 'SL' && s.slumber?.controller ? 1 : 0) + 2 * gateCount(s, fid) + abandoned;
-    if (f.hibernating) { p += f.power; log(s, `Hibernate: ${FACTIONS[fid].name} keeps ${f.power} Power`); } f.hibernating = false;
+    const f = F(s, fid), rows: [string, number][] = [];
+    const from = (what: string, n: number) => { if (n) rows.push([what, n]); return n; };
+    let p = from('Cultists', mapUnits(s, fid).filter((u) => kind(u) === 'cultist').length + (fid === 'SL' && s.slumber?.controller ? 1 : 0)) + from('Gates', 2 * gateCount(s, fid)) + from('Abandoned Gates', abandoned);
+    if (f.hibernating) { p += from('Hibernate', f.power); log(s, `Hibernate: ${FACTIONS[fid].name} keeps ${f.power} Power`); } f.hibernating = false;
     const captives = Object.values(s.units).filter((u) => u.loc === 'captured' && u.capturedBy === fid);
     for (const c of captives) placeUnit(s, c, 'pool');
-    p += captives.length;
-    if (has(s, fid, 'RedSign')) p += mapUnits(s, fid).filter((u) => u.type === 'DarkYoung').length;
-    if (hasAbility(s, fid, 'YS')) p += s.desecrated.filter((a) => unitsIn(s, a, fid).length > 0).length; // Feast
+    p += from('Captives', captives.length);
+    if (has(s, fid, 'RedSign')) p += from('Red Sign', mapUnits(s, fid).filter((u) => u.type === 'DarkYoung').length);
+    if (hasAbility(s, fid, 'YS')) p += from('Feast', s.desecrated.filter((a) => unitsIn(s, a, fid).length > 0).length); // Feast
     if (has(s, fid, 'YhaNthlei') && gooInPlay(s, fid).some((u) => u.type === 'Cthulhu')) {
-      p += s.gates.filter((g) => AREAS[g.area].ocean && g.controller && s.units[g.controller].faction !== fid).length + (yogAt(s) && AREAS[yogAt(s)!.loc as AreaId].ocean ? 1 : 0);
+      p += from("Y'ha Nthlei", s.gates.filter((g) => AREAS[g.area].ocean && g.controller && s.units[g.controller].faction !== fid).length + (yogAt(s) && AREAS[yogAt(s)!.loc as AreaId].ocean ? 1 : 0));
     }
-    f.power = p;
+    f.power = p; s.gathered.rows[fid] = rows;
   }
   // Unspeakable Oath may be used in this Phase, before the Minimum Power Rule and the First Player are settled
   s.phase = 'first';
@@ -296,7 +298,12 @@ function gatherPower(s: GameState) {
 function finishGather(s: GameState) {
   delete s.gather;
   const max = Math.max(...s.seats.map((x) => F(s, x).power));
-  for (const fid of s.seats) F(s, fid).power = Math.max(F(s, fid).power, Math.ceil(max / 2));
+  for (const fid of s.seats) {
+    const f = F(s, fid), rows = s.gathered?.rows[fid], oath = f.power - (rows?.reduce((a, [, n]) => a + n, 0) ?? f.power), least = Math.ceil(max / 2);
+    if (oath > 0) rows!.push(['Unspeakable Oath', oath]);
+    if (f.power < least) { rows?.push(['Minimum Power', least - f.power]); f.power = least; }
+  }
+  if (s.gathered) s.gathered.done = true;
   log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${FACTIONS[x].name} ${F(s, x).power}`).join(', ')}`);
   // Dragon Ascending may be used at any time; this is the moment it can also win the First Player token
   if (s.seats.includes('OW') && unspent(s, 'OW', 'DragonAscending') && s.seats.some((x) => F(s, x).power > F(s, 'OW').power)) { s.deciding = true; push(s, { kind: 'ascend', faction: 'OW' }); return; }
@@ -325,7 +332,8 @@ function startDoom(s: GameState) {
   if (s.turn === 1) { startAction(s); return; }
   s.phase = 'doom';
   if (s.first === 'WW') s.events.push({ faction: 'WW', req: 'WW_First' });
-  if (!duel(s)) for (const fid of s.seats) F(s, fid).doom += gateCount(s, fid); // two players: no Doom for merely holding Gates
+  s.scored = { turn: s.turn, gates: {} };
+  if (!duel(s)) for (const fid of s.seats) F(s, fid).doom += s.scored.gates[fid] = gateCount(s, fid); // two players: no Doom for merely holding Gates
   s.doomRitualQueue = order(s);
   s.doomSpecialsDone = false;
 }
@@ -471,14 +479,16 @@ export const summonCost = (s: GameState, fid: FactionId, t: UnitType) =>
   : Math.max(0, UNIT_DEFS[t].cost - (has(s, fid, 'ThousandYoung') && gooInPlay(s, fid).some((u) => u.type === 'ShubNiggurath') ? 1 : 0));
 
 /** Six Spellbooks allow Unlimited Battle; with two players, either player's six unlock it for both. */
-const unlimitedBattle = (s: GameState, fid: FactionId) => F(s, fid).spellbooks.length === 6 || (duel(s) && s.seats.some((x) => F(s, x).spellbooks.length === 6));
+export const unlimitedBattle = (s: GameState, fid: FactionId) => F(s, fid).spellbooks.length === 6 || (duel(s) && s.seats.some((x) => F(s, x).spellbooks.length === 6));
 
 /** Nothing on the map and no Cultist to Recruit: no Action is possible at all. */
 export const stranded = (s: GameState, fid: FactionId) => !mapUnits(s, fid).length && !unitsOf(s, fid).some((u) => u.loc === 'submerged' || (u.loc === 'pool' && kind(u) === 'cultist'));
 
 function turnShouldEnd(s: GameState): boolean {
   const fid = s.current!, f = F(s, fid), ts = s.turnState;
-  if (ts.ended || f.hibernating || f.power <= 0) return true;
+  if (ts.ended) return true;
+  if (s.opts?.manual && ts.acted) return false; // the player looks it over and ends the turn, or takes it back
+  if (f.hibernating || f.power <= 0) return true;
   if (!ts.mainDone) return false;
   // main action done: hold the turn open only if an Unlimited Action is meaningfully available
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
@@ -770,7 +780,8 @@ function performRitual(s: GameState, fid: FactionId, descend = false) {
 
 function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false) {
   const f = F(s, fid), ts = s.turnState;
-  need(f.power > 0 || nexus, 'no Power');
+  need(f.power > 0 || nexus || cmd.type === 'endTurn', 'no Power left: end your turn');
+  need(!f.hibernating || cmd.type === 'endTurn', 'Hibernate: no more Actions this Phase');
   const main = () => { need(!ts.mainDone, 'you already took your Action'); ts.mainDone = true; ts.acted = true; };
   /** ends: the Areas this Action finishes in or acts upon, for Ice Age. */
   const pay = (n: number, ...ends: string[]) => { const ice = iceTax(s, fid, ends), t = n + ice; need(f.power >= t, `needs ${t} Power${ice ? ' (1 of it for the Ice Age)' : ''}`); f.power -= t; };
