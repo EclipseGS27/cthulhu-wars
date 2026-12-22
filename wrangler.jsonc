@@ -1,6 +1,6 @@
-// The hosted game: server/worker.js plus the built client. Cloudflare runs "npm run host" and then "npx wrangler deploy" on every push to main.
+// The hosted game: server/worker.js plus the built client. Cloudflare runs "npm run build" and then "npx wrangler deploy" on every push to main.
 {
-  "name": "old-ones-table",
+  "name": "cthulhu-wars",
   "main": "server/worker.js",
   "compatibility_date": "2026-06-01",
   "assets": { "directory": "host/client", "binding": "ASSETS", "not_found_handling": "none" },

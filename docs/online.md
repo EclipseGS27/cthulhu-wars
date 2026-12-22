@@ -12,9 +12,9 @@ Reopen the link in the same browser to rejoin. The link holds the table's id, ne
 
 ## Hosting
 
-**Cloudflare, free plan (the main home).** `wrangler.jsonc` describes the site. In the Cloudflare dashboard: Workers & Pages, Create application, Import a repository, choose `cthulhu-wars`, name it `old-ones-table`, build command `npm run host`, deploy command `npx wrangler deploy`. After that every push to `main` updates the site. Visitors need no account. Put the site's address in `client/links.ts`.
+**Cloudflare, free plan (the main home).** `wrangler.jsonc` describes the site. In the Cloudflare dashboard: Workers & Pages, Create application, Import a repository, choose `cthulhu-wars`, name it `cthulhu-wars` (it must match `wrangler.jsonc`), build command `npm run build`, deploy command `npx wrangler deploy`. After that every push to `main` updates the site. Visitors need no account. Put the site's address in `client/links.ts`.
 
-**Higgsfield (spare).** https://old-ones-table.higgsfield.app runs the same game, but Higgsfield asks every visitor to sign in first. To update it: `npm run host`, copy `host/worker.js` to `app/src/worker.js` and `host/client/` to `app/public/` in the site's repository, push, and deploy with the Higgsfield website tools.
+**Higgsfield (spare).** https://old-ones-table.higgsfield.app runs the same game, but Higgsfield asks every visitor to sign in first. To update it: `npm run build`, copy `host/worker.js` to `app/src/worker.js` and `host/client/` to `app/public/` in the site's repository, push, and deploy with the Higgsfield website tools.
 
 No file may exceed 25 MB on either. The site asks search engines to stay away. The board scans and battle music are for private play, so do not list it publicly.
 
