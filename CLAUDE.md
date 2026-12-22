@@ -9,6 +9,7 @@ George's fan digital version of the board game, played in a browser. TypeScript 
 - Never generate sound effects. Find recorded ones through a connected sound library or online, check the licence, and list them in `tools/sfx.md`.
 - Don't use Tripo for animations. Animate by hand in code. Read `docs/animation-and-vfx.md` first.
 - "Incantation" by Scott Buckley must stay credited in the menu and the README.
+- Panels, buttons and frames use the painted art in `client/public/hud/ui` (frame, plaque, leather, socket, buttons). No plain coloured boxes. New art must match that style.
 - Only start helper agents when George asks for them.
 - Keep replies short and direct. No filler, no em dashes.
 

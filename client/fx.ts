@@ -1,9 +1,9 @@
 // Moments: reads the difference between two game states and plays sound, title cards and camera moves.
-import { FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
+import { bookName, FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
 import { play, sting, duck } from './audio';
-import { ember, burst } from './juice';
+import { burst } from './juice';
 
 export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; omen?: (kind: 'ice' | 'curse' | 'beyond', a: AreaId, from?: AreaId) => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
@@ -68,7 +68,8 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     play('book');
     const b = newBooks[0];
     setTimeout(() => burst(st.pip(b.f)), 350);
-    titleCard(b.x.replace(/([a-z])([A-Z])/g, '$1 $2'), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
+    if (cur.f[b.f].spellbooks.length === 6) { sting(b.f, .9); titleCard(`${FACTIONS[b.f].name} has all six Spellbooks`, 'It can now win the game, and its Battles are Unlimited', FACTIONS[b.f].color, 'big'); return; }
+    titleCard(bookName(b.x), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
     return;
   }
   // the new factions' own powers show on the board
@@ -89,16 +90,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   else if (moved) sound = 'move';
   else if (removed) sound = 'kill';
   if (cur.phase === 'doom' && prev.phase !== 'doom') {
-    // Doom phase: an ember flies from every controlled Gate to its faction's marker on the Altar
-    titleCard('Doom Phase', `Turn ${cur.turn}`, '#a3242b');
-    play('doom'); duck(-4, 2400);
-    let step = 0;
-    for (const f of cur.seats) {
-      const gates = cur.gates.filter((g) => g.controller && cur.units[g.controller].faction === f);
-      gates.slice(0, 10).forEach((g, i) => { const p = st.gateAt(g.area); ember(p.x, p.y, st.marker(f), FACTIONS[f].color, 900 + i * 120 + step * 300, () => play('click', 0.5, p.x, 1 + 0.05 * i)); });
-      if (gates.length) step++;
-    }
-    return;
+    return; // phases.ts has just shown the scoring
   }
   else if (cur.turn !== prev.turn) sound = 'turn';
   if (sound) play(sound);

@@ -18,8 +18,8 @@ import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
 import { seal } from './seals';
-import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, stranded, summonCost, unspent, type Command } from '../src/engine/engine';
-import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
+import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, stranded, summonCost, unlimitedBattle, unspent, type Command } from '../src/engine/engine';
+import { bookName, FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
@@ -27,6 +27,9 @@ import { AID } from './aid';
 import './menu.css';
 import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
+import { markTerms, termHtml } from './terms';
+import { PHASES, phaseCards, rail } from './phases';
+import { openViewer } from './viewer';
 import { type Course, Tutorial, type View } from './tutorial';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
@@ -49,7 +52,7 @@ type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => voi
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  menu: false, showOff: false, turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  menu: false, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
@@ -65,7 +68,7 @@ const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], a
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
-let revision = -1, me: FactionId | undefined, sending = false, polling = false;
+let revision = -1, me: FactionId | undefined, sending = false, polling = false, canUndo = 0;
 const token = localStorage.getItem('cw-seat') || crypto.randomUUID().replaceAll('-', '');
 localStorage.setItem('cw-seat', token);
 const lobby = document.createElement('dialog');
@@ -131,11 +134,11 @@ async function syncRoom(action: string, extra = {}) {
     }
     localStorage.setItem('cw-last-table',room);
     const consecutive = revision + 1 === data.revision;
-    revision = data.revision; me = data.me;
+    revision = data.revision; me = data.me; canUndo = data.undo ?? 0; if (data.left !== undefined) clockEnds = performance.now() + data.left; else clockEnds = 0;
     if (!data.state) { showSeats(data.seats,data.taken); return; }
     lobby.close();
     if (!s || !consecutive || !data.event) {
-      s = data.state; history = []; resetUi(); ui.sel = null; render(); afterChange(null,s!);
+      const same = s && consecutive; s = data.state; history = []; resetUi(); if (!same) ui.sel = null; scene.rites = !same; render(); scene.rites = true; afterChange(null,s!);
     } else {
       if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog.folio[open]:has(section .wax)')?.close(); // an order sheet is about the old position; rulebook and ledgers stay open
       acceptState(data.state,data.event.f,data.event.cmd);
@@ -196,6 +199,18 @@ function send(f: FactionId, cmd: Command) {
   if (!r.ok) { ui.err = r.error; play('error'); return render(); }
   acceptState(r.state, f, cmd);
 }
+
+// ---------------------------------------------------------------- The Thousand Forms: one minute to agree
+let clockEnds = 0, clockFor = '';
+setInterval(() => {
+  const p = s && activePrompt(s); if (!s || p?.kind !== 'pledge') { clockFor = ''; if (!room) clockEnds = 0; return; }
+  if (!room) { const key = `${s.turn}:${s.log.length - Object.keys(s.pledges!.offers).length}:${p.roll}`.split(':')[0] + p.roll; if (clockFor !== key) { clockFor = key; clockEnds = performance.now() + 60000; } }
+  if (!clockEnds) return; const left = Math.max(0, Math.ceil((clockEnds - performance.now()) / 1000)), el = document.querySelector<HTMLElement>('[data-clock]');
+  if (el) { el.textContent = `0:${String(Math.min(59, left)).padStart(2, '0')}`; el.classList.toggle('late', left <= 10); if (left <= 10 && left && el.dataset.at !== String(left)) { el.dataset.at = String(left); play('click', .6); } }
+  if (left > 0) return;
+  if (room) { if (performance.now() - clockEnds > 700) { clockEnds = performance.now() + 2500; void syncRoom('late'); } } // whoever notices first tells the table
+  else if (!isBot(p.faction)) { play('error'); send(p.faction, { type: 'pledge', amount: 0 }); }
+}, 250);
 let riseTimer = 0;
 function acceptState(state: GameState, f: FactionId, cmd: Command) {
   const next = activePrompt(state);
@@ -205,9 +220,13 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
   resetUi(); if (!room) save();
   const current = s;
   const finish = () => {
-    render();
-    moments(prev, current, stageHooks);
-    afterChange(prev, current);
+    const cards = phaseCards(prev, current, { C, spot: (a) => scene.screenOf(a) });
+    const last = () => { document.body.classList.remove('phasing'); render(); moments(prev, current, stageHooks); afterChange(prev, current); };
+    if (!cards.length) return last();
+    // the turn's phases play out over the board, one card at a time, before anyone has to decide anything
+    render(); document.body.classList.add('phasing');
+    const next = () => { const c = cards.shift(); if (!c || s !== current) return last(); reveal(c.html, tutor ? 3.6e6 : c.ms, next, 'phase'); c.run(document.querySelector<HTMLElement>('dialog.reveal.phase')!); };
+    next();
   };
   if (cmd.type === 'awaken') { // let the god rise before the Spellbook card covers the table
     clearTimeout(riseTimer); document.body.dataset.rise = '1';
@@ -219,9 +238,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
     // the dice tumble inside the war table, over the armies as they stood when the dice were thrown
     document.body.classList.add('battle', 'rolling');
     if (ui.staged !== roll.area) { ui.staged = roll.area; scene.stage(roll.area); }
-    const fight = scene.clash(roll.area, [roll.attacker, roll.defender]);
-    rollSound(roll.attack.length, 0, -.25); rollSound(roll.defense.length, rollDelay(roll), .25);
-    return reveal(warTable(null, { S: current.battle ? current : prev, area: roll.area, A: roll.attacker, D: roll.defender, exempt: (current.battle ?? prev.battle)?.exempt ?? [] }, roll), Math.max(rollDelay(roll) * 2 + 1900, Math.min(4600, fight)), finish, 'warRoll');
+    return rollStage(prev, current, roll, finish);
   }
   if (cmd.type === 'desecrate' && current.lastDesecrate) {
     const { area, roll, target, success } = current.lastDesecrate;
@@ -244,6 +261,53 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
       ${FACTIONS[f].name} · ${AREAS[cmd.area].name}`, 1050, finish);
   }
   finish();
+}
+
+/** Each side throws its own dice. Then the war table drops out of the way and the armies strike, one after the other. */
+function rollStage(prev: GameState, current: GameState, roll: Roll, finish: () => void) {
+  const before = prev.battle?.rolls, same = (x?: number[], y?: number[]) => !!x && !!y && String(x) === String(y);
+  const w: War = { S: current.battle ? current : prev, area: roll.area, A: roll.attacker, D: roll.defender, exempt: (current.battle ?? prev.battle)?.exempt ?? [] };
+  reveal(warTable(null, w, roll), 3.6e6, finish, 'warRoll');
+  const d = document.querySelector<HTMLDialogElement>('dialog.reveal.warRoll')!; let fighting = false, timer = 0;
+  const wait = (ms: number, fn: () => void) => { timer = window.setTimeout(() => { if (d.isConnected) fn(); }, ms); };
+  d.onclick = () => { if (fighting) d.close(); }; d.oncancel = (e) => { if (!fighting) e.preventDefault(); };
+  d.addEventListener('close', () => clearTimeout(timer));
+  const sides = (['A', 'D'] as const).map((k) => {
+    const f = k === 'A' ? roll.attacker : roll.defender, dice = k === 'A' ? roll.attack : roll.defense, el = d.querySelector<HTMLElement>(k === 'A' ? '.ws.att' : '.ws.def')!, pool = el.querySelector<HTMLElement>('.pool')!, score = el.querySelector<HTMLElement>('.score')!;
+    return { k, f, dice, el, pool, score, html: pool.innerHTML, words: score.innerHTML, done: !dice.length || same(before?.[k], dice), human: room ? me === f : !isBot(f) };
+  });
+  const redo = sides.some((x) => x.done && x.dice.length); // Channel Power: only the changed dice are thrown again
+  for (const x of sides) if (!x.done) {
+    x.pool.innerHTML = x.dice.map(() => '<span class="well blank"></span>').join(''); x.score.classList.remove('late');
+    x.score.innerHTML = x.human ? `<button class="wax red rollBtn">Roll ${x.dice.length === 1 ? 'your die' : `your ${x.dice.length} dice`}</button>` : `${FACTIONS[x.f].name} picks up ${x.dice.length === 1 ? 'a die' : `${x.dice.length} dice`}…`;
+    x.score.querySelector('button')?.addEventListener('click', (e) => { e.stopPropagation(); cast(x); });
+  }
+  const quiet = d.querySelector<HTMLElement>('footer p')!, say = (t: string) => { quiet.innerHTML = t; };
+  const ask = () => {
+    const left = sides.filter((x) => !x.done); if (!left.length) return wait(redo ? 1500 : 1900, fight);
+    const mine = left.find((x) => x.human); say(mine ? `<b style="color:${C(mine.f)}">${FACTIONS[mine.f].name}</b>, throw your dice · 6 is a Kill, 4 or 5 a Pain, 1 to 3 a Miss` : '6 is a Kill, 4 or 5 a Pain, 1 to 3 a Miss');
+    d.querySelector<HTMLElement>('.rollBtn')?.focus();
+    const bot = left.find((x) => !x.human); if (bot && (bot.k === 'A' || !left.some((x) => x.k === 'A'))) wait(tutor ? 1500 : 1000, () => cast(bot));
+  };
+  const cast = (x: (typeof sides)[number]) => {
+    if (x.done) return; x.done = true; clearTimeout(timer); x.pool.innerHTML = x.html; x.score.innerHTML = x.words; x.score.classList.add('late');
+    x.score.style.setProperty('--d', `${Math.min(11, x.dice.length) * 38 + 850}ms`); rollSound(x.dice.length, 0, x.k === 'A' ? -.25 : .25); wait(Math.min(11, x.dice.length) * 38 + 1050, ask);
+  };
+  const fight = () => {
+    if (redo) return d.close();
+    fighting = true; d.classList.add('fighting'); document.body.classList.add('fighting');
+    d.addEventListener('close', () => document.body.classList.remove('fighting'));
+    const line = document.createElement('p'); line.className = 'clashLine'; d.append(line);
+    const turn = (i: number) => {
+      if (i > 1) return wait(350, () => d.close()); const f = sides[i].f, n = (r: string) => sides[i].dice.filter((v) => result(v) === r).length;
+      line.style.setProperty('--c', C(f)); line.innerHTML = `${seal(f)}<b>${FACTIONS[f].name} strikes</b><span>${pl(n('kill'), 'Kill')} · ${pl(n('pain'), 'Pain')}</span><small>Click to skip</small>`;
+      line.classList.remove('in'); void line.offsetWidth; line.classList.add('in');
+      wait(Math.min(3800, scene.clash(roll.area, [roll.attacker, roll.defender], f)) + 250, () => turn(i + 1));
+    };
+    wait(450, () => turn(0));
+  };
+  d.addEventListener('keydown', (e) => { if (e.key !== ' ' && e.key !== 'Enter') return; e.preventDefault(); if (fighting) d.close(); else d.querySelector<HTMLElement>('.rollBtn')?.click(); });
+  ask();
 }
 
 // Commit the command once. Keep the old controls inert until the result is visible.
@@ -280,7 +344,7 @@ function zoneOf(id: string) {
 function paint(id: string, build: () => string) {
   const z = zoneOf(id), prev = cur; cur = z; z.h = []; z.tips = [];
   const html = build(); cur = prev;
-  if (html !== z.html) { z.el.innerHTML = html; z.html = html; z.el.classList.toggle('empty', !html); juice(z.el); }
+  if (html !== z.html) { z.el.innerHTML = html; z.html = html; z.el.classList.toggle('empty', !html); juice(z.el); if (['reqs', 'overlay', 'orders'].includes(id)) markTerms(z.el); }
 }
 const on = (fn: () => void) => `data-h="${cur!.el.id}|${cur!.h.push(fn) - 1}"`;
 const hold = (fn: () => void, ms: number) => `data-hold="${cur!.el.id}|${cur!.h.push(fn) - 1}" style="--hold:${ms}ms"`;
@@ -305,10 +369,11 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) document.addEve
 // Rite tooltips: full card text and outcome preview above the hovered control.
 const rite = document.createElement('div'); rite.id = 'rite'; document.body.append(rite);
 document.addEventListener('pointerover', (e) => {
-  const el = (e.target as HTMLElement).closest('[data-tip]') as HTMLElement | null;
+  const el = (e.target as HTMLElement).closest('[data-term], [data-tip]') as HTMLElement | null;
   if (!el || document.querySelector('.replayTray')) { rite.classList.remove('show'); return; }
   if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
-  const { z, i } = zoneFor(el.dataset.tip!); const html = z?.tips[i]; if (!html) return;
+  const html = el.dataset.term ? termHtml(el.dataset.term) : (() => { const { z, i } = zoneFor(el.dataset.tip!); return z?.tips[i]; })(); if (!html) return;
+  const host = el.closest('dialog') ?? document.body; if (rite.parentElement !== host) host.append(rite); // a tooltip outside an open dialog would sit under it
   rite.innerHTML = html; rite.scrollTop = 0; rite.classList.add('show');
   const r = el.getBoundingClientRect(), w = rite.offsetWidth, h = rite.offsetHeight;
   const beside = r.top < h + 20 && innerHeight - r.bottom < h + 20;
@@ -322,6 +387,8 @@ document.addEventListener('pointerover', (e) => {
   rite.style.top = `${above ? r.top - h - 12 : Math.min(innerHeight - h - 8, r.bottom + 12)}px`;
 });
 
+document.addEventListener('contextmenu', (e) => { if (!(e.target as HTMLElement).closest('input, textarea')) e.preventDefault(); }); // the right button turns the camera
+document.addEventListener('dragstart', (e) => e.preventDefault());
 document.addEventListener('wheel', e => {
   if (rite.classList.contains('show') && rite.scrollHeight > rite.clientHeight) {
     e.preventDefault();
@@ -393,8 +460,7 @@ scene.onUnit = (id) => {
   if (waitingOn(p)) return false;
   if (p?.kind === 'assign' && s.battle && u.loc === s.battle.area) {
     const owner = p.side === 'A' ? s.battle.attacker : s.battle.defender;
-    if (u.faction !== owner) return false;
-    cycleLoss(u); return true;
+    return u.faction === owner; // losses are chosen on the war table
   }
   if (ui.aim) return false;
   if (acting(p) && u.faction === p.faction && isArea(u.loc) && (p.kind === 'action' || u.loc === p.area) &&
@@ -427,7 +493,7 @@ scene.onRite = (beat, type, f, a) => {
 const skipRite = (e: Event) => { if (scene.summoning && performance.now() - riteAt > 500) { e.preventDefault(); e.stopPropagation(); scene.skipRite(); holdCards(1100); } };
 addEventListener('pointerdown', skipRite, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key)) skipRite(e); }, true);
 const stageHooks = {
-  flyTo: (a: AreaId, z?: number) => scene.flyTo(a, z),
+  flyTo: (a: AreaId, z?: number) => { if (!ui.side) scene.flyTo(a, z); }, // the framing beside the boards already shows every Area
   punch: () => scene.fovPunch(),
   gateAt: (a: AreaId) => scene.screenOf(a),
   flare: (color: string) => scene.flare(color),
@@ -461,7 +527,7 @@ function highlights(): Map<string, string> {
   for (const a of targets()) h.set(a, '#6fd08c');
   for (const a of ui.aim ? ui.aim.areas : promptAreas(p)) if (a !== ui.sel || ui.aim) h.set(a, '#6fd08c');
   for (const m of ui.moves) h.set(m.to, '#c9aa6e');
-  if (p.kind === 'retreat' && s.battle) for (const a of retreatDests(p.side)) h.set(a, '#6fd08c');
+  if (p.kind === 'retreat' && s.battle) { const free = retreatDests(p.side); for (const a of M(s).adj[s.battle.area]) h.set(a, free.includes(a) ? '#6fd08c' : '#4a4a4a'); }
   if (p.kind === 'ghrothPlace') for (const a of M(s).areas) if (!h.has(a)) h.set(a, '#6fd08c55');
   if (s.battle) h.set(s.battle.area, '#e0614f');
   return h;
@@ -471,7 +537,8 @@ function clickArea(a: AreaId) {
   if (!s) return;
   const p = activePrompt(s);
   if (p?.kind === 'retreat' && s.battle) { // send every Pained Unit to the clicked Area
-    if (retreatDests(p.side).includes(a)) fleeTo(p.side, a);
+    if (retreatDests(p.side).includes(a)) return fleeTo(p.side, a);
+    const foe = p.side === 'A' ? s.battle.defender : s.battle.attacker; ui.err = M(s).adj[s.battle.area].includes(a) ? `${FACTIONS[foe].name} is in ${AREAS[a].name}. Retreat somewhere without them.` : `${AREAS[a].name} is not next to this Battle.`; play('error'); render();
     return;
   }
   if (ui.aim) { const aim = ui.aim; if (!aim.areas.includes(a)) { ui.err = 'Choose one of the glowing Areas, or press Esc.'; return render(); } ui.aim = null; return aim.go(a); }
@@ -499,8 +566,9 @@ function syncLabels() {
   for (const a of M(S).areas) {
     let el = labelEls.get(a);
     if (!el) { el = document.createElement('div'); el.dataset.area = a; labelLayer.append(el); labelEls.set(a, el); }
-    const show = ui.sel === a || tg.has(a) || S.battle?.area === a || dests.includes(a as AreaId) || ui.moves.some((m) => m.to === a);
-    const cls = ['rl', show ? 'show' : '', S.iceAge === a ? 'frozen' : '', ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : ''].join(' ');
+    const barred = p?.kind === 'retreat' && !!S.battle && M(S).adj[S.battle.area].includes(a) && !dests.includes(a);
+    const show = barred || ui.sel === a || tg.has(a) || S.battle?.area === a || dests.includes(a as AreaId) || ui.moves.some((m) => m.to === a);
+    const cls = ['rl', show ? 'show' : '', S.iceAge === a ? 'frozen' : '', ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : '', barred ? 'no' : ''].join(' ');
     const html = `${S.desecrated.includes(a) ? '<span class="ds"></span>' : ''}<span class="an">${AREAS[a].name}</span>`;
     if (el.className !== cls) el.className = cls;
     if (el.innerHTML !== html) el.innerHTML = html;
@@ -524,7 +592,7 @@ function render() {
   setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
-    for (const id of ['cartL', 'altar', 'cartR', 'sys', 'reqs', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
+    for (const id of ['cartL', 'altar', 'cartR', 'boards', 'sys', 'reqs', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
     document.body.className = `title pg-${menu.page}`;
     const x = menuCtx();
     paint('mback', () => backdrop(x)); paint('setup', () => menuPage(x)); afterMenuPaint(); syncLabels(); syncTutor(); coach(undefined); return;
@@ -534,11 +602,12 @@ function render() {
   const p = activePrompt(s);
   if (p?.kind === 'nexus' && !ui.aim) ui.sel = p.area;
   if (s.curse && p?.kind.startsWith('curse')) ui.sel = null;
-  document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : ''].join(' ');
-  const [left, right] = sides();
-  paint('cartL', () => carts(left, p));
-  paint('altar', altar);
-  paint('cartR', () => carts(right, p));
+  document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : '', ui.side ? 'side' : '', document.body.classList.contains('phasing') ? 'phasing' : ''].join(' ');
+  const [left, right] = sides(); scene.setSide(ui.side);
+  paint('cartL', () => ui.side ? '' : carts(left, p));
+  paint('altar', ui.side ? wideAltar : altar);
+  paint('cartR', () => ui.side ? '' : carts(right, p));
+  slide('boards', () => ui.side ? boards(p) : '');
   const waiting = waitingOn(p);
   paint('sys', () => sys() + (room && me ? `<div class="roomBar" style="--c:${C(me)}">You · ${FACTIONS[me].name} · ${waiting ? FACTIONS[waiting].name + ' deciding' : p?.kind === 'gameOver' ? 'Finished' : 'Your decision'} ${B('Invite',invite,'plaque sm')} ${B('Leave',leaveRoom,'plaque sm')}</div>` : ''));
   paint('reqs', () => reqPanel(p));
@@ -556,14 +625,14 @@ function render() {
 // ---------------------------------------------------------------- title
 
 function startLocal(seats: FactionId[], who: Partial<Record<FactionId, BotLevel>>) {
-  s = createGame(seats, Math.floor(Math.random() * 1e9), { highPriests: ui.priests, duel: seats.length === 2 }); bots = who; history = []; tutor = null;
+  s = createGame(seats, Math.floor(Math.random() * 1e9), { highPriests: ui.priests, duel: seats.length === 2, manual: true }); bots = who; history = []; tutor = null;
   Object.assign(ui, { handed: null, turnShown: 0, sel: null, staged: null }); resetUi(); markerPos.clear();
   save(); render(); scene.home_(); afterChange(null, s);
 }
 function menuCtx(): MenuCtx {
   const last = localStorage.getItem('cw-last-table');
   const x: MenuCtx = {
-    on, render, C, P, hasSave: hasSave(), web: tables, tips: tips.on, setTips, quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, roster: ui.setup, handoff: ui.handoff,
+    on, render, C, P, hasSave: hasSave(), web: tables, tips: tips.on, setTips, side: ui.side, setSide, facing: scene.facing, setFacing, models: (f) => showModels(f), quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, roster: ui.setup, handoff: ui.handoff,
     lastTable: last && /^[a-f0-9]{32}$/.test(last) ? last : null,
     get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
@@ -596,6 +665,7 @@ function toMenu(discard = false) {
 const view = (): View => ({ s: s!, sel: ui.sel, picked: ui.picked, moves: ui.moves });
 const tutEl = document.createElement('aside'); tutEl.id = 'tutor'; tutEl.setAttribute('aria-live', 'polite'); document.body.append(tutEl);
 const ringLayer = document.createElement('div'); ringLayer.id = 'rings'; document.body.append(ringLayer);
+const dim = document.createElement('div'); dim.id = 'tutDim'; ringLayer.before(dim);
 let tutHtml = '';
 function startTutorial(resume = false, course: Course = 'main') {
   const old = resume ? lesson() : null;
@@ -604,15 +674,15 @@ function startTutorial(resume = false, course: Course = 'main') {
 }
 function syncTutor() {
   document.body.classList.toggle('tutoring', !!tutor && !!s);
-  if (!tutor || !s) { if (tutHtml) { tutEl.innerHTML = tutHtml = ''; ringLayer.innerHTML = ''; } return; }
-  const t = tutor, st = t.step, v = view();
+  if (!tutor || !s) { if (tutHtml) { tutEl.innerHTML = tutHtml = ''; ringLayer.innerHTML = ''; dim.classList.remove('on'); } return; }
+  const t = tutor, v = view(), st = t.card(v);
   const html = `<div class="tHead"><span>${t.index + 1} of ${t.total}</span><button data-t="quit">Leave</button></div><div class="tBar"><i style="width:${(t.index + 1) / t.total * 100}%"></i></div>
-    ${t.shown ? `<h2>${st.title}</h2>${st.text}` : ''}
-    ${st.next && t.shown ? `<button class="wax" data-t="next">${st.next}</button>${t.last ? '<button class="plaque" data-t="done">Main menu</button>' : ''}${t.last && hasSave() ? '<p class="tNote">Playing on replaces your saved game.</p>' : ''}` : `<p class="tTodo">${t.todo(v)}</p>`}
+    ${st ? `<h2>${st.title}</h2>${st.text}` : ''}
+    ${st?.next ? `<button class="wax" data-t="next">${st.next}</button>${t.last && !t.why ? '<button class="plaque" data-t="done">Main menu</button>' : ''}${t.last && !t.why && hasSave() ? '<p class="tNote">Playing on replaces your saved game.</p>' : ''}` : `<p class="tTodo">${t.todo(v)}</p>`}
     ${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}`;
   if (html !== tutHtml) {
-    const fresh = !tutHtml.includes(`<h2>${st.title}</h2>`) && t.shown;
-    tutEl.innerHTML = tutHtml = html;
+    const fresh = !!st && !tutHtml.includes(`<h2>${st.title}</h2>`);
+    tutEl.innerHTML = tutHtml = html; markTerms(tutEl);
     if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
     if (t.last && t.course === 'main') try { localStorage.removeItem(LESSON); localStorage.setItem('cw-tutorial-done', '1'); } catch { /* ignore */ }
   }
@@ -620,18 +690,22 @@ function syncTutor() {
 tutEl.addEventListener('click', (e) => {
   const what = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t; if (!what || !tutor) return;
   if (what === 'quit' || what === 'done') return toMenu();
-  if (!tutor.last) { tutor.next(); save(); return render(); }
+  if (!tutor.last || tutor.why) { tutor.next(); save(); return render(); }
   tutor = null; save(); render(); // the lesson becomes an ordinary game against an easy bot
 });
 /** Gold rings follow whatever the current step points at, on the HUD or on the board. */
 function placeRings() {
   const spots = tutor && s && !document.querySelector('dialog[open]') && !cer.classList.contains('show') ? tutor.spots(view()) : [];
-  const boxes: { x: number; y: number; w: number; h: number; dot?: boolean }[] = [];
+  type Box = { x: number; y: number; w: number; h: number; dot?: boolean }; const boxes: Box[] = [], lit: Box[] = [];
   for (const q of spots) {
     if ('area' in q) { const p = scene.screenOf(q.area); boxes.push({ x: p.x - 46, y: p.y - 46, w: 92, h: 92, dot: true }); continue; }
     const el = document.querySelector(q.sel); if (!el?.checkVisibility({ visibilityProperty: true })) continue;
     const r = el.getBoundingClientRect(); if (r.width) boxes.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 });
+    const card = el.matches('.ws') ? null : el.closest('.decree, .war'); if (card) { const c = card.getBoundingClientRect(); lit.push({ x: c.left, y: c.top, w: c.width, h: c.height }); } // a button is no use without the text around it
   }
+  // everything but the thing being taught goes dark; the holes are cut out of one sheet
+  const W = innerWidth, H = innerHeight, holes = (lit.length ? lit.slice(0, 1) : boxes).map((b) => { const g = b.dot ? 60 : 0, x = b.x - g, y = b.y - g, w = b.w + g * 2, h = b.h + g * 2, r = b.dot ? w / 2 : 10; return `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}z`; }).join('');
+  dim.classList.toggle('on', !!holes); const cut = holes && `path(evenodd, "M0 0h${W}v${H}h${-W}z${holes}")`; if (cut && dim.dataset.cut !== cut) { dim.dataset.cut = cut; dim.style.clipPath = cut; }
   while (ringLayer.children.length > boxes.length) ringLayer.lastChild!.remove();
   while (ringLayer.children.length < boxes.length) ringLayer.append(document.createElement('i'));
   boxes.forEach((b, i) => {
@@ -683,6 +757,7 @@ function botTick() {
   const f = p.faction, from = s!.log.length;
   let cmd = tutor ? Tutorial.rival(s!, tutor.course) : botMove(s!, bots[f]), r = apply(s!, f, cmd);
   for (let i = 0; i < 6 && !r.ok && !tutor; i++) { console.warn('bot', f, cmd, r.error); cmd = botMove(s!, 'easy'); r = apply(s!, f, cmd); } // never leave the table waiting on a bot
+  tutor?.note(s!, cmd);
   if (!r.ok) { console.error('bot', f, cmd, r.error); if (p.kind === 'action') send(f, { type: 'pass' }); return; }
   const lines = r.state.log.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
   send(f, cmd);
@@ -732,11 +807,54 @@ function altar() {
   }).join('');
   const ticks = [5, 10, 15, 20, 25].map((t) => `<i style="left:${t / 30 * 100}%"><em>${t}</em></i>`).join('');
   const steps = r.track.map((v, i) => `<span class="tok ${r.instantDeath ? 'past' : i === r.pos ? 'now' : i < r.pos ? 'past' : ''}">${v}</span>`).join('');
-  const ritualRule = 'Ritual of Annihilation (Doom Phase): Pay the current cost in Power. Gain 1 Doom for each Gate you control and 1 Elder Sign for each of your Great Old Ones in play. Then the Ritual marker advances. A Ritual on the last space triggers Instant Death: the game ends after this Doom Phase.';
+  const ritualRule = 'Ritual of Annihilation (Doom Phase): Pay the current cost in Power. Gain 1 Doom for each Gate you control and 1 Elder Sign for each of your own Great Old Ones in play. Other players\' do not count. Then the Ritual marker advances. A Ritual on the last space triggers Instant Death: the game ends after this Doom Phase.';
   return `<div class="altarArt" title="The game ends after a Doom phase in which anyone reaches 30 Doom"><div class="chan">${ticks}${marks}<span class="end">30</span></div></div>
     <div class="altarLine"><span class="phase">Turn ${S.turn} · ${PHASE[S.phase]}</span><span class="rits" title="${ritualRule}">${steps}<span class="tok skull ${r.instantDeath ? 'now' : ''}"></span></span><span class="next">Next Ritual <b>${r.instantDeath ? '☠' : cost}</b></span>${S.opts?.duel ? `<span class="next" title="Two players: before each turn, pay Power equal to Decay. It rises each time a player with no Power would act, and returns to 0 at Gather Power.">Decay <b>${S.decay ?? 0}</b></span>` : ''}</div>
     <div class="firstLine">First: <b style="color:${C(S.first)}">${FACTIONS[S.first].name}</b> ${S.direction === 1 ? '↻' : '↺'}</div>`;
 }
+/** A Spellbook's full card, for hovering wherever its picture appears. */
+const bookTip = (f: FactionId, b: SpellbookId) => `<h4>${bookName(b)}</h4><div class="rc">${FACTIONS[f].name}${s!.f[f].spent?.includes(b) ? ' · already used' : ''}</div><p>${fmt(BOOK_TEXT[b])}</p>`;
+const UNLIMITED = 'Battle is an Unlimited Action for this faction. In its turn it may start as many Battles as it likes, before or after its one normal Action. Each still costs 1 Power, and only one can be fought in each Area.';
+/** The faction boards down the right edge, first to act on top. */
+function boards(p: Prompt | undefined) {
+  const S = s!, order = playOrder(), all = Object.values(S.units);
+  const active = p?.kind === 'action' ? p.faction : null, deciding = p && 'faction' in p && p.kind !== 'action' ? p.faction : null;
+  return `<div class="bHead">${order.length > 2 ? `Turn order ${S.direction === 1 ? '↻' : '↺'}` : 'Turn order'}</div>` + order.map((f, i) => {
+    const st = S.f[f], six = st.spellbooks.length === 6, free = unlimitedBattle(S, f), caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length, sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length;
+    const notes = [f === deciding ? 'deciding…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
+    const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${tipOf(`<h4>${title}: ${n}</h4><p>${text}</p>`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
+    const about = `<h4>${FACTIONS[f].name}</h4><p>${fmt(FACTION_TEXT[f].ability)}</p><p class="mini"><b>Spellbooks ${st.spellbooks.length}/6:</b> ${st.spellbooks.map(bookName).join(', ') || 'none yet'}</p><ul class="mini">${FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('')}</ul>`;
+    return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
+      <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}>${seal(f)}</button>
+      <div class="bTop"><b class="bName">${FACTIONS[f].name}</b><span class="bOrd">${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}${ROMAN[i]}</span></div>
+      <div class="stats">${stat('power', st.power, 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', st.doom, 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', st.elderSigns.length, 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`)}</div>
+      <div class="pips">${Array.from({ length: 6 }, (_, k) => { const b = st.spellbooks[k]; return b ? `<i class="got" style="background-image:url(./hud/${b}.png)" ${tipOf(bookTip(f, b))}></i>` : `<i ${tipOf('<h4>Empty Spellbook slot</h4><p>Earned by meeting one of this faction\'s requirements.</p>')}></i>`; }).join('')}</div>
+      ${free ? `<div class="unl" ${tipOf(`<h4>Unlimited Battle</h4><p>${UNLIMITED}</p>${six ? '<p>With all six Spellbooks it can also win the game.</p>' : '<p>In a two-player game, either player\'s six Spellbooks unlock this for both.</p>'}`)}>${glyph('battle')}<b>Unlimited Battle</b></div>` : ''}
+      ${notes.length ? `<div class="bNotes">${notes.join(' · ')}</div>` : ''}</div>`;
+  }).join('');
+}
+/** Paint a list of boards and let any that changed place glide there. */
+function slide(id: string, build: () => string) {
+  const el = zoneOf(id).el, was = new Map([...el.querySelectorAll<HTMLElement>('[data-f]')].map((x) => [x.dataset.f, x.offsetTop]));
+  paint(id, build); if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const x of el.querySelectorAll<HTMLElement>('[data-f]')) { const from = was.get(x.dataset.f); if (from !== undefined && Math.abs(from - x.offsetTop) > 4) x.animate([{ transform: `translateY(${from - x.offsetTop}px)`, zIndex: 3 }, { transform: 'none', zIndex: 3 }], { duration: 650, easing: 'cubic-bezier(.3,1.2,.4,1)' }); }
+}
+/** The wide top band: the phase on the left, the Doom track, the Ritual on the right. */
+function wideAltar() {
+  const S = s!, r = S.ritual, cost = r.instantDeath ? 10 : r.track[r.pos], phase = S.phase === 'over' ? 'action' : S.phase === 'first' ? 'first' : S.phase, info = PHASES.find((x) => x[0] === phase)!;
+  const same = new Map<number, FactionId[]>(); for (const f of S.seats) { const d = Math.min(30, S.f[f].doom); same.set(d, [...same.get(d) ?? [], f]); }
+  const marks = S.seats.map((f) => {
+    const d = Math.min(S.f[f].doom, 30), group = same.get(d)!, k = group.indexOf(f), pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
+    return `<span class="dm" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--k:${k}" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}${k === group.length - 1 ? `<b>${S.f[f].doom}</b>` : ''}</span>`;
+  }).join('');
+  const steps = r.track.map((v, i) => `<span class="tok ${r.instantDeath || i < r.pos ? 'past' : i === r.pos ? 'now' : ''}">${v}</span>`).join('');
+  return `<div class="phaseBox"><h2>Turn ${S.turn}</h2>${rail(phase)}<p>${S.phase === 'over' ? 'The game is over.' : info[2]}</p></div>
+    <div class="altarArt" title="The game ends after a Doom phase in which anyone reaches 30 Doom"><div class="chan">${[5, 10, 15, 20, 25].map((t) => `<i style="left:${t / 30 * 100}%"><em>${t}</em></i>`).join('')}${marks}<span class="end">30</span></div></div>
+    <div class="ritBox ${ui.rits ? '' : 'shut'}" ${tipOf(termHtml('ritual') + '<p>The row of numbers is the price of each Ritual in turn. After the last one comes Instant Death.</p>')}><h3>${r.instantDeath ? 'Instant Death' : 'Ritual'}</h3>${r.instantDeath ? '' : `<b class="cost">${cost}</b><small>Power</small>`}${ui.rits ? `<div class="rits">${steps}<span class="tok skull ${r.instantDeath ? 'now' : ''}"></span></div>${S.opts?.duel ? `<small title="Two players: before each turn, pay Power equal to Decay. It rises each time a player with no Power would act, and returns to 0 at Gather Power.">Decay ${S.decay ?? 0}</small>` : ''}` : ''}<button class="fold" aria-expanded="${ui.rits}" title="${ui.rits ? 'Fold away' : 'Show the whole Ritual track'}" ${on(() => { ui.rits = !ui.rits; try { localStorage.setItem('cw-rits', ui.rits ? 'open' : 'shut'); } catch { /* ignore */ } render(); })}>${ui.rits ? '‹' : '›'}</button></div>`;
+}
+function setSide(on: boolean) { ui.side = on; try { localStorage.setItem('cw-boards', on ? 'side' : 'top'); } catch { /* ignore */ } render(); }
+function setFacing(v: 'action' | 'camera') { scene.facing = v; try { localStorage.setItem('cw-facing', v); } catch { /* ignore */ } render(); }
+function showModels(f?: FactionId) { openViewer(ALL, C, (busy) => { scene.asleep = busy || !s; }, f && { f, t: FACTIONS[f].units.at(-1)! }); }
 function moveMarkers() {
   if (!s) return;
   requestAnimationFrame(() => {
@@ -766,15 +884,17 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
+    ${item('Resume', () => render())}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); startTutorial(); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
+      <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label>
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
     ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button>`}</div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
-  if (k === 'muted') setAudio({ muted: el.checked });
+  if (k === 'side') setSide(el.checked); else if (k === 'facing') setFacing(el.checked ? 'camera' : 'action');
+  else if (k === 'muted') setAudio({ muted: el.checked });
   else if (k === 'handoff') { ui.handoff = el.checked ? 'click' : 'auto'; try { localStorage.setItem('cw-handoff', ui.handoff); } catch { /* ignore */ } }
   else setAudio({ [k]: Number(el.value) });
 });
@@ -801,7 +921,7 @@ function openCodex(tab = 'rules', q = '') {
   dialog.setAttribute('aria-label', 'Rulebook');
   const draw = (focus = false, turn = false) => {
     dialog.innerHTML = `<header><b>Rulebook</b><button class="cxclose">Close</button></header><div class="spread">` + codex(s, tab, q) + `</div>`;
-    if (turn) dialog.querySelector('.cxbody')?.classList.add('turn');
+    markTerms(dialog.querySelector<HTMLElement>('.cxbody')!); if (turn) dialog.querySelector('.cxbody')?.classList.add('turn');
     dialog.querySelector<HTMLButtonElement>('.cxclose')!.onclick = () => dialog.close();
     dialog.querySelectorAll<HTMLElement>('[data-cx]').forEach((b) => { b.onclick = () => { tab = b.dataset.cx!; q = ''; play('book', 0.6); draw(false, true); }; });
     const inp = dialog.querySelector<HTMLInputElement>('#cxq')!;
@@ -826,7 +946,7 @@ function sheet(title: string, html: string, color: string) {
   document.body.append(dialog);
   dialog.querySelector('button')!.onclick = () => dialog.close();
   dialog.onclose = () => dialog.remove();
-  dialog.showModal();
+  markTerms(dialog); dialog.showModal();
 }
 function privateSigns(f: FactionId) {
   if (room ? f !== me : isBot(f)) return;
@@ -875,13 +995,14 @@ function reqPanel(p: Prompt | undefined) {
   return `<div class="reqs" style="--c:${C(f)};--p:${P(f)}"><div class="reqBody"><h3>${seal(f)}<span>${FACTIONS[f].name}<small>Spellbook requirements</small></span></h3><ul>${FACTIONS[f].reqs.map((r) => {
     const met = st.reqsMet.includes(r.id), prog = met ? '' : reqProgress(f, r.id);
     return `<li class="${met ? 'met' : ''}">${r.text}${prog ? `<em>${prog}</em>` : ''}</li>`;
-  }).join('')}</ul></div>${tab}</div>`;
+  }).join('')}</ul>${st.spellbooks.length ? `<h3 class="mine">Your Spellbooks</h3><div class="myBooks">${st.spellbooks.map((b) => `<button ${on(() => inspect(f))} ${tipOf(bookTip(f, b))}>${medal(b)}<span>${bookName(b)}</span></button>`).join('')}</div>` : ''}</div>${tab}</div>`;
 }
 
 // ---------------------------------------------------------------- the Command Folio (bottom-left)
 
 function setMood(m: Mood) { ui.mood = m; scene.setMood(m); try { localStorage.setItem('cw-mood', m); } catch { /* ignore */ } }
 setMood(MOODS[ui.mood] ? ui.mood : 'candle');
+if (localStorage.getItem('cw-facing') === 'camera') scene.facing = 'camera';
 function folioHead(f: FactionId, status: string, pending = 0) {
   const st = s!.f[f];
   return `<div class="fh" style="--c:${C(f)};--p:${P(f)}"><span class="fseal">${seal(f)}</span><span class="fn">${FACTIONS[f].name}</span>
@@ -965,7 +1086,7 @@ function armies(f: FactionId) {
   const occ = M(S).areas.filter((x) => unitsAt(x, f).length).sort((x, y) => sorts(y) - sorts(x) || unitsAt(y, f).length - unitsAt(x, f).length);
   return `<div class="armies n${Math.min(occ.length, 5)}">${occ.map((x) => {
     const here = unitsAt(x, f), kinds = [...new Set(here.map((u) => u.type))].sort((p, q) => UNIT_DEFS[q].cost - UNIT_DEFS[p].cost), foes = S.seats.filter((e) => e !== f && unitsAt(x, e).length), might = combatOf(S, f, x, foes[0] ?? S.seats.find((e) => e !== f)!);
-    return `<button data-army="${x}" class="army ${ui.sel === x ? 'on' : ''}" ${on(() => { clickArea(x); scene.flyTo(x, 0.85, ui.reqs ? 2.4 : 0); })}><span class="an">${S.gates.some((q) => q.area === x && q.controller && S.units[q.controller].faction === f) ? glyph('gate') : ''}${AREAS[x].name}<small>${foes.map((e) => `<i style="--c:${C(e)}" title="${FACTIONS[e].name} is here too"></i>`).join('')}${might ? `Combat ${might}` : ''}</small></span>
+    return `<button data-army="${x}" class="army ${ui.sel === x ? 'on' : ''}" ${on(() => { clickArea(x); if (!ui.side) scene.flyTo(x, 0.85, ui.reqs ? 2.4 : 0); })}><span class="an">${S.gates.some((q) => q.area === x && q.controller && S.units[q.controller].faction === f) ? glyph('gate') : ''}${AREAS[x].name}<small>${foes.map((e) => `<i style="--c:${C(e)}" title="${FACTIONS[e].name} is here too"></i>`).join('')}${might ? `Combat ${might}` : ''}</small></span>
       <span class="th k${Math.min(kinds.length, 4)}">${kinds.map((t) => { const n = here.filter((u) => u.type === t).length; return `<span title="${n} ${UNIT_DEFS[t].name}"><img src="./units/${face(f, t)}.webp" alt="">${n > 1 ? `<b>${n}</b>` : ''}</span>`; }).join('')}</span></button>`;
   }).join('') || '<p class="muted">No Units on the map. Recruit a Cultist anywhere.</p>'}</div>`;
 }
@@ -983,7 +1104,7 @@ function folio(p: Prompt | undefined) {
   const pending = ui.moving ? new Set([...ui.moves.map((m) => m.unit), ...ui.picked]).size : 0;
   if (!acting(p)) return folioHead(f, 'Decision') + `<p class="ctx">${decisionText(p)}</p>`;
   const st = S.f[f];
-  const status = p.kind === 'nexus' ? 'Energy Nexus: one Action from here, before the Battle' : S.turnState.mainDone ? 'Action taken: end your turn' : S.turnState.chained ? 'Bonus Action' : st.spellbooks.length === 6 ? 'Take one Action · Battle is Unlimited' : 'Take one Action';
+  const status = p.kind === 'nexus' ? 'Energy Nexus: one Action from here, before the Battle' : S.turnState.mainDone ? (unlimitedBattle(S, f) ? 'Action taken · you may still Battle' : 'Action taken: end your turn') : S.turnState.chained ? 'Bonus Action' : st.spellbooks.length === 6 ? 'Take one Action · Battle is Unlimited' : 'Take one Action';
   const a = ui.sel;
   if (!a) return folioHead(f, status, pending) + `<h3 class="ft">Your armies <small>Tab cycles</small></h3>` + armies(f);
   const g = S.gates.find((q) => q.area === a), owner = g?.controller ? S.units[g.controller].faction : null;
@@ -1124,28 +1245,31 @@ function buildOrders(f: FactionId) {
   return { here, anywhere, off };
 }
 /** Nothing selected: every kind of Action you can take somewhere, with the number of places. Clicking one lights those places. */
-function boardOrders(f: FactionId): Order[] {
+const WHY: Record<string, string> = { recruit: 'None left in your Pool', buildGate: 'You need a Cultist in an Area that has no Gate', summon: 'You need a Gate you control, and one of these left in your Pool', battle: 'No enemy shares an Area with a Unit of yours that has Combat', capture: 'No unprotected enemy Cultist shares an Area with a Monster or Great Old One of yours' };
+function boardOrders(f: FactionId, off: Order[] = []): Order[] {
   const S = s!, list: Order[] = [], enemies = S.seats.filter((x) => x !== f), areas = M(S).areas;
-  if (S.turnState.mainDone || !S.f[f].power) return list;
+  const done = S.turnState.mainDone; if (!S.f[f].power) return list;
   const spots = (o: Omit<Order, 'cmd'>, make: (x: AreaId) => Command, ok = (x: AreaId) => apply(S, f, make(x)).ok) => {
     const at = areas.filter(ok);
+    if (!at.length && !done && o.cls !== 'gold') { const near = areas.find((x) => unitsAt(x, f).length && S.gates.some((g) => g.area === x)) ?? areas[0], r = apply(S, f, make(near)), short = typeof o.cost === 'number' && S.f[f].power < o.cost;
+      off.push({ ...o, cmd: make(near), where: short ? `needs ${o.cost} Power` : 'not now', reason: short ? `You have ${S.f[f].power} of the ${o.cost} Power it costs` : WHY[make(near).type] ?? (r.ok ? '' : r.error.charAt(0).toUpperCase() + r.error.slice(1)) }); }
     if (at.length) list.push({ ...o, cmd: make(at[0]), where: at.length === 1 ? AREAS[at[0]].name : `${at.length} Areas`, aim: { say: 'click a glowing Area', areas: at, make } });
     return at.length > 0;
   };
-  if (mapUnits(f).length) list.push({ title: 'Move', icon: glyph('move'), cost: '1 per Unit', cmd: { type: 'move', moves: [] }, key: 'move' });
+  if (mapUnits(f).length && !done) list.push({ title: 'Move', icon: glyph('move'), cost: '1 per Unit', cmd: { type: 'move', moves: [] }, key: 'move' });
   spots({ title: 'Recruit Cultist', icon: iconFor('Recruit', f, 'Acolyte'), cost: 1 }, (area) => ({ type: 'recruit', area }));
   if (S.opts?.highPriests) spots({ title: 'Recruit High Priest', icon: iconFor('Recruit', f, 'HighPriest'), cost: 3 }, (area) => ({ type: 'recruit', area, unit: 'HighPriest' }));
   spots({ title: 'Build Gate', icon: medal('build'), cost: 3 }, (area) => ({ type: 'buildGate', area }));
   for (const t of FACTIONS[f].units) if (UNIT_DEFS[t].kind === 'monster') spots({ title: `Summon ${UNIT_DEFS[t].name}`, icon: iconFor('Summon', f, t), cost: summonCost(S, f, t) }, (area) => ({ type: 'summon', unit: t, area }));
   const vs = (type: 'battle' | 'capture') => (area: AreaId): Command => ({ type, area, enemy: enemies.find((enemy) => apply(S, f, { type, area, enemy }).ok) ?? enemies[0] });
-  spots({ title: 'Battle', icon: glyph('battle'), cost: 1, cls: 'red', key: 'battle', look: true }, vs('battle'));
+  spots({ title: unlimitedBattle(S, f) ? 'Unlimited Battle' : 'Battle', icon: glyph('battle'), cost: 1, cls: 'red', key: 'battle', look: true }, vs('battle'));
   spots({ title: 'Capture', icon: glyph('capture'), cost: 1, look: true }, vs('capture'));
   for (const t of FACTIONS[f].units) { // a Great Old One is always listed: awake, ready, or with what is missing
     if (UNIT_DEFS[t].kind !== 'goo' || Object.values(S.units).some((u) => u.faction === f && u.type === t && u.loc !== 'pool')) continue;
     const cost = S.f[f].awakened[t] && (t === 'Cthulhu' || (t === 'Tsathoggua' && hasAbility(S, f, 'GC'))) ? 4 : UNIT_DEFS[t].cost;
     const sac = t === 'ShubNiggurath' ? mapUnits(f).filter((u) => UNIT_DEFS[u.type].kind === 'cultist').sort((x, y) => Number(S.gates.some((q) => q.controller === x.id)) - Number(S.gates.some((q) => q.controller === y.id))).slice(0, 2).map((u) => u.id) : undefined;
     const make = (area: AreaId): Command => ({ type: 'awaken', unit: t, area, sacrifice: sac }), o = { title: `Awaken ${UNIT_DEFS[t].name}`, icon: iconFor('Awaken', f, t), cost, cls: 'gold' };
-    if (spots(o, make)) continue;
+    if (spots(o, make) || done) continue;
     const mine = S.gates.find((g) => g.controller && S.units[g.controller].faction === f)?.area ?? mapUnits(f)[0]?.loc as AreaId | undefined, r = mine && apply(S, f, make(mine));
     if (r && !r.ok) list.push({ ...o, cmd: make(mine), where: S.f[f].power < cost ? `needs ${cost} Power` : 'not yet', reason: S.f[f].power < cost ? `You have ${S.f[f].power} of the ${cost} Power it costs` : r.error.charAt(0).toUpperCase() + r.error.slice(1) });
   }
@@ -1160,15 +1284,15 @@ function orders(p: Prompt | undefined): string {
   if (!acting(p)) return decisionOrders(p, f, err);
   if (ui.moving) return marchBar(f, err);
   const { here, anywhere, off } = buildOrders(f);
-  if (!ui.sel && !tutor && p.kind === 'action') here.push(...boardOrders(f));
+  if (!ui.sel && !tutor && p.kind === 'action') here.push(...boardOrders(f, off));
   let n = 1;
-  const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? 'Action taken. End your turn with the seal (Space).' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : tutor ? 'Click a Unit to move it, or an Area to see its Actions' : '<b>Choose an Action</b>, or click an Area or a Unit on the map';
+  const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? 'Action taken. <b>Undo</b> it if you changed your mind, or press <b>End Turn</b>.' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : tutor ? 'Click a Unit to move it, or an Area to see its Actions' : '<b>Choose an Action</b>, or click an Area or a Unit on the map';
   const blocked = ui.sel && unitsAt(ui.sel, f).length && off.some(o => o.cmd.type === 'battle' && o.reason?.includes('1 Combat die'));
   const guarded = off.find((o) => o.cmd.type === 'capture' && o.reason?.includes('protects'));
   const hint = guarded && !blocked ? `Capture blocked: ${guarded.reason!.charAt(0).toLowerCase() + guarded.reason!.slice(1)}. Only a Great Old One can capture past a Monster.` : blocked ? 'Battle needs 1 Combat die here.' + (here.some(o => o.cmd.type === 'capture') ? ' You can Capture instead.' : '') : ctx;
   const row = [...here.map((o) => medallion(o, o.reason ? 0 : n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
-  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; render(); })} title="Show actions you cannot take now, with the reason (hold Alt)">Unavailable (${off.length})</button>` : ''}</div>`;
+  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length + (ui.showOff ? off.length : 0) > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} title="Actions you cannot take now. Hover one for the reason.">${ui.showOff ? 'Hide' : 'Show'} unavailable (${off.length})</button>` : ''}</div>`;
 }
 /** Power for the planned march: Units beside Ithaqua ride the Arctic Wind for free, an Ice Age costs 1 more. */
 function marchCost(f: FactionId) {
@@ -1176,6 +1300,9 @@ function marchCost(f: FactionId) {
   const paid = ui.moves.filter((m) => m === wind || !wind || m.to !== wind.to || S.units[m.unit].loc !== S.units[wind.unit].loc).length;
   return paid + (ui.moves.length ? iceTax(S, f, ui.moves.map((m) => m.to)) : 0);
 }
+/** "2 Cultists, 1 Starspawn": who is selected right now. */
+const chosen = (ids: Iterable<string>) => { const n = new Map<string, number>(); for (const id of ids) { const k = UNIT_DEFS[s!.units[id].type].name; n.set(k, (n.get(k) ?? 0) + 1); } return [...n].map(([k, v]) => `${v} ${v > 1 && k !== 'Fungi from Yuggoth' ? `${k}s` : k}`).join(', '); };
+const picksChip = () => (ui.picked.size ? `<span class="chip">Selected: ${esc(chosen(ui.picked))}</span> ` : '');
 function marchBar(f: FactionId, err: string) {
   const S = s!, power = S.f[f].power, flight = hasAbility(S, f, 'CC'), pending = marchCost(f) + [...ui.picked].filter((id) => !ui.moves.some((m) => m.unit === id)).length;
   const from = ui.sel ? AREAS[ui.sel].name : 'your armies';
@@ -1186,11 +1313,11 @@ function marchBar(f: FactionId, err: string) {
   if (!ui.moves.length && ui.sel) { // nothing planned yet: the Area's other Actions (Battle, Capture...) stay within reach
     let n = 1;
     const others = buildOrders(f).here.filter((o) => o.cmd.type !== 'move');
-    return `<p class="ctx">${from} · click a glowing Area to march there (${flight ? 'Flight: up to 2 Areas' : 'adjacent'}, 1 Power per unit)${others.length ? ', or take another Action here' : ''}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}
+    return `<p class="ctx">${picksChip()}${from} · click a glowing Area to march there (${flight ? 'Flight: up to 2 Areas' : 'adjacent'}, 1 Power per unit)${others.length ? ', or take another Action here' : ''}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}
       <div class="meds"><span class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></span>${others.length ? '<i class="rule"></i>' : ''}${others.map((o) => medallion(o, n++, f)).join('')}
       <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">Cancel</span></button></div>`;
   }
-  return `<p class="ctx">${ui.sel ? from : 'March'} · ${flight ? "Flight up to 2 Areas" : "1 adjacent Area"} · 1 Power per unit · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}${harmless}
+  return `<p class="ctx">${picksChip()}${ui.sel ? from : 'March'} · ${flight ? "Flight up to 2 Areas" : "1 adjacent Area"} · 1 Power per unit · ${ui.picked.size ? 'click a glowing Area to send them' : ui.moves.length ? 'pick more Units, or confirm' : 'click your Units (in the folio or on the board)'}</p>${err}${pending > power ? '<p class="err">Not enough Power. Deselect a Unit to reduce the cost.</p>' : ''}${abandoned}${harmless}
     <div class="march"><span class="sel">${[...ui.picked].map((id) => `<img src="${art(S.units[id])}" alt="">`).join('') || (ui.moves.length ? `${ui.moves.map((m) => `<img src="${art(S.units[m.unit])}" alt="">`).join('')}<span class="muted">${pl(ui.moves.length, 'Unit')} marching</span>` : '<span class="muted">No Units picked</span>')}</span>
     ${ok ? `<button class="med gold" data-hk="1" ${on(() => send(f, { type: 'move', moves: ui.moves }))}><span class="sock">${glyph('move')}</span><span class="hk">↵</span><span class="lb">Confirm march (${marchCost(f)} Power)</span></button>` : ''}
     <button class="med" ${on(() => { ui.err = ''; ui.moving = false; ui.moves = []; ui.picked.clear(); render(); })}><span class="sock">${glyph('undo')}</span><span class="hk">Esc</span><span class="lb">Cancel</span></button></div>`;
@@ -1234,7 +1361,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 /** A choice with a single answer plays itself, so Undo must go back past it. */
 const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && captives(p).length === 1;
-function undo() { if (!room && !tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
+function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (!tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1259,35 +1386,34 @@ function previewSpend(target: EventTarget | null) {
 for (const event of ['pointerover', 'focusin']) hud.addEventListener(event, e => previewSpend(e.target));
 for (const event of ['pointerout', 'focusout']) hud.addEventListener(event, e => previewSpend((e as FocusEvent).relatedTarget));
 
-/** Who acts after this faction: shown on the seal until the turn can be ended. */
-function nextUp(f: FactionId) {
-  const S = s!, ord = playOrder(), i = ord.indexOf(f);
-  const next = ord.slice(1).map((_, k) => ord[(i + k + 1) % ord.length]).find((x) => S.f[x].power > 0);
-  return `<div class="nextUp" style="--c:${next ? C(next) : '#d9c79a'}" title="${next ? `${FACTIONS[next].name} acts after you` : 'Every other faction is out of Power, so you keep acting'}"><span class="disc">${next ? seal(next) : seal(f)}</span><small>${next ? 'Next' : 'You act again'}</small></div>`;
+/** Who acts once this turn is over. */
+function nextName(f: FactionId) {
+  const S = s!, ord = playOrder(), i = ord.indexOf(f), next = ord.slice(1).map((_, k) => ord[(i + k + 1) % ord.length]).find((x) => S.f[x].power > 0 && !S.f[x].hibernating);
+  return next ? `then ${FACTIONS[next].name}` : S.f[f].power > 0 ? 'then you again' : 'ends the Phase';
 }
 function sealZone(p: Prompt | undefined): string {
   if (!p || p.kind === 'gameOver') return '';
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
-  const undoBtn = room || tutor ? '' : `<button class="medal-btn undoBtn" title="Undo (Ctrl+Z)" ${on(undo)} ${history.length ? '' : 'disabled'}>${medal('undo')}</button>`;
+  const back = room ? canUndo > 0 : history.length > 0, undoBtn = tutor ? '' : `<button class="undoPl" title="${room ? 'Take back your last move this turn. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}" ${back ? on(undo) : 'disabled'}>${medal('undo')}<span>Undo</span></button>`;
   let main = '', side = '';
   if (p.kind === 'nexus') main = sealButton('<b>Fight</b>', 'Space', () => send(f, { type: 'skip' }), C(f));
   else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
   else if (p.kind === 'action') {
     main = !ui.moving && legal(f, { type: 'endTurn' })
-      ? sealButton('<b>End<br>Turn</b>', 'Space', () => send(f, { type: 'endTurn' }), C(f))
-      : nextUp(f);
+      ? sealButton('<b>End<br>Turn</b>', nextName(f), () => send(f, { type: 'endTurn' }), C(f))
+      : sealButton('<b>End<br>Turn</b>', 'take an Action first', null, C(f));
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
       + (st.elderSigns.length ? B(glyph('sign') + 'Peek Elder Signs', () => privateSigns(f), 'plaque sm') + B('Reveal Elder Signs', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'plaque sm') : '')
       + anytime(room ? [f] : humans(), f)
       + oaths(room ? [f] : humans())
-      + (S.opts?.duel && !stranded(S, f) ? '' : `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass · lose ${st.power} Power</button>`);
+      + ((S.opts?.duel && !stranded(S, f)) || S.turnState.mainDone || st.hibernating ? '' : `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass · lose ${st.power} Power</button>`);
   } else if (p.kind === 'loseAcolytes') {
     const n = ui.picked.size;
     main = sealButton('<b>Confirm</b>', `${n}/${p.count}`, n === p.count ? () => send(f, { type: 'loseAcolytes', units: [...ui.picked] }) : null, C(f));
   }
-  return `<div class="side">${tutor ? (tutor.course === 'priests' ? oaths(humans()) : '') : side}</div>${main}${undoBtn}`;
+  return `<div class="side">${tutor ? (tutor.course === 'priests' ? oaths(humans()) : '') : side}${undoBtn}</div>${main}`;
 }
 
 // ---------------------------------------------------------------- overlay: decree cards, battle plates, results
@@ -1311,7 +1437,7 @@ function overlay(p: Prompt | undefined): string {
       const gates = gateCount(S, f), dragon = unspent(S, f, 'DragonDescending');
       const goos = Object.values(S.units).filter((u) => u.faction === f && UNIT_DEFS[u.type].kind === 'goo' && (isArea(u.loc) || u.loc === 'submerged')).length;
       const death = printed === 10 && !S.ritual.instantDeath;
-      return decree(f, 'Ritual of Annihilation', `Pay ${cost} of your ${S.f[f].power} Power: gain ${gates} Doom (1 per controlled Gate) and ${pl(goos, 'Elder Sign')} (1 per Great Old One in play). ${S.ritual.instantDeath ? 'Instant Death is active.' : `The next Ritual will cost ${S.ritual.track[S.ritual.pos + 1] ?? 'Instant Death'}.`}${death ? ' This Ritual triggers INSTANT DEATH: the game ends after this Doom Phase.' : ''}`,
+      return decree(f, 'Ritual of Annihilation', `Pay ${cost} of your ${S.f[f].power} Power: gain ${gates} Doom (1 per controlled Gate) and ${pl(goos, 'Elder Sign')} (1 for each of your own Great Old Ones in play${goos ? '' : ', and you have none'}). ${S.ritual.instantDeath ? 'Instant Death is active.' : `The next Ritual will cost ${S.ritual.track[S.ritual.pos + 1] ?? 'Instant Death'}.`}${death ? ' This Ritual triggers INSTANT DEATH: the game ends after this Doom Phase.' : ''}`,
         `<div class="dchoices">${S.f[f].power >= cost ? `<button class="wax red" ${hold(() => send(f, { type: 'ritual', perform: true }), 700)}>Hold to perform the Ritual</button>${dragon ? `<button class="wax red" ${hold(() => send(f, { type: 'ritual', perform: true, descend: true }), 700)} ${tipOf(riteHtml('Dragon Descending', null, BOOK_TEXT.DragonDescending))}>Hold: with Dragon Descending (${gates * 2} Doom)</button>` : ''}` : '<span class="err">Not enough Power</span>'}${oaths([f])}${B('Not this turn', () => send(f, { type: 'ritual', perform: false }), 'wax ghost')}</div>`);
     }
     case 'oath': return decree(f, 'Unspeakable Oath', `${fmt(OATH_TEXT)}<br><br>${p.when === 'gather' ? 'Gather Power: swear now, before the Minimum Power Rule is checked?' : 'The Action phase is about to end. Swear now to keep acting?'}`,
@@ -1332,7 +1458,7 @@ function overlay(p: Prompt | undefined): string {
         `<div class="wus mid curse">${us.map((u) => { const k = ui.assign[u.id] ?? ''; return `<div class="wu ${k === 'kill' ? 'killed' : k === 'pain' ? 'pained' : ''}"><span class="wart" ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""></span><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span><span class="lossRow">${(['kill', 'pain'] as const).filter((x) => p[x === 'kill' ? 'kills' : 'pains']).map((x) => `<button class="lossBtn ${x} ${k === x ? 'on' : ''}" ${on(() => setLoss(u, x, 1, p[x === 'kill' ? 'kills' : 'pains']))}>${medal(x)}</button>`).join('')}</span></div>`; }).join('')}</div>
         <div class="dchoices"><button class="wax" ${ok ? on(() => send(f, { type: 'suffer', kills: us.filter((u) => ui.assign[u.id] === 'kill').map((u) => u.id), pains: us.filter((u) => ui.assign[u.id] === 'pain').map((u) => u.id) })) : 'disabled'}>Confirm · ${cnt('kill')}/${p.kills} Kills, ${cnt('pain')}/${p.pains} Pains</button></div>`, true);
     }
-    case 'pledge': return decree(f, 'The Thousand Forms', `${fmt(BOOK_TEXT.ThousandForms)}<br><br>Crawling Chaos rolled <b>${p.roll}</b>. How much Power do you give?`,
+    case 'pledge': return decree(f, 'The Thousand Forms', `${fmt(BOOK_TEXT.ThousandForms)}<br><br>Crawling Chaos rolled <b>${p.roll}</b>. ${Object.keys(S.pledges?.offers ?? {}).length ? `Offered so far: ${Object.entries(S.pledges!.offers).map(([x, n]) => `${FACTIONS[x as FactionId].name} ${n}`).join(', ')}. Still needed: <b>${p.roll - Object.values(S.pledges!.offers).reduce((a: number, b) => a + (b ?? 0), 0)}</b>.` : ''} How much Power do you give? If you cannot agree within the minute, Crawling Chaos gains ${p.roll} Power.<br><b class="clock" data-clock>1:00</b>`,
       `<div class="dchoices"><input id="amt" type="number" min="0" max="${Math.min(S.f[f].power, p.roll)}" value="0">${B('Pledge', () => send(f, { type: 'pledge', amount: Number(val('amt')) }), 'wax')}</div>`);
     case 'ghrothPledge': return decree(f, 'Ghroth', `${fmt(BOOK_TEXT.Ghroth)}<br><br>The enemies of the Black Goat must eliminate ${pl(p.need, 'Cultist')} between them. How many will you give?`,
       `<div class="dchoices"><input id="amt" type="number" min="0" value="0">${B('Offer', () => send(f, { type: 'ghrothPledge', amount: Number(val('amt')) }), 'wax')}</div>`);
@@ -1377,14 +1503,6 @@ function retreatDests(side: 'A' | 'D'): AreaId[] {
 }
 const inBattle = (f: FactionId) => { const b = s!.battle!; return unitsAt(b.area, f).filter((u) => !b.exempt.includes(u.id)); };
 const painedNow = (side: 'A' | 'D') => (s!.battle!.pained[side] ?? []).filter((id) => s!.units[id].loc === s!.battle!.area);
-function lossOpts(u: Unit) {
-  const owner = u.faction, regen = s!.f[owner].spellbooks.includes('Regenerate');
-  return ['', 'pain', 'kill', ...(u.type === 'Starspawn' && regen ? ['pain,pain', 'kill,pain', 'kill,kill'] : [])];
-}
-function cycleLoss(u: Unit) {
-  const o = lossOpts(u), i = o.indexOf(ui.assign[u.id] ?? '');
-  ui.assign[u.id] = o[(i + 1) % o.length]; play('click'); render();
-}
 function autoAssign(owner: FactionId, kills: number, pains: number): Record<string, string> {
   const regen = s!.f[owner].spellbooks.includes('Regenerate');
   const lossRank = (u: Unit) => (UNIT_DEFS[u.type].kind === 'goo' ? 99 : UNIT_DEFS[u.type].cost) + (s!.gates.some((g) => g.controller === u.id) ? 0.5 : 0);
@@ -1406,7 +1524,6 @@ type War = { S: GameState; area: AreaId; A: FactionId; D: FactionId; exempt: str
 type Roll = NonNullable<GameState['lastRoll']>;
 const WAR_STEPS = ['Pre-Battle', 'Roll', 'Losses', 'Retreat'];
 const warStep = (p: Prompt | null) => !p ? 1 : ['preBattle', 'chooseVictims', 'demand', 'howl'].includes(p.kind) ? 0 : p.kind === 'channel' ? 1 : ['retreat', 'retreatOrder', 'surrounded'].includes(p.kind) ? 3 : 2;
-const rollDelay = (r: Roll) => Math.min(11, Math.max(r.attack.length, r.defense.length)) * 38 + 500;
 const toggle = (id: string, max = 99) => { ui.err = ''; if (ui.picked.has(id)) ui.picked.delete(id); else { if (ui.picked.size >= max) ui.picked.delete([...ui.picked][0]); ui.picked.add(id); } play('click', 0.6); render(); };
 const isGoo = (u: Unit) => UNIT_DEFS[u.type].kind === 'goo';
 
@@ -1450,10 +1567,9 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
     if (assigning) {
       const nk = assigning.n(u, 'kill'), np = assigning.n(u, 'pain'), cap = assigning.cap(u);
       cls = nk >= cap ? 'killed' : nk || np ? 'pained' : '';
-      const mark = (kind: 'kill' | 'pain', n: number, label: string) => `<button class="lossBtn ${kind} ${n ? 'on' : ''}" ${on(() => setLoss(u, kind, cap, kind === 'kill' ? assigning.kNeed : assigning.pNeed))} title="${label}">${medal(kind)}${n > 1 ? `<b>${n}</b>` : ''}</button>`;
+      const mark = (kind: 'kill' | 'pain', n: number, label: string) => `<button class="lossBtn ${kind} ${n ? 'on' : ''}" ${on(() => setLoss(u, kind, cap, kind === 'kill' ? assigning.kNeed : assigning.pNeed))} title="${label}">${medal(kind)}<em>${kind === 'kill' ? 'Kill' : 'Pain'}</em>${n > 1 ? `<b>${n}</b>` : ''}</button>`;
       const b2 = b!.results[k]!;
       foot = `<span class="lossRow">${b2.kills ? mark('kill', nk, 'Kill this Unit') : ''}${b2.pains ? mark('pain', np, 'Pain: this Unit retreats') : ''}</span>`;
-      click = on(() => cycleLoss(u));
     } else if (live && p) {
       const mine = f === act;
       let can = false, max = 99;
@@ -1470,11 +1586,11 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
       const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat', 'howl', 'berserk'].includes(p.kind);
       if (can) { click = on(() => toggle(u.id, max)); cls = ui.picked.has(u.id) ? 'picked' : 'can'; } else if (choosing) cls = 'dim';
     }
-    if (fleeing.includes(u.id) && ui.retreat[u.id]) tag = `<span class="to">${AREAS[ui.retreat[u.id]].name}</span>`;
-    return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt=""></button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
+    if (fleeing.includes(u.id)) tag = ui.retreat[u.id] ? `<span class="to">→ ${AREAS[ui.retreat[u.id]].name}</span>` : '<span class="to ask">where to?</span>';
+    return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt="">${S.gates.some((g) => g.controller === u.id) ? '<i class="onGate" title="Controls the Gate here"></i>' : ''}</button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
   }).join('');
   const dice = roll ? (k === 'A' ? roll.attack : roll.defense) : null;
-  const base = roll && !p && k === 'D' ? rollDelay(roll) : 0;
+  const base = 0;
   const count = dice ? dice.length : combatOf(S, f, w.area, foe, w.exempt, b?.absorb);
   const hits = (r: string) => dice!.filter((d) => result(d) === r).length;
   const score = dice
@@ -1514,7 +1630,7 @@ function warBar(p: Prompt, w: War): string {
       };
       const more = f === b.attacker && preOptions(S, enemy).length > 0;
       return bar(`${fName}: use an ability, or ${more ? 'finish' : 'roll'}`, 'Pre-Battle abilities happen before any dice are rolled.',
-        o.map((k) => `<button class="ability" ${on(() => arm(k))} ${tipOf(riteHtml(nameOf(k), null, text[k]))}>${medal(icon[k])}<b>${nameOf(k)}</b></button>`).join('') + go(more ? `Done, ${FACTIONS[enemy].name} next` : 'Roll the dice', { type: 'preDone' }));
+        o.map((k) => `<button class="ability" ${on(() => arm(k))} ${tipOf(riteHtml(nameOf(k), null, text[k]))}>${medal(icon[k])}<b>${nameOf(k)}</b></button>`).join('') + go(more ? `Done, ${FACTIONS[enemy].name} next` : 'On to the dice', { type: 'preDone' }));
     }
     case 'chooseVictims': {
       const need = Math.min(p.count, inBattle(f).filter((u) => !isGoo(u)).length);
@@ -1525,7 +1641,7 @@ function warBar(p: Prompt, w: War): string {
       const results: Record<string, ('kill' | 'pain')[]> = {};
       for (const [k, v] of Object.entries(ui.assign)) if (v) results[k] = v.split(',') as ('kill' | 'pain')[];
       const tally = (kind: string, n: number, need: number, w1: string) => need || n ? `<span class="need ${n === need ? 'ok' : 'bad'}">${medal(kind)}<b>${n}/${need}</b> ${w1}</span>` : '';
-      return bar(owner === f ? `${fName}: choose your losses` : `${fName}: choose the losses of ${FACTIONS[owner].name} (Vengeance)`, 'A suggestion is marked. Use the skull and bone under each Unit to change it. Killed Units die, Pained Units retreat.',
+      return bar(owner === f ? `${fName}: choose your losses` : `${fName}: choose the losses of ${FACTIONS[owner].name} (Vengeance)`, 'A suggestion is marked. Press <b>Kill</b> or <b>Pain</b> under a Unit to give it that result instead. Killed Units die, Pained Units retreat.',
         tally('kill', l.k, l.kNeed, 'Kills') + tally('pain', l.p, l.pNeed, 'Pains') + go('Confirm losses', { type: 'assign', results }));
     }
     case 'necrophagy': {
@@ -1539,9 +1655,9 @@ function warBar(p: Prompt, w: War): string {
     case 'retreat': {
       const owner = p.side === 'A' ? b.attacker : b.defender, all = painedNow(p.side), some = all.filter((id) => ui.picked.has(id)).length;
       return bar(`${fName}: ${owner === f ? 'retreat your Pained Units' : `choose where ${FACTIONS[owner].name} flees (Madness)`}`,
-        some ? `Now choose where ${some === 1 ? 'this Unit goes' : `these ${some} Units go`}, here or on the map.` : 'Choose an Area here or on the map to send everyone, or pick single Units first.',
+        some ? `Now choose where ${some === 1 ? 'this Unit goes' : `these ${some} Units go`}, here or on the map.` : `${all.some((id) => !ui.retreat[id]) ? `Choose an Area for ${all.length === 1 ? 'your Pained Unit' : `all ${all.length} Pained Units`}, or click single Units first to split them up.` : 'Everyone has somewhere to go. Confirm, or choose again.'} It must be next to the Battle and hold none of ${FACTIONS[p.side === 'A' ? b.defender : b.attacker].name}'s Units.`,
         go('Confirm retreat', { type: 'retreat', dest: { ...ui.retreat } }),
-        `<div class="dests">${retreatDests(p.side).map((d) => `<button class="${all.every((id) => ui.retreat[id] === d) ? 'on' : ''}" ${on(() => fleeTo(p.side, d))}>${AREAS[d].name}</button>`).join('')}</div>`);
+        `<div class="dests">${M(S).adj[b.area].map((d) => retreatDests(p.side).includes(d) ? `<button class="${all.every((id) => ui.retreat[id] === d) ? 'on' : ''}" ${on(() => fleeTo(p.side, d))}>${AREAS[d].name}</button>` : `<button class="no" disabled title="${FACTIONS[p.side === 'A' ? b.defender : b.attacker].name} has Units there">${AREAS[d].name}<small>enemy there</small></button>`).join('')}</div>`);
     }
     case 'demand': return bar(`${fName}: Tsathoggua demands a sacrifice`, fmt(BOOK_TEXT.DemandSacrifice), B(`${glyph('sign')} Sleeper gains an Elder Sign`, () => send(f, { type: 'demand', choice: 'elder' }), 'wax') + B(`${medal('pain')} Our Kills count as Pains`, () => send(f, { type: 'demand', choice: 'mercy' }), 'wax'));
     case 'howl': return bar(`${fName}: the Wendigos howl`, ids.length ? 'Now choose where this Unit flees, here or on the map.' : 'Pick one of your Units to flee before the Battle, then an adjacent Area.', go('Flee', ids.length && ui.retreat.howl ? { type: 'howl', unit: ids[0], to: ui.retreat.howl } : null),
@@ -1571,7 +1687,7 @@ function warTable(p: Prompt | null, w: War, roll: Roll | null, waiting: FactionI
 function warOverlay(p: Prompt) {
   const S = s!, b = S.battle!, waiting = waitingOn(p);
   if (!waiting && p.kind === 'assign' && !Object.keys(ui.assign).length) { const owner = p.side === 'A' ? b.attacker : b.defender, r = b.results[p.side]!; ui.assign = autoAssign(owner, r.kills, r.pains); }
-  if (p.kind === 'retreat') for (const id of painedNow(p.side)) if (!ui.retreat[id]) ui.retreat[id] = retreatDests(p.side)[0];
+  if (p.kind === 'retreat' && retreatDests(p.side).length === 1) for (const id of painedNow(p.side)) ui.retreat[id] ??= retreatDests(p.side)[0];
   const roll = b.rolls.A || b.rolls.D ? S.lastRoll ?? null : null;
   return warTable(p, { S, area: b.area, A: b.attacker, D: b.defender, exempt: b.exempt }, roll, waiting);
 }
@@ -1628,6 +1744,7 @@ function afterChange(prev: GameState | null, cur: GameState) {
     if (fresh && !cur.battle) queueCeremony(p.faction);
   }
   if (p?.kind !== 'action' && cur.phase !== 'action' && !isBot(p?.faction)) ui.handed = null;
+  if (prev && prev.phase !== 'action' && cur.phase === 'action' && p?.kind === 'action' && waitingOn(p)) titleCard('Action Phase', PHASES[3][2], '#f0d590');
   // Spellbook pip ignites
   if (prev) for (const f of cur.seats) if (cur.f[f].spellbooks.length > prev.f[f].spellbooks.length) {
     setTimeout(() => { const el = document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips i:nth-child(${cur.f[f].spellbooks.length})`); el?.classList.add('ignite'); burst(el); }, 500);
@@ -1638,7 +1755,6 @@ function afterChange(prev: GameState | null, cur: GameState) {
 
 document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog.reveal')) return;
-  if (e.key === 'Alt' && s) { e.preventDefault(); if (!ui.showOff) { ui.showOff = true; render(); } return; }
   if (e.key === 'F1' || (e.key === '?' && !(e.target instanceof HTMLInputElement))) { e.preventDefault(); openCodex(); return; }
   if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
   if (cer.classList.contains('show') && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); endCeremony(); return; }
@@ -1671,10 +1787,9 @@ document.addEventListener('keydown', (e) => {
     const occ = M(s).areas.filter((x) => unitsAt(x, p.faction).length);
     if (!occ.length) return;
     const i = ui.sel ? occ.indexOf(ui.sel) : -1, next = occ[((i + (e.shiftKey ? -1 : 1)) % occ.length + occ.length) % occ.length];
-    clickArea(next); scene.flyTo(next, 0.85, ui.reqs ? 2.4 : 0);
+    clickArea(next); if (!ui.side) scene.flyTo(next, 0.85, ui.reqs ? 2.4 : 0);
   }
 });
-document.addEventListener('keyup', (e) => { if (e.key === 'Alt' && ui.showOff) { ui.showOff = false; render(); } });
 
 // ---------------------------------------------------------------- actions that need a confirmation sheet
 

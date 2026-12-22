@@ -93,7 +93,7 @@ export type Prompt =
   | { kind: 'gameOver'; faction: null };
 
 /** Optional rules chosen at the start. */
-export interface Options { highPriests?: boolean; duel?: boolean } // duel: the rulebook's Two-Player Rules
+export interface Options { highPriests?: boolean; duel?: boolean; manual?: boolean } // duel: the rulebook's Two-Player Rules; manual: a turn ends only when its player says so
 
 export interface GameState {
   opts?: Options;
@@ -101,6 +101,8 @@ export interface GameState {
   decayPaid?: boolean;
   oathAsked?: boolean; // the end-of-Phase Oath window has been offered
   gather?: Record<string, number>; // Power collected, before the Minimum Power Rule
+  gathered?: { turn: number; done: boolean; rows: Partial<Record<FactionId, [string, number][]>> }; // where this turn's Power came from, for the screen
+  scored?: { turn: number; gates: Partial<Record<FactionId, number>> }; // Doom scored for Gates this turn
   lastDesecrate?: { area: AreaId; roll: number; target: number; success: boolean };
   lastRoll?: { sequence:number; area:AreaId; attacker:FactionId; defender:FactionId; attack:number[]; defense:number[] };
   rng: number;

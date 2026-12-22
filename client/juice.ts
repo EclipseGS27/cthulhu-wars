@@ -34,13 +34,13 @@ export function floatDelta(el: HTMLElement, d: number) {
 }
 
 /** Particles flying from a screen point to an element, e.g. Doom embers from a Gate to the Altar. */
-export function ember(x: number, y: number, to: HTMLElement | null, color: string, delay: number, onArrive?: () => void) {
+export function ember(x: number, y: number, to: HTMLElement | null, color: string, delay: number, onArrive?: () => void, host: HTMLElement = document.body) {
   if (!to) return;
   const r = to.getBoundingClientRect(), tx = r.left + r.width / 2, ty = r.top + r.height / 2;
   const e = document.createElement('i');
   e.className = 'ember'; e.style.setProperty('--c', color);
   e.style.left = `${x}px`; e.style.top = `${y}px`;
-  document.body.append(e);
+  host.append(e);
   const mx = (x + tx) / 2 + (Math.random() - 0.5) * 160, my = Math.min(y, ty) - 120;
   const t0 = performance.now() + delay, dur = 450;
   const frame = (now: number) => {
