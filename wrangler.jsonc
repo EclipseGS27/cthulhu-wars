@@ -2,6 +2,7 @@
 {
   "name": "cthulhu-wars",
   "main": "server/worker.js",
+  "workers_dev": true,
   "compatibility_date": "2026-06-01",
   "assets": { "directory": "host/client", "binding": "ASSETS", "not_found_handling": "none" },
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
