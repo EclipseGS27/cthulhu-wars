@@ -13,6 +13,10 @@ const ready = new Map<string, Asset>();
 const waiting = new Map<string, ((a: Asset) => void)[]>();
 let names: Set<string> | null = null;
 const loader = new GLTFLoader();
+/** Some hosts refuse to fetch a blob: address, which is how three.js reads the pictures packed inside a model. There, plain image elements do it. */
+const blobs = (() => { const u = URL.createObjectURL(new Blob(['x'])); return fetch(u).then(() => true, () => false).finally(() => URL.revokeObjectURL(u)); })();
+let plainPictures = false; void blobs.then((ok) => { plainPictures = !ok; });
+loader.register((parser) => { if (plainPictures) (parser as unknown as { textureLoader: THREE.Loader }).textureLoader = new THREE.TextureLoader(parser.options.manager); return { name: 'pictures' }; });
 const json = (f: string, or: unknown) => fetch(`./models/${f}`).then((r) => (r.ok ? r.json() : or)).catch(() => or);
 const manifest = Promise.all([json('manifest.json', []), json('moves.json', {})]).then(([x, y]) => { names = new Set(x as string[]); book = y as typeof book; });
 
@@ -20,7 +24,7 @@ function request(name: string, use: (a: Asset) => void) {
   const a = ready.get(name); if (a) return use(a);
   const q = waiting.get(name); if (q) { q.push(use); return; }
   waiting.set(name, [use]);
-  void manifest.then(() => {
+  void Promise.all([manifest, blobs]).then(() => {
     if (!names!.has(name)) return;
     loader.load(`./models/${name}.glb`, (g) => {
       const asset: Asset = { name, scene: g.scene, clips: g.animations, moves: book[name] ?? { hits: [], idle: 1 }, paths: new Map() };

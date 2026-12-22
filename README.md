@@ -16,6 +16,14 @@ Click an Area to see its Units and the legal Actions there. Tick Units, click a 
 Keys: R hides the Spellbook requirements panel, C cycles the table light (`client/candles.ts`).
 Undo steps back one decision. The game autosaves in the browser.
 
+## Main menu, bots and tutorial
+- `client/menu.ts`, `client/menu.css`: main menu, Versus Bots, Online, Factions and Options pages. `client/factions.ts` holds the play advice.
+- `src/engine/bot.ts`: `botMove(state, level)` returns a command for whichever faction must decide. One Action of lookahead; dice are judged by odds, never by reading the RNG.
+- `client/tutorial.ts`: the guided game. A list of steps over a real game with a scripted rival and fixed dice.
+- Bots play all seven factions, High Priests and the two-player rules.
+- Music lives in `client/public/music`: `menu.mp3` (main menu), `table.ogg` (during play), `battle.mp3` (battles). `client/links.ts` holds the video guide link.
+- `tools/cutout.py`: re-run it on `art-source/*.png` for clean unit cutouts. Keep the current Flying Polyp and Nyarlathotep files; their sources do not key well or are out of date.
+
 ## Layout
 - `src/engine/map.ts` Earth map, 2/4-player layout (West 3P side, East 5P side), 17 Areas and adjacency.
 - `src/engine/data.ts` factions, units, spellbooks, spellbook requirements, ritual tracks.
