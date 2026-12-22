@@ -1226,6 +1226,7 @@ function buildOrders(f: FactionId) {
       if (ac) add(here, { title: 'Devolve', icon: medal('Devolve'), cost: null, cmd: { type: 'devolve', units: [ac.id] } });
     }
   }
+  if (a) for (const m of travels(f)) if (!apply(S, f, m.make(a)).ok) aimed(anywhere, m.o, m.say, m.make); // standing on Hastur, the King or a Byakhee: the power is here too
   const cth = mapUnits(f).find((u) => u.type === 'Cthulhu');
   if (cth) add(anywhere, { title: 'Submerge', icon: medal('Submerge'), cost: 1, cmd: { type: 'submerge', units: unitsAt(cth.loc, f).filter((u) => u.id !== cth.id).map((u) => u.id) } });
   const third = S.f[f].spellbooks.includes('ThirdEye') && gooInPlay(f, 'Hastur') ? 1 : 2;
@@ -1256,16 +1257,26 @@ function buildOrders(f: FactionId) {
   add(anywhere, { title: 'Give a rival 3 Doom', icon: glyph('doom'), cost: 0, cmd: { type: 'grantDoom', faction: enemies[0] } });
   return { here, anywhere, off };
 }
+/** Spellbook Actions that send someone somewhere: you choose the power first, then the Area. */
+function travels(f: FactionId): { o: Omit<Order, 'cmd'>; say: string; make: (x: AreaId) => Command }[] {
+  const S = s!, has = (b: SpellbookId) => S.f[f].spellbooks.includes(b), king = mapUnits(f).find((u) => u.type === 'KingInYellow'), dead = king ? unitsAt(king.loc as AreaId, f).filter((u) => u.type === 'Undead').map((u) => u.id) : [];
+  return [
+    ...(has('HeWhoMustNotBeNamed') ? [{ o: { title: 'He Who Must Not Be Named', icon: medal('HeWhoMustNotBeNamed'), cost: 1 }, say: 'click an Area with a Cultist, and Hastur appears there. You then take a second Action', make: (to: AreaId): Command => ({ type: 'heWhoMustNotBeNamed', to }) }] : []),
+    ...(has('ScreamingDead') ? [{ o: { title: 'The Screaming Dead', icon: medal('ScreamingDead'), cost: 1 }, say: 'click an adjacent Area for the King. You then take a second Action', make: (to: AreaId): Command => ({ type: 'screamingDead', to, undead: dead }) }] : []),
+    ...(has('Shriek') ? [{ o: { title: 'Shriek of the Byakhee', icon: medal('Shriek'), cost: 1 }, say: 'click where the Byakhee fly', make: (to: AreaId): Command => ({ type: 'shriek', byakhee: mapUnits(f).filter((u) => u.type === 'Byakhee' && u.loc !== to).map((u) => u.id), to }) }] : []),
+  ];
+}
 /** Nothing selected: every kind of Action you can take somewhere, with the number of places. Clicking one lights those places. */
-const WHY: Record<string, string> = { recruit: 'None left in your Pool', buildGate: 'You need a Cultist in an Area that has no Gate', summon: 'You need a Gate you control, and one of these left in your Pool', battle: 'No enemy shares an Area with a Unit of yours that has Combat', capture: 'No unprotected enemy Cultist shares an Area with a Monster or Great Old One of yours' };
+const WHY: Record<string, string> = { recruit: 'None left in your Pool', buildGate: 'You need a Cultist in an Area that has no Gate', summon: 'You need a Gate you control, and one of these left in your Pool', battle: 'No enemy shares an Area with a Unit of yours that has Combat', capture: 'No unprotected enemy Cultist shares an Area with a Monster or Great Old One of yours',
+  dreams: 'You need an Acolyte in your Pool, and an enemy Acolyte on the map', zingaya: 'No Undead of yours shares an Area with an enemy Acolyte, or your Pool has no Undead', captureMonster: 'No unprotected enemy Monster shares an Area with Tsathoggua', cursedSlumber: 'You need a Gate you control', ancientSorcery: 'You need a Serpent Man on the map, with power left to borrow', avatar: 'No Monster or Cultist to swap places with', beyondOne: 'You need a Unit costing 3 or more at a Gate, and an Area without one', shriek: 'You need a Byakhee on the map' };
 function boardOrders(f: FactionId, off: Order[] = []): Order[] {
   const S = s!, list: Order[] = [], enemies = S.seats.filter((x) => x !== f), areas = M(S).areas;
   const done = S.turnState.mainDone; if (!S.f[f].power) return list;
-  const spots = (o: Omit<Order, 'cmd'>, make: (x: AreaId) => Command, ok = (x: AreaId) => apply(S, f, make(x)).ok) => {
+  const spots = (o: Omit<Order, 'cmd'>, make: (x: AreaId) => Command, ok = (x: AreaId) => apply(S, f, make(x)).ok, say = 'click a glowing Area') => {
     const at = areas.filter(ok);
     if (!at.length && !done && o.cls !== 'gold') { const near = areas.find((x) => unitsAt(x, f).length && S.gates.some((g) => g.area === x)) ?? areas[0], r = apply(S, f, make(near)), short = typeof o.cost === 'number' && S.f[f].power < o.cost;
       off.push({ ...o, cmd: make(near), where: short ? `needs ${o.cost} Power` : 'not now', reason: short ? `You have ${S.f[f].power} of the ${o.cost} Power it costs` : WHY[make(near).type] ?? (r.ok ? '' : r.error.charAt(0).toUpperCase() + r.error.slice(1)) }); }
-    if (at.length) list.push({ ...o, cmd: make(at[0]), where: at.length === 1 ? AREAS[at[0]].name : `${at.length} Areas`, aim: { say: 'click a glowing Area', areas: at, make } });
+    if (at.length) list.push({ ...o, cmd: make(at[0]), where: at.length === 1 ? AREAS[at[0]].name : `${at.length} Areas`, aim: { say, areas: at, make } });
     return at.length > 0;
   };
   if (mapUnits(f).length && !done) list.push({ title: 'Move', icon: glyph('move'), cost: '1 per Unit', cmd: { type: 'move', moves: [] }, key: 'move' });
@@ -1276,6 +1287,17 @@ function boardOrders(f: FactionId, off: Order[] = []): Order[] {
   const vs = (type: 'battle' | 'capture') => (area: AreaId): Command => ({ type, area, enemy: enemies.find((enemy) => apply(S, f, { type, area, enemy }).ok) ?? enemies[0] });
   spots({ title: unlimitedBattle(S, f) ? 'Unlimited Battle' : 'Battle', icon: glyph('battle'), cost: 1, cls: 'red', key: 'battle', look: true }, vs('battle'));
   spots({ title: 'Capture', icon: glyph('capture'), cost: 1, look: true }, vs('capture'));
+  // every learned Spellbook that is an Action, wherever it can be used: greyed with the reason when it cannot
+  const knows = (b: SpellbookId) => S.f[f].spellbooks.includes(b), on2 = (type: 'dreams' | 'zingaya' | 'captureMonster') => (area: AreaId): Command => ({ type, area, enemy: enemies.find((enemy) => apply(S, f, { type, area, enemy }).ok) ?? enemies[0] });
+  for (const m of travels(f)) spots(m.o, m.make, undefined, m.say);
+  if (knows('Dreams')) spots({ title: 'Dreams', icon: medal('Dreams'), cost: 2, look: true }, on2('dreams'));
+  if (knows('Zingaya')) spots({ title: 'Zingaya', icon: medal('Zingaya'), cost: 1, look: true }, on2('zingaya'));
+  if (knows('CaptureMonster')) spots({ title: 'Capture Monster', icon: medal('CaptureMonster'), cost: 1, look: true }, on2('captureMonster'));
+  if (knows('CursedSlumber') && !S.slumber) spots({ title: 'Cursed Slumber', icon: medal('CursedSlumber'), cost: 1 }, (area) => ({ type: 'cursedSlumber', area }));
+  if (knows('AncientSorcery')) spots({ title: 'Ancient Sorcery', icon: medal('AncientSorcery'), cost: 1, look: true }, (area) => ({ type: 'ancientSorcery', unit: unitsAt(area, f).find((u) => u.type === 'SerpentMan')?.id ?? '', faction: enemies[0] }), (area) => { const u = unitsAt(area, f).find((x) => x.type === 'SerpentMan'); return !!u && enemies.some((faction) => apply(S, f, { type: 'ancientSorcery', unit: u.id, faction }).ok); });
+  if (gooInPlay(f, 'ShubNiggurath')) spots({ title: 'Avatar', icon: medal('heart'), cost: 1, look: true }, (area) => ({ type: 'avatar', area, faction: S.seats.find((faction) => apply(S, f, { type: 'avatar', area, faction }).ok) ?? f }));
+  if (hasAbility(S, f, 'OW')) spots({ title: 'The Beyond One', icon: medal('BeyondOne'), cost: 1, look: true }, (area) => ({ type: 'beyondOne', unit: unitsAt(area, f)[0]?.id ?? '', to: area }), (area) => unitsAt(area, f).some((u) => UNIT_DEFS[u.type].cost >= 3 && areas.some((to) => apply(S, f, { type: 'beyondOne', unit: u.id, to }).ok)));
+  if (Object.values(S.units).some((u) => u.faction === f && u.type === 'Cthulhu' && u.loc === 'submerged')) spots({ title: 'Cthulhu rises', icon: medal('Submerge'), cost: 0 }, (area) => ({ type: 'unsubmerge', area }), undefined, 'click where Cthulhu comes up');
   for (const t of FACTIONS[f].units) { // a Great Old One is always listed: awake, ready, or with what is missing
     if (UNIT_DEFS[t].kind !== 'goo' || Object.values(S.units).some((u) => u.faction === f && u.type === t && u.loc !== 'pool')) continue;
     const cost = S.f[f].awakened[t] && (t === 'Cthulhu' || (t === 'Tsathoggua' && hasAbility(S, f, 'GC'))) ? 4 : UNIT_DEFS[t].cost;
