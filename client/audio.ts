@@ -2,9 +2,12 @@
 export type Sfx =
   | 'click' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
   | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'
-  | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS';
+  | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS' | 'sting-OW' | 'sting-SL' | 'sting-WW'
+  | 'chorus' | 'growl' | 'troll' | 'gale' | 'freeze' | 'wind' | 'portal' | 'curse' | 'wendigo' | 'snore' | 'hiss' | 'slam' | 'claw' | 'wet' | 'arcane' | 'ice' | 'wave' | 'bolt' | 'whoosh' | 'stab' | 'screech' | 'horn';
 
-const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6 };
+const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6, 'sting-OW': 0.6, 'sting-SL': 0.6, 'sting-WW': 0.55, claw: .5, slam: .75, whoosh: .45, wet: .5, stab: .5, growl: .5, troll: .5, gale: .5, wind: .45, screech: .4, chorus: .5, snore: .6, arcane: .5, bolt: .5, wave: .55, ice: .6, hiss: .45 };
+/** Sounds heard often have several takes. */
+const TAKES: Partial<Record<Sfx, number>> = { claw: 3 };
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
@@ -71,7 +74,7 @@ export async function play(name: Sfx, gain = 1, screenX?: number, rate = 1) {
     alternate = !alternate;
     return wood(alternate ? .686 : .865, .085, gain * .95);
   }
-  const buf = await load(name); if (!buf || !master) return;
+  const take = TAKES[name] ?? 1, buf = await load(take > 1 ? [name, ...Array.from({ length: take - 1 }, (_, i) => `${name}${i + 2}`)][Math.floor(Math.random() * take)] : name); if (!buf || !master) return;
   const src = c.createBufferSource(); src.buffer = buf;
   src.playbackRate.value = rate;
   const g = c.createGain(); g.gain.value = (VOL[name] ?? 0.7) * gain * settings.sfx;
@@ -133,5 +136,5 @@ if (typeof document !== 'undefined') {
 }
 
 /** Each faction's call. The three newer factions borrow a recorded one, pitched to suit them. */
-const STING: Record<string, [Sfx, number]> = { GC: ['sting-GC', 1], CC: ['sting-CC', 1], BG: ['sting-BG', 1], YS: ['sting-YS', 1], OW: ['sting-CC', .72], SL: ['sting-GC', .74], WW: ['sting-YS', 1.24] };
+const STING: Record<string, [Sfx, number]> = { GC: ['sting-GC', 1], CC: ['sting-CC', 1], BG: ['sting-BG', 1], YS: ['sting-YS', 1], OW: ['sting-OW', 1], SL: ['sting-SL', 1], WW: ['sting-WW', 1] };
 export const sting = (f: string, vol = 1) => { const [name, rate] = STING[f]; play(name, vol, undefined, rate); };

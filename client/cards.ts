@@ -149,6 +149,4 @@ export const UNIT_COST_TEXT: Partial<Record<string, string>> = {
 /** High Priest card (optional rules). */
 export const OATH_TEXT = "Unspeakable Oath (Ongoing): At the end of any player's Action (even if it is not your turn), Sacrifice your High Priest (return him to your Pool) and gain 2 Power. This may also be done during the Gather Power and Doom Phases.";
 /** Cultists look different in every faction; everything else has one picture. */
-export const face = (f: string, t: string) => (t === 'HighPriest' && UNPAINTED.has(f) ? `${f}-Acolyte` : t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);
-/** Factions whose High Priest has no picture or model yet: a larger Acolyte stands in for him. */
-const UNPAINTED = new Set(['OW', 'SL', 'WW']);
+export const face = (f: string, t: string) => (t === 'Acolyte' || t === 'HighPriest' ? `${f}-${t}` : t);

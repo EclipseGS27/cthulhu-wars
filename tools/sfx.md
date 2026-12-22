@@ -37,3 +37,36 @@ Played on the turn hand-off and when that faction awakens a Great Old One. Trimm
 - `sting-CC.mp3`: "Designed, Eerie, Swell, Riser, Ghosty, Wobble Whisper" (epidemic_sound:373b0dd8-4f4d-49de-abc6-17e6d3a96a4e)
 - `sting-BG.mp3`: "Creatures, Monster, Alien, Dragon, Voice, Growl, Snarl, Big, Scary" (epidemic_sound:0f371bb5-9a91-461e-8adb-0a4d1217733c)
 - `sting-YS.mp3`: "Musical, Stinger, Warped Choir, Vocal Transition, Ghostly, Cinematic Imaging Element, Horror 04", first take only (epidemic_sound:1796cb13-7e16-4eb0-8936-519653c812b7)
+
+## Blows, and the Opener, Sleeper and Windwalker (Epidemic Sound, via Higgsfield)
+All recorded or designed library sounds, none generated. Peak-normalised to -2 dB, cut so the hit is at the very start of the file. The game varies the pitch by a few percent each time, and `claw` rotates through three takes.
+
+| name | Epidemic Sound id | title | trim |
+|---|---|---|---|
+| arcane | 5c5a7cb6-0969-4bc8-a0bd-b3531347b2a0 | Magic, Dark, Impact, Deep, Sustained, Ghostly 01 | 0-1.7 s |
+| bolt | 77cce8cd-b59e-4455-ae64-2c39883074d9 | Electricity Magic, Spell, Cast, Impact 01 | 0.5-2.3 s |
+| chorus | 80c1e2ea-3e6a-4cb6-8854-b93eca7663ae | Voices, Ethereal Being, Whispers, Scary, Creepy 02 | 0.6-3.8 s |
+| claw | 099bc900-f20d-4849-ac0e-24454fe9fd29 | Claw Attack, Scratch, Slash, Swish, Gore 02 | 0.12-0.67 s |
+| claw2 | 099bc900-f20d-4849-ac0e-24454fe9fd29 | Claw Attack, Scratch, Slash, Swish, Gore 02 | 1.5-2.05 s |
+| claw3 | 099bc900-f20d-4849-ac0e-24454fe9fd29 | Claw Attack, Scratch, Slash, Swish, Gore 02 | 2.93-3.48 s |
+| curse | 26b4ce7c-06cf-4a06-8426-cb3621f27ed0 | Magic, Evil, Death, Spell, Arcane, Deep, Impact, Hit | 0-1.8 s |
+| freeze | e3f5132f-3e8e-43ff-81a3-fb986455178a | Magic, Ice Freeze Flow, Freezing Spell | 0.4-4.0 s |
+| gale | 8a8dbc4c-36c5-4c42-89dd-40ea3443dc84 | Creepy Howling Wind, Screaming | 14.2-19.2 s |
+| growl | 956ab89d-8a61-4606-884d-45b0dc7a1dde | Creatures, Monster, Deep Growl 01 | 0.8-2.8 s |
+| hiss | cdb0607d-8993-4cd9-b5a4-2c0d75b14a6b | Animals, Snake, Hiss, Short | 0.72-1.72 s |
+| horn | d06363f8-75b6-4fd4-bd5d-725b5e2c9fab | War Horn, Ancient, Blast | 0.85-2.85 s |
+| ice | 43d57c88-231d-434f-9b70-e3cd06fbb20a | Ice, Freeze Whoosh, Debris 03 | 1-2.2 s |
+| portal | 487b253f-9646-491e-902e-8a23900a74bf | Magical Portal, Open 02 | 0.15-4.15 s |
+| screech | e1080320-7620-4627-83b6-6868702e64d3 | Creatures, Monster, Scream, Screech, Roar | 0-1.1 s |
+| slam | f8a8d469-487a-4c17-9905-f43f4e0e362f | Impact, Troll, Fight, Impact Rock Ground 07 | 0-1.3 s |
+| snore | ef3bd97c-bde4-494e-8358-b8d41cc79ba5 | Creatures, Giant Creature, Snoring | 19.4-24.0 s |
+| stab | d1b59ed5-5829-4ba5-94d0-5163b56f0a24 | Gore, Stab, Knife, Squelch, Blood 01 | 0-0.5 s |
+| sting-OW | 0641788f-cc68-4fce-bce7-4a0535979963 | Magic, Dark, Warp, Spell, Arcane, Eerie 03 | 0-2 s |
+| sting-SL | a5e0f7d7-3b2c-42e7-8c48-b8f1a6de26e7 | Creatures, Monster, Deep, Throaty, Growl | 2.2-4.5 s |
+| sting-WW | d06363f8-75b6-4fd4-bd5d-725b5e2c9fab | War Horn, Ancient, Blast | 0.55-3.35 s |
+| troll | d605522d-3c12-4fad-9b74-ca24e4c6a93b | Creatures, Troll, Rock Giant, Growl, Low 01 | 0.3-2.9 s |
+| wave | 6bdd6c4f-31f7-4ee4-8f72-083cbc4121e9 | Big Water Whoosh, Sharp Splash, Wave | 0.75-2.85 s |
+| wendigo | c6af4e18-3b9e-481b-9b64-609a92f179a7 | Creatures, Wendigo, Spirit, Vocalizations, Shriek 01 | 0.65-2.35 s |
+| wet | 6bde2f07-af21-47df-83e7-f049e33bf499 | Impact, Slap, Drops, Wet 11 | 0.08-0.78 s |
+| whoosh | 689b1489-8811-4963-a9af-28187d5c7486 | Whoosh, Deep, Low, Cinematic | 0.5-1.8 s |
+| wind | 7c3d2edb-e5eb-4e25-99cb-fbebdc0b2244 | Wind Gust, Howling, Whistling, Polar | 10.9-13.9 s |

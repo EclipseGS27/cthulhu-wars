@@ -37,7 +37,7 @@ void main(){
     float s = a*2. + 9.*log(r + .06) - t*3.4, foam = fbm(vec2(s*1.3, r*9. - t*.6)), arms = pow(.5 + .5*sin(s), 3.);
     float edge = .93*open + .05*sin(a*5. + t*2.) - .05*fbm(vec2(a*3., t));
     c = mix(dark, accent*.28, smoothstep(0., .8, r)) + accent*.55*arms*smoothstep(.1, .6, r) + vec3(.75, 1., .92)*pow(foam, 4.)*3.2*smoothstep(.15, .7, r);
-    c += vec3(.8, 1., .95) * line(r - edge + .03, .06) * (.5 + foam); alpha = smoothstep(edge, edge - .06, r);
+    c += mix(accent, vec3(.8, 1., .95), .5) * line(r - edge + .03, .045) * (.2 + .8*foam); alpha = smoothstep(edge, edge - .06, r);
   } else if (kind == 1) {                           // a hole with stars in it
     vec2 w0 = vec2(cos(a), sin(a)); float jag = .8*open*(.72 + .55*fbm(w0*2.1 + t*.12) + .34*pow(noise(w0*7. + 5. + t*.3), 3.) - .16*noise(w0*13. - t*.4)); vec2 q = v*(3. + 1.5*r); float w = fbm(q + vec2(t*.25, -t*.2) + 1.6*fbm(q*1.3 - t*.15));
     c = dark + accent*.5*pow(w, 3.)*2.4 + vec3(.55, .2, .9)*.35*pow(fbm(q*1.7 + 9.), 3.)*3.; float st = hash(floor(v*70.)); c += step(.985, st) * (.4 + .6*sin(t*6. + st*900.)) * vec3(.9, .95, 1.);
@@ -74,7 +74,7 @@ export function motes(o: Rite['motes'], tall: number) {
       void main(){ float life = fract(position.y + t*k.y*(.6 + .8*position.z)/tall), ang = position.x*6.2832 + (t*k.x*(.6 + .8*position.z)) + life*k.x*.8;
         float r = mix(k.z, k.w, life)*(.55 + .7*position.z); vec3 p = vec3(cos(ang)*r, life*life*tall*.4 + life*tall*.6, sin(ang)*r);
         f = step(fract(position.x*7.3 + position.y*3.1), amount) * smoothstep(0., .1, life) * smoothstep(1., .55, life); vec4 mv = modelViewMatrix*vec4(p, 1.); gl_Position = projectionMatrix*mv; gl_PointSize = size*(.5 + position.z)*1400./-mv.z; }`,
-    fragmentShader: `uniform vec3 color; varying float f; void main(){ float d = length(gl_PointCoord - .5)*2., a = exp(-4.5*d*d)*f; if (a < .01) discard; gl_FragColor = vec4(color*1.4, a); }`,
+    fragmentShader: `uniform vec3 color; varying float f; void main(){ float d = length(gl_PointCoord - .5)*2., a = exp(-4.5*d*d)*f; if (a < .01) discard; gl_FragColor = vec4(color*color*1.1, a); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
   const p = new THREE.Points(g, m); p.frustumCulled = false; return p;
@@ -122,7 +122,7 @@ function bolt(color: string) {
 export interface Actor { body: () => THREE.Object3D | null; props: THREE.Object3D[]; reveal: (y: number) => void; roar: () => void }
 export class Summoning {
   group = new THREE.Group(); t = 0; over = false; shake = 0; readonly rite: Rite; private said = new Set<string>();
-  private floor: THREE.ShaderMaterial; private sparks; private grow = { value: 0 }; private clock = { value: 0 }; private cloth?: THREE.Mesh; private lamp: THREE.PointLight; private ring: THREE.Mesh; private beam?: THREE.Mesh;
+  private floor: THREE.ShaderMaterial; private sparks; private grow = { value: 0 }; private clock = { value: 0 }; private cloth?: THREE.Mesh; private lamp: THREE.PointLight; private roared = false; private set = false; private beam?: THREE.Mesh;
   private flash: { o: THREE.Group; t: number }[] = []; private struck = 0;
   constructor(readonly type: UnitType, readonly tall: number, spot: THREE.Vector3, private actor: Actor, private say: (beat: 'start' | 'bolt' | 'roar' | 'end') => void, private pace = 1) {
     const r = this.rite = RITES[type]!, accent = new THREE.Color(r.accent); this.group.position.copy(spot);
@@ -135,7 +135,6 @@ export class Summoning {
     }
     if (r.rags) { this.cloth = rags(r.rags, tall); this.group.add(this.cloth); }
     this.lamp = new THREE.PointLight(accent, 0, 14, 1.3); this.lamp.position.set(.6, 1.2, 2.4); this.group.add(this.lamp);
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(.955, 1, 96), new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); this.ring.rotation.x = -Math.PI / 2; this.ring.position.y = .09; this.group.add(this.ring);
     if (r.pillar) {
       this.beam = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.35, 11, 40, 1, true).translate(0, 5.5, 0), new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, amount: { value: 0 }, accent: { value: accent } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
         fragmentShader: 'varying vec2 u; uniform float t, amount; uniform vec3 accent; void main(){ float s = .5 + .5*sin(u.x*50. + t*.8)*sin(u.x*23. - t*1.3); gl_FragColor = vec4(accent*(.35 + .6*s), amount*.34*pow(1. - u.y, 1.5)*(.4 + s)); }', transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
@@ -163,19 +162,14 @@ export class Summoning {
     let glare = 0;
     for (const f of this.flash) { f.t += dt; const v = f.t < .07 || (f.t > .11 && f.t < .2); f.o.visible = v; if (v) glare = 1; }
     for (const f of this.flash.filter((x) => x.t > .22)) { this.drop(f.o); this.group.remove(f.o); } this.flash = this.flash.filter((x) => x.t <= .22);
-    if (since > 0) { this.once('roar'); if (!this.ring.userData.on) { this.ring.userData.on = 1; this.finishBody(); this.actor.roar(); } const k = Math.min(1, since / .95); this.ring.scale.setScalar(.6 + 6 * (1 - (1 - k) ** 2)); (this.ring.material as THREE.MeshBasicMaterial).opacity = .85 * (1 - k); }
+    if (since > 0) { this.once('roar'); if (!this.roared) { this.roared = true; this.finishBody(); this.actor.roar(); } }
     this.lamp.intensity = 7 * open + 60 * glare + (since > 0 ? 26 * Math.exp(-since * 3) : 0); this.lamp.position.y = 1 + this.tall * .5 * step(BEAT.come, BEAT.there, t);
     this.shake = .035 * step(BEAT.come - .3, BEAT.come + .4, t) * (1 - step(BEAT.there - .3, BEAT.there, t)) + (since > .75 ? .16 * Math.exp(-(since - .75) * 5) : 0) + .05 * glare;
-    if (t <= BEAT.roar) this.pose(t); else if (!this.ring.userData.set) { this.ring.userData.set = 1; this.pose(99); this.finishBody(); }
+    if (t <= BEAT.roar) this.pose(t); else if (!this.set) { this.set = true; this.pose(99); this.finishBody(); }
     if (t >= BEAT.end) { this.over = true; this.once('end'); }
   }
   /** 0 to 1: how far the camera has come down to the rite. */
   get closeness() { return step(0, 1.25, this.t) * (1 - step(BEAT.leave, BEAT.end, this.t)); }
   private drop(o: THREE.Object3D) { o.traverse((x) => { const m = x as THREE.Mesh; m.geometry?.dispose(); (m.material as THREE.Material | undefined)?.dispose?.(); }); }
   dispose() { this.drop(this.group); this.group.removeFromParent(); }
-}
-/** Lesser arrivals: a puff of coloured sparks at the Gate. */
-export function puff(color: string) {
-  const p = motes({ n: 90, swirl: 3, up: 2.6, r0: .5, r1: .28, size: .045, color }, 1.7); let t = 0;
-  return { obj: p, tick(dt: number) { t += dt; p.material.uniforms.t.value = t; p.material.uniforms.amount.value = step(0, .15, t) * (1 - step(.45, 1.1, t)); if (t < 1.15) return true; p.geometry.dispose(); p.material.dispose(); p.removeFromParent(); return false; } };
 }

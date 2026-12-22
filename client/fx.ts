@@ -5,7 +5,7 @@ import type { GameState } from '../src/engine/types';
 import { play, sting, duck } from './audio';
 import { ember, burst } from './juice';
 
-export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
+export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; omen?: (kind: 'ice' | 'curse' | 'beyond', a: AreaId, from?: AreaId) => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
 let cineTimer = 0, cineEnd = 0;
 /** Milliseconds until the title card on screen has gone. */
@@ -71,6 +71,13 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     titleCard(b.x.replace(/([a-z])([A-Z])/g, '$1 $2'), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
     return;
   }
+  // the new factions' own powers show on the board
+  const said = cur.log.slice(prev.log.length), named = (x: string) => (Object.keys(AREAS) as AreaId[]).find((a) => AREAS[a].name === x), curse = said.map((l) => /^Dread Curse of Azathoth on (.+): rolled/.exec(l)).find(Boolean), door = said.map((l) => /^The Beyond One: .+ from (.+) to (.+)$/.exec(l)).find(Boolean);
+  if (cur.iceAge && cur.iceAge !== prev.iceAge) { st.omen?.('ice', cur.iceAge); play('freeze'); play('gale', .6); return; }
+  if (curse) { const a = named(curse[1]); if (a) st.omen?.('curse', a); play('curse', 1.1); play('chorus', .8); return; }
+  if (door) { const a = named(door[2]); if (a) st.omen?.('beyond', a, named(door[1])); play('portal'); return; }
+  if (cur.seats.some((f) => cur.f[f].hibernating && !prev.f[f].hibernating)) { play('snore'); return; }
+  if (said.some((l) => /howl/i.test(l))) play('wendigo');
   if (cur.battle && !prev.battle) { sound = 'battle'; duck(-8, 6000); }
   else if (removed && (cur.battle || prev.battle)) sound = 'kill';
   else if (captured) sound = 'whisper';

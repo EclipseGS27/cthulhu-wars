@@ -187,9 +187,9 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
     // the dice tumble inside the war table, over the armies as they stood when the dice were thrown
     document.body.classList.add('battle', 'rolling');
     if (ui.staged !== roll.area) { ui.staged = roll.area; scene.stage(roll.area); }
-    scene.clash(roll.area, [roll.attacker, roll.defender]);
+    const fight = scene.clash(roll.area, [roll.attacker, roll.defender]);
     rollSound(roll.attack.length, 0, -.25); rollSound(roll.defense.length, rollDelay(roll), .25);
-    return reveal(warTable(null, { S: current.battle ? current : prev, area: roll.area, A: roll.attacker, D: roll.defender, exempt: (current.battle ?? prev.battle)?.exempt ?? [] }, roll), rollDelay(roll) * 2 + 1900, finish, 'warRoll');
+    return reveal(warTable(null, { S: current.battle ? current : prev, area: roll.area, A: roll.attacker, D: roll.defender, exempt: (current.battle ?? prev.battle)?.exempt ?? [] }, roll), Math.max(rollDelay(roll) * 2 + 1900, Math.min(4600, fight)), finish, 'warRoll');
   }
   if (cmd.type === 'desecrate' && current.lastDesecrate) {
     const { area, roll, target, success } = current.lastDesecrate;
@@ -378,7 +378,9 @@ scene.onUnit = (id) => {
 };
 const skipHint = document.createElement('div'); skipHint.id = 'skipRite'; skipHint.textContent = 'Click to skip'; document.body.append(skipHint);
 let riteAt = 0;
-const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], YogSothoth: [['gate', .55], ['whisper', .6]], Tsathoggua: [['ritual', .6], ['submerge', .55]], RhanTegoth: [['submerge', .8], ['ritual', .75]], Ithaqua: [['whisper', 1.3], ['whisper', .7]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
+const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], YogSothoth: [['portal', .8], ['chorus', .8]], Tsathoggua: [['snore', .85], ['ritual', .6]], RhanTegoth: [['freeze', .75], ['troll', .7]], Ithaqua: [['gale', .9], ['freeze', 1]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
+/** Each new god has a voice of its own. */
+const roars: Partial<Record<UnitType, [Parameters<typeof play>[0], number]>> = { KingInYellow: ['roar', 1.15], Cthulhu: ['roar', .8], YogSothoth: ['curse', .6], Tsathoggua: ['growl', .55], RhanTegoth: ['troll', .7], Ithaqua: ['screech', .5] };
 scene.onRite = (beat, type, f, a) => {
   if (beat === 'start') {
     riteAt = performance.now(); document.body.classList.add('summoning'); document.body.dataset.rise = '1'; clearTimeout(riseTimer); holdCards(8000); duck(-9, 6800);
@@ -386,7 +388,7 @@ scene.onRite = (beat, type, f, a) => {
     scene.flare(C(f), 5.2);
   }
   if (beat === 'bolt') play('battle', .5, undefined, .9 + Math.random() * .3);
-  if (beat === 'roar') { play('roar', 1.2, undefined, type === 'KingInYellow' ? 1.15 : type === 'Cthulhu' ? .8 : .95); sting(f, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
+  if (beat === 'roar') { { const [name, rate] = roars[type] ?? ['roar', .95]; play(name, 1.2, undefined, rate); } sting(f, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
   if (beat === 'end') { document.body.classList.remove('summoning'); delete document.body.dataset.rise; holdCards(cineLeft() > 900 ? 900 : cineLeft()); }
 };
 const skipRite = (e: Event) => { if (scene.summoning && performance.now() - riteAt > 500) { e.preventDefault(); e.stopPropagation(); scene.skipRite(); holdCards(1100); } };
@@ -396,7 +398,7 @@ const stageHooks = {
   punch: () => scene.fovPunch(),
   gateAt: (a: AreaId) => scene.screenOf(a),
   flare: (color: string) => scene.flare(color),
-  rite: () => scene.summoning,
+  rite: () => scene.summoning, omen: (kind: 'ice' | 'curse' | 'beyond', a: AreaId, from?: AreaId) => scene.omen(kind, a, from),
   marker: (f: FactionId) => document.querySelector<HTMLElement>(`#z-altar .dm[data-f="${f}"]`),
   pip: (f: FactionId) => document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips i:nth-child(${s!.f[f].spellbooks.length || 1})`),
 };
