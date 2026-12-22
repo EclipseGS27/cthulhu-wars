@@ -4,7 +4,7 @@ Milestone 1: a server-authoritative rules engine in TypeScript. No graphics yet.
 
 ```
 npm install
-npm test          # 86 tests, including 65 random full games (25 GC vs CC, 40 with all four factions)
+npm test          # 211 tests, including random full games over many seatings of all seven factions
 npm run typecheck
 npm run dev       # hotseat prototype in the browser (http://localhost:5173)
 ```
@@ -34,6 +34,8 @@ Every `apply` returns a new state or a rule error. Dice come from a seeded RNG s
 - Crawling Chaos: Flight, Harbinger, Nyarlathotep combat, all 6 Spellbooks, all 6 requirements.
 - Black Goat: Fertility Cult, Shub-Niggurath (2-Cultist sacrifice, combat formula, Avatar), all 6 Spellbooks (Frenzy, Necrophagy, Ghroth, Red Sign, Blood Sacrifice, Thousand Young), all 6 requirements.
 - Yellow Sign: Feast, King in Yellow (Desecrate), Hastur (Vengeance, combat = Ritual cost), Undead/Byakhee group combat, all 6 Spellbooks (Passion, Zingaya, Shriek, Screaming Dead, He Who Must Not Be Named, Third Eye), all 6 requirements.
+
+- Opener of the Way, Sleeper and Windwalker: every ability, Great Old One, Spellbook and requirement (`test/expansion.test.ts`). A table seats 2 to 4 of the 7 factions.
 
 ## Rules checked against the Factions & Expansions compendium
 Unit counts, costs and Combat for all four factions; Spellbook costs (Dreams is 2 Power per the Onslaught 3 errata); Un-Submerge is free; Thousand Forms once per turn; Passion triggers once per enemy action however many Cultists are lost; King in Yellow awakens beside any of your Units in an Area without a Gate; Awaken Hastur gives an Elder Sign; "Share Areas with all enemies" gives 1 Power per enemy.

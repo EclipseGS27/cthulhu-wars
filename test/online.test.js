@@ -38,3 +38,14 @@ it('separates seat authority, resolves simultaneous claims and resumes a redacte
  expect(owner.state.rng).toBe(0);
  expect(JSON.stringify(owner)).not.toContain(b);
 });
+it('seats the newer factions online and lets each pick its starting Area in turn',async()=>{
+ const db=database(), a='a'.repeat(32),b='b'.repeat(32);
+ const {room}=await (await table(db,{action:'create',token:a,seats:['OW','WW'],seat:'OW'})).json();
+ const ask=(token,action,revision,cmd)=>table(db,{token,room,action,revision,cmd,seat:'WW'});
+ expect((await (await ask(b,'join',0)).json()).state.queue[0]).toMatchObject({kind:'setup',faction:'WW',areas:['ArcticOcean','Antarctica']});
+ expect((await ask(a,'play',1,{type:'setup',area:'Asia'})).ok).toBe(false);
+ expect((await ask(b,'play',1,{type:'setup',area:'Antarctica'})).ok).toBe(true);
+ expect((await ask(a,'play',2,{type:'setup',area:'Asia'})).ok).toBe(true);
+ const s=(await (await ask(a,'poll',-1)).json()).state;
+ expect(s.gates.map(g=>g.area)).toEqual(['Antarctica','Asia']);
+});
