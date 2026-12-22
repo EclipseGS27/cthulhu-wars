@@ -49,16 +49,6 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 .mmFoot a { pointer-events: auto; color: #f0d590; text-underline-offset: 4px; }
 @keyframes riseIn { from { opacity: 0; transform: translateY(14px); } }
 
-/* ---------- menu song: a visible YouTube player, as YouTube requires for embeds */
-#song { position: fixed; z-index: 14; right: 24px; bottom: 58px; zoom: var(--hud-scale, 1); }
-/* keep the player clear of each page's panels */
-body.title:not(.pg-main) #song { right: auto; left: 40px; bottom: 34px; }
-body.pg-factions #song { bottom: auto !important; top: 150px; left: 24px !important; }
-#song .box { width: 244px; padding: 10px; border: 12px solid transparent; border-image: var(--frame) 64 fill / 12px stretch; }
-#song iframe { display: block; width: 200px; height: 200px; border: 0; }
-#song button { font: 700 16px var(--f-label); color: #d7ebe0; padding: 6px 4px; text-shadow: 0 1px 4px #000; }
-#song button:hover { color: #fff; }
-
 /* ---------- shared page furniture */
 .pg { animation: pageIn 320ms var(--e-out); }
 @keyframes pageIn { from { opacity: 0; transform: translateY(12px); } }
@@ -89,7 +79,7 @@ body.pg-factions #song { bottom: auto !important; top: 150px; left: 24px !import
 .god .gn b { font-weight: 400; }
 .god .gn .seal { width: 34px; height: 34px; }
 .youTag { height: 54px; min-width: 170px; display: grid; place-items: center; font: 700 19px var(--f-label); color: #2b1a0b; border: 10px solid transparent; border-image: url(../hud/ui/plaque.webp) 52 70 fill / 10px 18px stretch; }
-.soloBar { position: absolute; bottom: 28px; left: 320px; right: 60px; display: flex; justify-content: center; align-items: center; gap: 38px; }
+.soloBar { position: absolute; bottom: 28px; left: 60px; right: 60px; display: flex; justify-content: center; align-items: center; gap: 38px; }
 .priests { display: inline-flex; align-items: center; gap: 14px; }
 .slab .priests { display: flex; margin-top: 14px; }
 .soloSide { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin: 0; }
