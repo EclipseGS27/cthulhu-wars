@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
-import { withModel, type Creature } from './models';
+import { withModel, writhe, type Creature } from './models';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
@@ -76,7 +76,7 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
     // pointer hits use a simple column, not thousands of skinned triangles
     const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
   }, ghost);
-  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.6, 0.6); g.add(light); }
+  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.9, 2.6); light.distance = 6; light.intensity = 2.4; g.add(light); }
   return g;
 }
 
@@ -438,7 +438,9 @@ export class BoardScene {
       if (war) {
         const [cx,cy,zw,zh]=zone(s.map,area as AreaId);
         const side=(f:FactionId,dir:number)=>{ const mine=ids.filter(i=>s.units[i].faction===f&&gate?.controller!==i);
-          mine.forEach((i,k)=>{ const row=Math.floor(k/4), col=k%4; slotOf.set(i,[cx+dir*(19+row*13), cy+(col-1.5)*Math.min(13,zh*0.6)]); }); };
+          const gods=mine.filter(i=>UNIT_DEFS[s.units[i].type].kind==='goo'), rest=mine.filter(i=>!gods.includes(i));
+          gods.forEach((i,k)=>slotOf.set(i,[cx+dir*(rest.length?40+Math.floor((rest.length-1)/3)*12+k*16:22+k*16), cy-8])); // gods loom behind their army
+          rest.forEach((i,k)=>{ const row=Math.floor(k/3), col=k%3, wide=Math.min(3,rest.length-row*3); slotOf.set(i,[cx+dir*(17+row*14+(col%2)*5), cy+(col-(wide-1)/2)*17]); }); };
         side(s.battle!.attacker,-1); side(s.battle!.defender,1);
       }
       let index=0;
@@ -485,8 +487,8 @@ export class BoardScene {
     if (!this.mapId) return;
     if (!this.saved) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     // look below the Area, so the fight stands in the open half above the war table
-    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z + 1.1);
-    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.56;
+    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z - 0.1);
+    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.62;
     this.go(t1, t1.clone().addScaledVector(dir, d), 0.9);
   }
   unstage() { if (this.saved) { this.go(this.saved.target, this.saved.pos, 0.8); this.saved = null; } }
@@ -626,7 +628,7 @@ export class BoardScene {
     for (const w of this.shock) { w.t += dt; w.obj.scale.setScalar(1 + w.t * 3); (w.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - w.t * 1.8); }
     for (const w of this.shock.filter((q) => q.t > 0.5)) this.scene.remove(w.obj);
     this.shock = this.shock.filter((q) => q.t <= 0.5);
-    this.candles.tick(dt, t, calm);
+    this.candles.tick(dt, t, calm); if (!calm) writhe(t);
     const mood = MOODS[this.candles.mood], room = 1 - 0.68 * this.candles.blaze;
     this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;

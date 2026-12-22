@@ -25,24 +25,35 @@ function request(name: string, use: (a: Asset) => void) {
 }
 
 /** A thin edge light in the faction's colour, so dark creatures read against a dark table. */
-function rimLit(src: THREE.Material, color: string) {
+const clock = { value: 0 };
+/** Advance the shared writhing of every tentacle and hanging cloth. */
+export const writhe = (t: number) => { clock.value = t; };
+function rimLit(src: THREE.Material, color: string, sway: boolean, fury: { value: number }) {
   const m = src.clone() as THREE.MeshStandardMaterial, tint = new THREE.Color(color);
   m.onBeforeCompile = (s) => {
     s.uniforms.rimTint = { value: tint };
+    if (sway) {
+      s.uniforms.swayTime = clock; s.uniforms.fury = fury;
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float _sway; uniform float swayTime, fury;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vec3 q = position * 11.; float w = _sway * (.013 + .02 * fury), tt = swayTime * (1.5 + 2.5 * fury);
+          transformed += w * vec3(sin(tt + q.y * 1.3 + q.x * .7) + .5 * sin(tt * 1.7 + q.z * 1.9), .6 * sin(tt * .8 + q.x * 1.1 + q.z), cos(tt * .9 + q.y * 1.5 + q.x) + .5 * cos(tt * 1.6 + q.x * 1.7));`);
+    }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint;')
-      .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 3.2);
-        outgoingLight = outgoingLight * 1.25 + rimTint * rimK * .85;
+      .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 4.);
+        outgoingLight = outgoingLight * 1.3 + (rimTint * .8 + .06) * rimK * .42;
         #include <opaque_fragment>`);
   };
+  m.customProgramCacheKey = () => (sway ? 'creature-sway' : 'creature');
   return m;
 }
 
 export class Creature {
   root: THREE.Object3D; length: Record<string, number> = {};
-  private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private busy = false;
+  private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private busy = false; private fury = { value: 0 };
   constructor(a: Asset, height: number, color: string) {
     this.root = clone(a.scene); this.root.scale.setScalar(height);
-    this.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; m.material = rimLit(m.material as THREE.Material, color); });
+    this.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.raycast = () => {}; m.material = rimLit(m.material as THREE.Material, color, !!m.geometry.attributes._sway, this.fury); });
     this.mixer = new THREE.AnimationMixer(this.root);
     for (const c of a.clips) { this.acts[c.name] = this.mixer.clipAction(c); this.length[c.name] = c.duration; }
     const idle = this.acts.Idle; if (idle) { idle.play(); idle.time = Math.random() * this.length.Idle; idle.timeScale = .9 + Math.random() * .2; }
@@ -56,7 +67,7 @@ export class Creature {
     this.busy = true; a.reset().setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true;
     this.acts.Idle?.fadeOut(.15); if (hold) this.acts.Attack?.fadeOut(.1); a.fadeIn(.12).play();
   }
-  tick(dt: number) { this.mixer.update(dt); }
+  tick(dt: number) { this.mixer.update(dt); this.fury.value += ((this.busy ? 1 : 0) - this.fury.value) * Math.min(1, dt * 5); }
 }
 
 /** Swap a standee for its model, now if it is loaded, otherwise when it arrives. */
