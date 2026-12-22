@@ -1,4 +1,5 @@
 node_modules/
 dist/
+host/
 __pycache__/
 client/public/models/moves.json.lock
