@@ -444,7 +444,7 @@ const scene = new BoardScene(document.getElementById('stage')!, (a) => clickArea
   const rows = s.seats.map((f) => { const us = unitsAt(a, f); if (!us.length) return ''; const n = new Map<string, number>(); for (const u of us) n.set(UNIT_DEFS[u.type].name, (n.get(UNIT_DEFS[u.type].name) ?? 0) + 1); return `<div style="color:${C(f)}">${[...n].map(([k, v]) => `${v} ${esc(k)}`).join(', ')}</div>`; }).join('');
   const piece = scene.hoverUnit && s.units[scene.hoverUnit];
   tip.innerHTML = piece ? scout(piece, a) : `<b>${AREAS[a].name}</b>${AREAS[a].ocean ? ' <span class="muted">Ocean</span>' : ''}<div class="muted">${g ? (g.controller ? `Gate of ${FACTIONS[s.units[g.controller].faction].name}` : 'Abandoned Gate') : 'No Gate'}${s.desecrated.includes(a) ? ' · Desecrated' : ''}${s.iceAge === a ? ' · Ice Age: enemies of Windwalker pay 1 more here' : ''}</div>${rows}`;
-  tip.style.display = 'block'; tip.style.left = `${Math.min(x + 16, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${Math.min(y + 12, innerHeight - tip.offsetHeight - 8)}px`;
+  tip.classList.toggle('unit', !!piece); tip.style.display = 'block'; tip.style.left = `${Math.min(x + 16, innerWidth - tip.offsetWidth - 8)}px`; tip.style.top = `${y + 12 + tip.offsetHeight < innerHeight - 8 ? y + 12 : Math.max(8, y - tip.offsetHeight - 16)}px`; // above the pointer when there is no room below
   updateBoard();
 });
 /** Prompts that take an ordinary Action: a turn, or Sleeper's Energy Nexus just before a Battle. */
@@ -1057,7 +1057,7 @@ function scout(u: Unit, a: AreaId) {
     .filter(b => !['ThousandYoung', 'BloodSacrifice'].includes(b) || gooInPlay(f, 'ShubNiggurath'))
     .filter(b => b !== 'ThirdEye' || gooInPlay(f, 'Hastur'))
     .map(b => BOOK_TEXT[b]);
-  const abilities = [...innate.filter((x) => x !== UNIT_COST_TEXT[t]), ...active].map(x => x.split(' (')[0]);
+  const abilities = [...innate.filter((x) => x !== UNIT_COST_TEXT[t]), ...active], later = books.filter((b) => !S.f[f].spellbooks.includes(b)).map(bookName);
   const prompt = activePrompt(S);
   const opponent = prompt && 'faction' in prompt && prompt.faction !== f ? prompt.faction : null;
   const group = t === 'Undead' || t === 'Byakhee';
@@ -1065,9 +1065,9 @@ function scout(u: Unit, a: AreaId) {
   const combat = t === 'Nyarlathotep' && !opponent ? S.f[f].spellbooks.length + ' + enemy books'
     : combatOf(S, f, a, opponent ?? f, omit, S.battle?.absorb);
   return `<b>${esc(name(u))}</b> · ${AREAS[a].name}
-    <div style="color:${C(f)}">${FACTIONS[f].name} · ${S.f[f].power} Power</div>
+    <div style="color:${C(f)}">${FACTIONS[f].name} · ${UNIT_DEFS[t].kind === 'goo' ? 'Great Old One' : UNIT_DEFS[t].kind === 'monster' ? 'Monster' : 'Cultist'}</div>
     <div>${group ? 'Group combat' : 'Combat'} ${combat} · Move ${hasAbility(S, f, 'CC') ? 2 : 1}</div>
-    ${abilities.length ? '<div class="traits">' + abilities.map(esc).join(' · ') + '</div>' : ''}`;
+    ${abilities.map((x) => `<p>${fmt(x)}</p>`).join('')}${later.length ? `<p class="later">Stronger with: ${later.join(', ')}</p>` : ''}`;
 }
 function unitTip(u: Pick<Unit, 'faction' | 'type'> & { id?: string }, cost?: Order['cost']) {
   const f = u.faction, d = UNIT_DEFS[u.type];

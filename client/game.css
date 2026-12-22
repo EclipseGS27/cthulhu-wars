@@ -913,3 +913,6 @@ body.rolling .ws .pool:not(:has(.well:nth-child(9))) { --size: 40px; gap: 9px; p
 #tutDim { background: #02040552; }
 /* battle: both halves start at the top, long dice pools stay on one line */
 .ws, .ws.def { align-content: start; } .ws .pool:has(.well:nth-child(8)) { --size: 28px !important; gap: 5px !important; } .war > footer { background: radial-gradient(ellipse 30% 170% at 2% 60%, color-mix(in srgb, var(--p, #333) 50%, #0000), #0000 80%), linear-gradient(#0006, #000a); }
+
+/* hovering a figure: what it does, in full */
+#tip.unit { max-width: 420px; font-size: 16px; line-height: 1.35; } #tip.unit > b { font-size: 21px; } #tip.unit p { margin: 7px 0 0; padding-top: 6px; border-top: 1px solid #b89a5e44; } #tip.unit p b { font: 700 16px var(--f-body); } #tip.unit .later { color: var(--dim); font-style: italic; }
