@@ -58,8 +58,9 @@ function main(x: MenuCtx) {
   const taught = !!flag('cw-tutorial-done');
   const item = (label: string, desc: string, fn: () => void, cls = '') => `<button class="mi2 ${cls}" data-desc="${desc}" ${x.on(fn)}><span>${label}</span></button>`;
   const lesson = item('Tutorial', taught ? 'Play the guided first game again. About 12 minutes.' : 'New here? Learn by playing a short guided game. About 12 minutes.', x.tutorial, taught ? '' : 'fresh');
+  const rows = 6.8 + (x.hasSave ? 1 : 0) + (x.lesson ? 1 : 0); // the list shrinks a little rather than spill out of the ring
   return `<div class="mm">
-    <nav class="mmNav" aria-label="Main menu">
+    <nav class="mmNav" style="--k:${Math.min(1, 6.7 / rows).toFixed(3)}" aria-label="Main menu">
       ${x.hasSave ? item('Continue', 'Return to your saved game.', x.resume) : ''}
       ${x.lesson ? item('Continue Tutorial', `Go on from step ${x.lesson.at} of the guided game.`, x.lesson.go, 'fresh') : ''}
       ${taught ? '' : lesson}
