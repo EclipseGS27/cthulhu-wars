@@ -1,13 +1,15 @@
 // The Codex: complete in-game rules reference, faction pages (full card text, see cards.ts) and FAQ.
 import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
 import type { GameState } from '../src/engine/types';
-import { BOOK_TEXT, FACTION_TEXT, UNIT_COMBAT_TEXT } from './cards';
+import { AID } from './aid';
+import { unitTypes } from '../src/engine/engine';
+import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
 
 type Entry = { id: string; title: string; tags: string; body: string };
 
 export const BOOK_FULL = BOOK_TEXT;
 // Bold the card heading ("Name (Timing):") and keep every word of the text.
-export const fmt = (t: string) => { const i = t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
+export const fmt = (t: string) => { const head = t.indexOf('): '), i = head > 0 && head < 70 ? head + 1 : t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
 
 const pretty = (b: string) => b.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Yha Nthlei', "Y'ha Nthlei");
 
@@ -15,7 +17,7 @@ const RULES: Entry[] = [
   { id: 'goal', title: 'How to win', tags: 'win victory doom spellbooks 30 instant death elder signs lose', body: `
     <p>Each faction is a Great Old One trying to end the world first. You score <b>Doom</b>. The game ends at the end of a Doom phase when someone reaches <b>30 Doom</b>, or when a Ritual is performed on the last step of the Ritual track (<b>Instant Death</b>).</p>
     <p>You can only win with <b>all 6 Spellbooks</b>. The faction with the most Doom that has 6 Spellbooks wins. If nobody has 6, everyone loses and humanity survives.</p>
-    <p><b>Elder Signs</b> are hidden Doom (worth 1, 2 or 3). Reveal them at any time; revealing during the Action phase can end the game on the spot if it takes you to 30.</p>` },
+    <p><b>Elder Signs</b> are hidden Doom (worth 1, 2 or 3). Reveal them at any time; if that takes you to 30 during the Action phase, the game ends when the current turn is over.</p>` },
   { id: 'turn', title: 'The turn', tags: 'phases order gather first player doom action round', body: `
     <ol><li><b>Gather Power.</b> 1 per Cultist on the map, 2 per Gate you control, 1 per abandoned Gate on the map (everyone gets this), 1 per enemy Cultist you captured (they go home). Faction bonuses apply. Anyone below half the top total is raised to half (rounded up).</li>
     <li><b>First Player.</b> Most Power goes first (Great Cthulhu on turn 1). The previous First Player breaks ties. The First Player picks the direction of play.</li>
@@ -47,7 +49,19 @@ const RULES: Entry[] = [
     <li><b>Post-Battle</b> abilities, attacker first.</li></ol>
     <p>Only two factions ever fight; others in the Area just watch. Moving into an enemy Area does not start a battle.</p>` },
   { id: 'spellbooks', title: 'Spellbooks', tags: 'spellbook requirement earn objective six', body: `<p>Each faction has 6 Spellbooks and 6 requirements. Meet a requirement (like an achievement) and pick any Spellbook you don't have yet. You never lose it. Requirements that say "as your sole Action" use your whole Action. You need all 6 to win; at 6 your Battle becomes Unlimited.</p>` },
-  { id: 'two', title: 'Two-player game', tags: '2 player two factions each', body: `<p>Officially, each player runs two factions on the 4-player map. Each faction acts separately and they are still enemies. You win if either of your factions qualifies; add both factions' Doom.</p>` },
+  { id: 'priest', title: 'High Priests (optional)', tags: 'high priest unspeakable oath sacrifice cultist option', body: `<p>Turn these on in the main menu. Each faction gets one High Priest: a new type of Cultist, cost 3, Combat 0. Recruit him like an Acolyte. He makes 1 Power, can build and hold a Gate, and can be Captured.</p>
+    <p>${fmt(OATH_TEXT)}</p><p>He counts for anything that says Cultist, but not for cards that say Acolyte (Devolve, Dreams, Zingaya).</p>` },
+  { id: 'two', title: 'Two-player game', tags: '2 player duel decay marker', body: `<p>Two factions play on the 3-player side of the map, with the 4-player Ritual track and these changes:</p>
+    <ul><li><b>Doom from losses.</b> When a Unit is Eliminated or Killed, the other player gains Doom equal to its Power cost. A Unit that dodges death gives half, rounded up. Units that are replaced give none.</li>
+    <li><b>No Doom for Gates.</b> Holding Gates scores nothing in the Doom phase. Rituals still count them.</li>
+    <li><b>Decay.</b> When it is your turn and you have no Power, the Decay marker goes up by 1. Before each turn, pay Power equal to Decay. It returns to 0 at Gather Power.</li>
+    <li><b>No passing.</b> While you have Power you must take an Action.</li>
+    <li>Thousand Forms and Ghroth rolls are halved, rounded up. Once either player has 6 Spellbooks, both have Unlimited Battle.</li></ul>` },
+  { id: 'expansions', title: 'The three newer factions', tags: 'opener of the way sleeper windwalker expansion start ice age slumber sorcery nexus hibernate', body: `
+    <p><b>Setup.</b> Sleeper starts in North America. Windwalker then picks a pole (Arctic Ocean or Antarctica), and Opener of the Way picks any Area nobody holds. Windwalker is never the very first First Player.</p>
+    <p><b>Opener of the Way.</b> Yog-Sothoth is himself a Gate: he makes 2 Power and 1 Doom, and you may Summon where he stands. The Beyond One carries a Gate, with whoever controls it, anywhere on the map.</p>
+    <p><b>Sleeper.</b> A Gate in Cursed Slumber leaves the map but keeps earning. A Serpent Man sent out by Ancient Sorcery lends you one enemy Unique Ability until the next Doom phase.</p>
+    <p><b>Windwalker.</b> Hibernate ends your Actions for the Phase but keeps your Power for the next turn. While the Ice Age token lies on an Area, every enemy Action that ends there costs 1 more.</p>` },
 ];
 
 const FAQ: [string, string][] = [
@@ -74,18 +88,23 @@ const FAQ: [string, string][] = [
   ['Do Screaming Dead and He Who Must Not Be Named make the second Action free?', 'No. The second Action costs its normal Power.'],
   ['What if Thousand Forms rolls more than all enemies\' Power together?', 'Crawling Chaos simply gains the roll.'],
   ['Why does the North Atlantic touch the Pacific near Central America?', 'It marks that the North Atlantic and North Pacific are neighbours.'],
-  ['How are negotiations (Thousand Forms, Ghroth) handled here?', 'Enemies make offers one at a time in turn order. For Ghroth, Black Goat assigns any shortfall and each owner picks which Acolytes they lose.'],
+  ['May Berserkergang take a Unit from outside the battle?', 'Yes. The enemy picks any of their Monsters or Cultists on the map.'],
+  ['Does Yog-Sothoth count toward the 8 and 12 Gates?', 'Yes. He is a Gate for every purpose except The Beyond One.'],
+  ['Can Rhan Tegoth take two results?', 'No. He can only ever receive one Combat result per battle, whether or not you pay for Eternal.'],
+  ['When may Energy Nexus be used?', 'Before any battle in an Area with a Wizard, even one between two other factions. The Action must begin in that Area.'],
+  ['May I use Channel Power more than once?', 'Yes, as long as you can pay 1 Power for each reroll.'],
+  ['How are negotiations (Thousand Forms, Ghroth) handled here?', 'Enemies make offers one at a time in turn order. For Ghroth, Black Goat assigns any shortfall and each owner picks which Cultists they lose.'],
 ];
 
 export function factionPage(s: GameState | null, f: FactionId): string {
   const d = FACTIONS[f], ft = FACTION_TEXT[f];
   const st = s?.f[f];
-  const units = d.units.map((t) => {
+  const units = (s ? unitTypes(s, f) : d.units).map((t) => {
     const u = UNIT_DEFS[t];
     const goo = ft.goos.find((g) => g.name.replace(/^The /, '') === u.name.replace(/^The |^Great /, '')) ?? (u.kind === 'goo' ? ft.goos[0] : undefined);
     const combat = u.kind === 'goo' ? goo!.combat : UNIT_COMBAT_TEXT[t] ?? `Combat: ${u.combat}`;
-    const cost = u.kind === 'goo' ? 'Awakened (see below)' : `${u.cost} Power`;
-    return `<tr><td><img src="./units/${t === 'Acolyte' ? `${f}-Acolyte` : t}.webp" alt=""></td><td><b>${u.name}</b> <span class="muted">×${u.count}</span></td><td>${cost}</td><td>${combat}</td></tr>`;
+    const cost = u.kind === 'goo' ? 'Awakened (see below)' : UNIT_COST_TEXT[t]?.replace('Cost: ', '') ?? `${u.cost} Power`;
+    return `<tr><td><img src="./units/${face(f, t)}.webp" alt=""></td><td><b>${u.name}</b> <span class="muted">×${u.count}</span></td><td>${cost}</td><td>${combat}</td></tr>`;
   }).join('');
   const goos = ft.goos.map((g) => `<div class="cbook"><h4>${g.name}</h4><p>${fmt(g.awaken)}</p><p>${fmt(g.combat)}</p>${g.abilities.map((x) => `<p>${fmt(x)}</p>`).join('')}</div>`).join('');
   const reqs = d.reqs.map((r) => `<li class="${st?.reqsMet.includes(r.id) ? 'done' : ''}">${r.text}</li>`).join('');
@@ -99,7 +118,7 @@ export function factionPage(s: GameState | null, f: FactionId): string {
 
 export function codex(s: GameState | null, tab: string, query: string): string {
   const q = query.trim().toLowerCase();
-  const tabs: [string, string][] = [['rules', 'Rules'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['faq', 'FAQ']];
+  const tabs: [string, string][] = [['rules', 'Rules'], ['aid', 'Turn summary'], ['GC', 'Great Cthulhu'], ['CC', 'Crawling Chaos'], ['BG', 'Black Goat'], ['YS', 'Yellow Sign'], ['OW', 'Opener of the Way'], ['SL', 'Sleeper'], ['WW', 'Windwalker'], ['faq', 'FAQ']];
   let body = '';
   if (q) {
     const hit = (t: string) => t.toLowerCase().includes(q);
@@ -108,6 +127,7 @@ export function codex(s: GameState | null, tab: string, query: string): string {
     const bk = (Object.keys(BOOK_FULL) as SpellbookId[]).filter((b) => hit(pretty(b) + BOOK_FULL[b])).map((b) => `<div class="cbook"><p>${fmt(BOOK_FULL[b])}</p></div>`);
     body = r.join('') + (bk.length ? `<h3>Spellbooks</h3><div class="cbooks">${bk.join('')}</div>` : '') + (fq.length ? `<h3>FAQ</h3>${fq.join('')}` : '') || `<p class="muted">Nothing found for "${query.replace(/[<>&"]/g, '')}".</p>`;
   } else if (tab === 'faq') body = FAQ.map(([a, b]) => `<details><summary>${a}</summary><p>${b}</p></details>`).join('');
+  else if (tab === 'aid') body = AID.map((x) => `<article><h3>${x.title}</h3>${x.note ? `<p><i>${x.note}</i></p>` : ''}${x.body}</article>`).join('');
   else if (tab in FACTIONS) body = factionPage(s, tab as FactionId);
   else body = `<nav class="toc">${RULES.map((e) => `<a href="#cx-${e.id}">${e.title}</a>`).join('')}</nav>` + RULES.map((e) => `<article id="cx-${e.id}"><h3>${e.title}</h3>${e.body}</article>`).join('');
   return `<div class="cxtabs">${tabs.map(([k, l]) => `<button class="chip ${tab === k && !q ? 'on' : ''}" data-cx="${k}" style="--c:${k in FACTIONS ? FACTIONS[k as FactionId].color : 'var(--gold)'}">${l}</button>`).join('')}

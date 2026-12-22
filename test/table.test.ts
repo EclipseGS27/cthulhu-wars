@@ -12,7 +12,7 @@ describe('table geometry',()=>{
    for(const [u,v] of group)expect(areaAt(map,u,v)).toBe(a);
   }
  });
- it('distinguishes each silhouette height',()=>expect(new Set(Object.values(height)).size).toBe(17));
+ it('distinguishes each silhouette height',()=>expect(new Set(Object.values(height)).size).toBe(30));
  it('renders the six engine outcomes',()=>{
   expect([1,2,3,4,5,6].map(result)).toEqual(['miss','miss','miss','pain','pain','kill']);
   for(let i=1;i<=6;i++)expect(die(i,0)).toContain('Rolled '+i);

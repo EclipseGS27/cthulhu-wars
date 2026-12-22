@@ -1,14 +1,17 @@
 import type { AreaId, MapId } from './map';
 
-export type FactionId = 'GC' | 'CC' | 'BG' | 'YS';
+export type FactionId = 'GC' | 'CC' | 'BG' | 'YS' | 'OW' | 'SL' | 'WW';
 export type UnitKind = 'cultist' | 'monster' | 'goo';
 
 export type UnitType =
-  | 'Acolyte'
+  | 'Acolyte' | 'HighPriest'
   | 'DeepOne' | 'Shoggoth' | 'Starspawn' | 'Cthulhu'
   | 'Nightgaunt' | 'FlyingPolyp' | 'HuntingHorror' | 'Nyarlathotep'
   | 'Ghoul' | 'Fungi' | 'DarkYoung' | 'ShubNiggurath'
-  | 'Undead' | 'Byakhee' | 'KingInYellow' | 'Hastur';
+  | 'Undead' | 'Byakhee' | 'KingInYellow' | 'Hastur'
+  | 'Mutant' | 'Abomination' | 'SpawnOfYog' | 'YogSothoth'
+  | 'Wizard' | 'SerpentMan' | 'FormlessSpawn' | 'Tsathoggua'
+  | 'Wendigo' | 'GnophKeh' | 'RhanTegoth' | 'Ithaqua';
 
 export interface UnitDef {
   type: UnitType;
@@ -25,6 +28,7 @@ const U = (type: UnitType, name: string, kind: UnitKind, count: number, cost: nu
 // VERIFY against faction sheets: costs/combat for monsters not printed in the supplied rule text are from the core game.
 export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   Acolyte: U('Acolyte', 'Acolyte Cultist', 'cultist', 6, 1, 0),
+  HighPriest: U('HighPriest', 'High Priest', 'cultist', 1, 3, 0), // optional expansion, one per Faction
   DeepOne: U('DeepOne', 'Deep One', 'monster', 4, 1, 1),
   Shoggoth: U('Shoggoth', 'Shoggoth', 'monster', 2, 2, 2),
   Starspawn: U('Starspawn', 'Starspawn', 'monster', 2, 3, 3),
@@ -41,13 +45,28 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   Byakhee: U('Byakhee', 'Byakhee', 'monster', 4, 2, 0),
   KingInYellow: U('KingInYellow', 'The King in Yellow', 'goo', 1, 4, 0),
   Hastur: U('Hastur', 'Hastur', 'goo', 1, 10, 0),
+  Mutant: U('Mutant', 'Mutant', 'monster', 4, 2, 1),
+  Abomination: U('Abomination', 'Abomination', 'monster', 3, 3, 2),
+  SpawnOfYog: U('SpawnOfYog', 'Spawn of Yog-Sothoth', 'monster', 2, 4, 3),
+  YogSothoth: U('YogSothoth', 'Yog-Sothoth', 'goo', 1, 6, 0), // twice the enemy factions' Great Old Ones in play
+  Wizard: U('Wizard', 'Wizard', 'monster', 2, 1, 0),
+  SerpentMan: U('SerpentMan', 'Serpent Man', 'monster', 3, 2, 1),
+  FormlessSpawn: U('FormlessSpawn', 'Formless Spawn', 'monster', 4, 3, 0), // 1 per Formless Spawn and Tsathoggua on the map
+  Tsathoggua: U('Tsathoggua', 'Tsathoggua', 'goo', 1, 8, 0), // the opponent's Power, at least 2
+  Wendigo: U('Wendigo', 'Wendigo', 'monster', 4, 1, 1),
+  GnophKeh: U('GnophKeh', 'Gnoph-Keh', 'monster', 4, 4, 3), // costs as much as there are Gnoph-Keh in the Pool
+  RhanTegoth: U('RhanTegoth', 'Rhan Tegoth', 'goo', 1, 6, 3),
+  Ithaqua: U('Ithaqua', 'Ithaqua', 'goo', 1, 6, 0), // half the opponent's Doom, rounded up
 };
 
 export type SpellbookId =
   | 'Devolve' | 'Absorb' | 'Regenerate' | 'Submerge' | 'Dreams' | 'YhaNthlei'
   | 'Abduct' | 'Invisibility' | 'SeekAndDestroy' | 'Madness' | 'Emissary' | 'ThousandForms'
   | 'Frenzy' | 'Necrophagy' | 'Ghroth' | 'RedSign' | 'BloodSacrifice' | 'ThousandYoung'
-  | 'Passion' | 'Zingaya' | 'Shriek' | 'ScreamingDead' | 'HeWhoMustNotBeNamed' | 'ThirdEye';
+  | 'Passion' | 'Zingaya' | 'Shriek' | 'ScreamingDead' | 'HeWhoMustNotBeNamed' | 'ThirdEye'
+  | 'DreadCurse' | 'MillionFavoredOnes' | 'TheyBreakThrough' | 'DragonAscending' | 'DragonDescending' | 'ChannelPower'
+  | 'EnergyNexus' | 'AncientSorcery' | 'DemandSacrifice' | 'CaptureMonster' | 'Burrow' | 'CursedSlumber'
+  | 'Cannibalism' | 'Howl' | 'Berserkergang' | 'ArcticWind' | 'HeraldOfTheOuterGods' | 'IceAge';
 
 export type ReqId =
   // Great Cthulhu
@@ -57,13 +76,20 @@ export type ReqId =
   // Black Goat
   | 'BG_Areas4' | 'BG_Areas6' | 'BG_Areas8' | 'BG_Elim2' | 'BG_ShareAll' | 'BG_Awaken'
   // Yellow Sign
-  | 'YS_DesecrateEurasia' | 'YS_DesecrateAmericas' | 'YS_DesecrateSouth' | 'YS_Grant3Doom' | 'YS_AwakenKing' | 'YS_AwakenHastur';
+  | 'YS_DesecrateEurasia' | 'YS_DesecrateAmericas' | 'YS_DesecrateSouth' | 'YS_Grant3Doom' | 'YS_AwakenKing' | 'YS_AwakenHastur'
+  // Opener of the Way
+  | 'OW_Gates8' | 'OW_Gates12' | 'OW_EnemyGates' | 'OW_LoseUnit' | 'OW_ShareGoo' | 'OW_Awaken'
+  // Sleeper
+  | 'SL_Give1' | 'SL_Give3' | 'SL_Drain1' | 'SL_Roll6' | 'SL_Ritual' | 'SL_Awaken'
+  // Windwalker
+  | 'WW_AwakenRhan' | 'WW_OtherPole' | 'WW_First' | 'WW_RivalSix' | 'WW_AnyTime' | 'WW_AwakenIthaqua';
 
 export interface FactionDef {
   id: FactionId;
   name: string;
   color: string;
-  start: Record<MapId, AreaId>;
+  /** One Area, several to choose from (Windwalker's two Glyphs), or null for any unoccupied Area (Opener of the Way). */
+  start: Record<MapId, AreaId | AreaId[] | null>;
   units: UnitType[];
   spellbooks: SpellbookId[];
   reqs: { id: ReqId; text: string }[];
@@ -115,15 +141,57 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
     units: ['Acolyte', 'Undead', 'Byakhee', 'KingInYellow', 'Hastur'],
     spellbooks: ['Passion', 'Zingaya', 'Shriek', 'ScreamingDead', 'HeWhoMustNotBeNamed', 'ThirdEye'],
     reqs: [
-      { id: 'YS_DesecrateEurasia', text: 'Place a Desecration Token in an Area marked with the Glyph Ͻ (in this game: Europe, Arabia, Asia, North Asia or South Asia)' },
-      { id: 'YS_DesecrateAmericas', text: 'Place a Desecration Token in an Area marked with the Glyph Ʌ (in this game: North America or South America)' },
-      { id: 'YS_DesecrateSouth', text: 'Place a Desecration Token in an Area marked with the Glyph װץװ (in this game: Africa, West Africa, East Africa or Australia)' },
+      { id: 'YS_DesecrateEurasia', text: 'Place a Desecration Token in an Area marked with the Glyph װץװ (in this game: Europe, Scandinavia, Arabia, Asia, North Asia or South Asia)' },
+      { id: 'YS_DesecrateAmericas', text: 'Place a Desecration Token in an Area marked with the Glyph Ͻ (in this game: North America or South America)' },
+      { id: 'YS_DesecrateSouth', text: 'Place a Desecration Token in an Area marked with the Glyph Ʌ (in this game: Africa, West Africa, East Africa or Australia)' },
       { id: 'YS_Grant3Doom', text: 'As your Action for a Round, select another player. That player gains three Doom points' },
       { id: 'YS_AwakenKing', text: 'Awaken the King in Yellow' },
       { id: 'YS_AwakenHastur', text: 'Awaken Hastur. Also receive 1 Elder Sign' },
     ],
   },
+  OW: {
+    id: 'OW', name: 'Opener of the Way', color: '#8e44ad', start: { '3p': null, '4p': null }, implemented: true,
+    units: ['Acolyte', 'Mutant', 'Abomination', 'SpawnOfYog', 'YogSothoth'],
+    spellbooks: ['DreadCurse', 'MillionFavoredOnes', 'TheyBreakThrough', 'DragonAscending', 'DragonDescending', 'ChannelPower'],
+    reqs: [
+      { id: 'OW_Gates8', text: '8 Gates exist on the map' },
+      { id: 'OW_Gates12', text: '12 Gates exist on the map (In a 2-3 player game, only 10 Gates need to be on the Map)' },
+      { id: 'OW_EnemyGates', text: 'You have Units in at least 2 Areas containing enemy-controlled Gates' },
+      { id: 'OW_LoseUnit', text: 'Lose one of your own Units in Battle' },
+      { id: 'OW_ShareGoo', text: 'Your Great Old One is in the same Area with an enemy Great Old One' },
+      { id: 'OW_Awaken', text: 'Awaken Yog-Sothoth' },
+    ],
+  },
+  SL: {
+    id: 'SL', name: 'Sleeper', color: '#d9791f', start: { '3p': 'NorthAmerica', '4p': 'NorthAmerica' }, implemented: true,
+    units: ['Acolyte', 'Wizard', 'SerpentMan', 'FormlessSpawn', 'Tsathoggua'],
+    spellbooks: ['EnergyNexus', 'AncientSorcery', 'DemandSacrifice', 'CaptureMonster', 'Burrow', 'CursedSlumber'],
+    reqs: [
+      { id: 'SL_Give1', text: 'As your Action spend 3 Power. Each other player gains 1 Power' },
+      { id: 'SL_Give3', text: 'As your Action spend 3 Power. Select another player. He gains 3 Power' },
+      { id: 'SL_Drain1', text: 'As your Action spend 3 Power. Each other player loses 1 Power' },
+      { id: 'SL_Roll6', text: 'Roll 6 or more combat dice in a single Battle' },
+      { id: 'SL_Ritual', text: 'Perform a Ritual of Annihilation' },
+      { id: 'SL_Awaken', text: 'Awaken Tsathoggua' },
+    ],
+  },
+  WW: {
+    id: 'WW', name: 'Windwalker', color: '#9fd8ea', start: { '3p': ['ArcticOcean', 'Antarctica'], '4p': ['ArcticOcean', 'Antarctica'] }, implemented: true,
+    units: ['Acolyte', 'Wendigo', 'GnophKeh', 'RhanTegoth', 'Ithaqua'],
+    spellbooks: ['Cannibalism', 'Howl', 'Berserkergang', 'ArcticWind', 'HeraldOfTheOuterGods', 'IceAge'],
+    reqs: [
+      { id: 'WW_AwakenRhan', text: 'Awaken Rhan Tegoth' },
+      { id: 'WW_OtherPole', text: 'A Gate exists in the area marked with the Windwalker Glyph in which you did not start' },
+      { id: 'WW_First', text: 'You are the starting Player' },
+      { id: 'WW_RivalSix', text: 'Another Faction has six Faction Spellbooks' },
+      { id: 'WW_AnyTime', text: 'Take this spellbook at any time. For each enemy Faction with six Spellbooks, gain 1 Elder Sign, to a maximum of 3 Elder Signs' },
+      { id: 'WW_AwakenIthaqua', text: 'Awaken Ithaqua' },
+    ],
+  },
 };
+
+/** Areas printed with the Windwalker Glyph (the poles). */
+export const POLES: AreaId[] = ['ArcticOcean', 'Antarctica'];
 
 /** Ritual track for N factions, from the all-player-count track (rows <= N, min 2). */
 export function ritualTrack(nFactions: number): number[] {

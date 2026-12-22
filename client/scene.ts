@@ -1,16 +1,22 @@
 // 3D tabletop: board, Gates, miniatures. Purely a view of the engine state.
+import { strike } from './strikes';
+import { face } from './cards';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
+import { withModel, writhe, preload, type Creature } from './models';
+import { withProps, prop, frame, relics } from './props';
+import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
-import {zone,formation,height,areaAt} from './formation';
+import {zone,formation,height,areaAt,spread,type Stand} from './formation';
+import { Summoning, RITES, puff } from './summon';
 import {isArea} from '../src/engine/map';
 const point=(x:number,y:number)=>new THREE.Vector3((x/800-.5)*W,0,(y/400-.5)*H);
 // ------------------------------------------------------------ standee bases and board markers
@@ -47,25 +53,35 @@ function tex(name: string) {
   return texCache.get(name)!;
 }
 const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+const hitShape = new THREE.CylinderGeometry(.5, .5, 1, 8).translate(0, .5, 0);
+const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
+const figureTint = { value: new THREE.Color('#ffffff') };
 
-function sculpt(type: UnitType, f: FactionId): THREE.Group {
+function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const c = FACTIONS[f].color;
   const goo = UNIT_DEFS[type].kind === 'goo';
   const g = new THREE.Group();
-  const baseScale = Math.min(1.78,.52+height[type]*.4);
-  g.add(part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale));
+  const baseScale = goo ? .8 + height[type] * .55 : Math.min(1.78,.52+height[type]*.4);
+  const plinth = part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale); g.add(plinth);
+  if (!ghost) withProps(() => { g.remove(plinth); g.add(prop('Unit_base', .37 * baseScale, .95)); });
   const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
-  const name = type === 'Acolyte' ? `${f}-Acolyte` : type;
+  const name = face(f, type);
   const t = tex(name);
   const h = height[type];
   const m = new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }); // painted art is shown unlit
+  m.color = figureTint.value; // shared: the mood tints every standee
   const card = new THREE.Mesh(plane, m);
   card.castShadow = true;
   const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
   card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) card.onBeforeRender=()=>{ if(t.image){fit();card.onBeforeRender=()=>{};} };
   card.position.y = 0.04;
-  g.add(card);
-  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.6, 0.6); g.add(light); }
+  g.add(card); g.userData.body = card;
+  withModel(name, h, c, (model) => {
+    g.remove(card); model.root.position.y = 0.04; g.add(model.root); g.userData.model = model; g.userData.body = model.root;
+    // pointer hits use a simple column, not thousands of skinned triangles
+    const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
+  }, ghost);
+  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.9, 2.6); light.distance = 6; light.intensity = 2.4; g.add(light); }
   return g;
 }
 
@@ -79,7 +95,7 @@ function mist() {
 
 // A dark well bounded by twisting, broken bands of faction-coloured light.
 const mouth = new THREE.CircleGeometry(.72, 64);
-function portal() {
+function portal(area: string) {
   const material = new THREE.ShaderMaterial({
     uniforms: { tint: { value: new THREE.Color() }, time: { value: 0 } },
     vertexShader: `varying vec2 v;
@@ -103,10 +119,27 @@ function portal() {
   const group = new THREE.Group();
   group.add(disk);
   group.userData.portal = material;
+  // a ring of standing stones holds the well
+  withProps(() => { const n = [...area].reduce((a, c) => a + c.charCodeAt(0), 0), o = prop(n % 2 ? 'Gate_A' : 'Gate_B', 1.88, .8); o.rotation.y = n * 1.7; group.add(o); });
   return group;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; born: number; kind: string; emerge?: THREE.Vector3; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+/** Windwalker's Ice Age token: shards of ice around a taller spire, on a sheet of frost. */
+function iceAge() {
+  const g = new THREE.Group(), ice = new THREE.MeshPhysicalMaterial({ color: '#4fb0d2', roughness: .16, transparent: true, opacity: .93, emissive: '#0d4a66', emissiveIntensity: .55, flatShading: true, clearcoat: 1, clearcoatRoughness: .1 });
+  const frost = new THREE.Mesh(new THREE.CircleGeometry(1.25, 48), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v = uv*2. - 1.; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }',
+    fragmentShader: `varying vec2 v; void main(){ float r = length(v), a = atan(v.y, v.x), e = 0.; for (int i = 1; i < 5; i++) { float f = float(i); e += abs(sin(a*(5. + f*4.) + r*(9. + f*5.) + f*2.))/f; } float k = smoothstep(1., .15, r + .13*e); gl_FragColor = vec4(.82, .95, 1., k*(.5 + .4*smoothstep(1.35, 1.9, e))); }` }));
+  frost.rotation.x = -Math.PI / 2; frost.position.set(.5, .02, .42); g.add(frost);
+  // each shard: a leaning prism with a chipped, off-centre point
+  for (const [x, z, h, r, tx, tz] of [[0, 0, .92, .15, .06, -.08], [.19, .07, .6, .11, -.1, -.34], [-.2, .06, .5, .12, .14, .4], [.05, .22, .36, .09, .5, -.1], [-.1, -.17, .66, .1, -.24, .14], [.32, -.1, .32, .08, -.2, -.62], [-.35, -.06, .26, .08, -.1, .7], [.2, .27, .2, .07, .6, -.5], [-.22, .27, .22, .07, .7, .4]] as const) {
+    const geo = new THREE.CylinderGeometry(r * .62, r, h, 6, 2), at = geo.attributes.position; geo.translate(0, h / 2, 0);
+    for (let i = 0; i < at.count; i++) { const y = at.getY(i) / h, tip = y > .9 ? .08 : 1, chip = y > .9 ? r * .5 : 0, w = 1 + .3 * Math.sin(x * 40 + Math.round(Math.atan2(at.getZ(i), at.getX(i)) * 2) * 2.3); at.setXYZ(i, at.getX(i) * tip * w + chip, at.getY(i) + (y > .3 && y < .7 ? h * .22 : 0), at.getZ(i) * tip * w - chip * .4); }
+    const flat = geo.toNonIndexed(); flat.computeVertexNormals(); const c = new THREE.Mesh(flat, ice); c.position.set(x, -.03, z); c.rotation.set(tx, 0, tz); c.castShadow = true; g.add(c);
+  }
+  return g;
+}
+
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
@@ -119,7 +152,8 @@ export class BoardScene {
   mapId: MapId | null = null;
   figs = new Map<string, Fig>();
   gates = new Map<string, THREE.Group>();
-  marks = new Map<string, THREE.Mesh>();
+  private ice?: THREE.Group;
+  marks = new Map<string, THREE.Object3D>();
   rings = new Map<string, THREE.Mesh>();
   ray = new THREE.Raycaster();
   hovered: AreaId | null = null;
@@ -166,13 +200,13 @@ export class BoardScene {
     Object.assign(this.controls, { enableDamping: true, minDistance: 6, maxDistance: 34, minPolarAngle: 0.15, maxPolarAngle: 1.15, screenSpacePanning: false });
     this.controls.target.set(0, 0, 0);
 
-    this.scene.add(new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7));
-    const key = new THREE.DirectionalLight('#ffe2b8', 2.2);
+    this.scene.add(this.sky);
+    const key = this.key;
     key.position.set(-10, 20, 8); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12, near: 1, far: 60 });
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight('#57aeae', 0.8); rim.position.set(12, 8, -12); this.scene.add(rim);
+    this.rim.position.set(12, 8, -12); this.scene.add(this.rim);
 
     // the ritual table: painted basalt under the board, dark stone beyond it
     const far = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: '#07090a', roughness: 0.95 }));
@@ -180,10 +214,8 @@ export class BoardScene {
     const tableTex = loader.load('./hud/ui/table.webp'); tableTex.colorSpace = THREE.SRGBColorSpace; tableTex.anisotropy = 8;
     const table = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, W * 1.7 * 1152 / 2048), new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85 }));
     table.rotation.x = -Math.PI / 2; table.position.y = -0.07; table.receiveShadow = true; this.scene.add(table);
-    // candles at the table corners, flickering
-    for (const [x, z] of [[-W * 0.62, -H * 0.66], [W * 0.66, -H * 0.62], [-W * 0.6, H * 0.7]]) {
-      const c = new THREE.PointLight('#ffb36b', 0, 26, 1.6); c.position.set(x, 3.2, z); this.scene.add(c); this.candles.push(c);
-    }
+    this.scene.add(this.candles.group);
+    withProps(() => this.scene.add(frame(W, H), relics()));
     // drifting mist over the board
     const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 1);
     this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
@@ -204,7 +236,20 @@ export class BoardScene {
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  candles: THREE.PointLight[] = [];
+  candles = new Candles();
+  private sky = new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7);
+  private key = new THREE.DirectionalLight('#ffe2b8', 2.2);
+  private rim = new THREE.DirectionalLight('#57aeae', 0.8);
+  /** Light the table: every mood sets the key, rim and sky light, the flames and the mist. */
+  setMood(m: Mood) {
+    const p = MOODS[m]; this.candles.mood = m;
+    this.key.color.set(p.key[0]); this.rim.color.set(p.rim[0]);
+    this.sky.color.set(p.sky[0]); this.sky.groundColor.set(p.sky[1]);
+    (this.mist.material as THREE.MeshBasicMaterial).color.set(p.mist);
+    figureTint.value.set(p.figures);
+  }
+  /** The flames turn to a faction's colour and the room darkens while its Great Old One rises. */
+  flare(color: string, hold?: number) { this.candles.flare(color, hold); }
   mist!: THREE.Mesh;
   onUnit: ((id: string) => boolean) | null = null;
   hoverUnit: string | null = null;
@@ -246,7 +291,7 @@ export class BoardScene {
       const centre = this.toWorld(area);
       gs.forEach((g,k)=>{
         const u = s.units[g.unit];
-        const obj = sculpt(u.type, u.faction);
+        const obj = sculpt(u.type, u.faction, true);
         const lights: THREE.Object3D[] = [];
         obj.traverse(o=>{
           if ((o as THREE.Light).isLight) { lights.push(o); return; }
@@ -363,23 +408,36 @@ export class BoardScene {
     }
   }
 
+  private kinds = new Map<string, UnitType>(); private strikes: ((dt: number) => boolean)[] = [];
+  private war: { area: string; attacker: FactionId; defender: FactionId } | null = null;
+  /** Both armies strike while the dice fall. */
+  clash(area: string, sides: FactionId[]) {
+    let n = 0;
+    for (const [id, f] of this.figs) if (f.area === area && !f.dying && sides.some((x) => id.startsWith(x))) {
+      const type = this.kinds.get(id)!, side = sides.find((x) => id.startsWith(x))!;
+      (f.obj.userData.model as Creature | undefined)?.attack(150 + 110 * n++, () => { if (!this.reduced.matches && !f.dying) this.strikes.push(...strike(type, side, f.obj, height[type])); });
+    }
+  }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
     this.setMap(s.map);
+    for (const u of Object.values(s.units)) this.kinds.set(u.id, u.type);
     // rings
     for (const [a, r] of this.rings) {
       const c = highlight.get(a) ?? (a === this.hovered ? '#ffffff' : null);
       const m = r.material as THREE.MeshBasicMaterial;
       m.opacity = c ? 0.75 : 0; if (c) m.color.set(c);
     }
+    this.war = s.battle ? { area: s.battle.area, attacker: s.battle.attacker, defender: s.battle.defender } : null;
     const arrivals = this.figs.size > 0 && !this.reduced.matches;
+    if (!this.figs.size) setTimeout(() => preload(s.seats.flatMap((f) => FACTIONS[f].units.filter((u) => UNIT_DEFS[u].kind === 'goo'))), 2500); // ready before they are summoned
     // gates
     const seenG = new Set<string>();
     for (const g of s.gates) {
       seenG.add(g.area);
       let o = this.gates.get(g.area);
       if (!o) {
-        o = portal();
+        o = portal(g.area);
         this.scene.add(o); this.gates.set(g.area, o);
         if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777', transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
       }
@@ -391,14 +449,20 @@ export class BoardScene {
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.portal.dispose(); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
-      const m = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
+      const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);
+      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', .62); p.rotation.y = .4; m.add(p); }); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
+    // Ice Age: a crown of ice stands over the frozen Area
+    if (this.ice?.userData.area !== (s.iceAge ?? undefined)) {
+      this.ice?.removeFromParent(); this.ice = undefined;
+      if (s.iceAge) { this.ice = iceAge(); this.ice.userData.area = s.iceAge; this.ice.position.copy(this.toWorld(s.iceAge)).add(new THREE.Vector3(-.5, .02, -.42)); this.scene.add(this.ice); }
+    }
     // units
     const live = new Set<string>();
     const byArea = new Map<string, string[]>();
-    const slotOf = new Map<string, [number, number]>();
+    const slotOf = new Map<string, [number, number]>(), stands: Stand[] = [];
     for (const u of Object.values(s.units)) if (isArea(u.loc)) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
     for (const [area, ids] of byArea) {
       const gate=s.gates.find(g=>g.area===area);
@@ -410,13 +474,24 @@ export class BoardScene {
       if (war) {
         const [cx,cy,zw,zh]=zone(s.map,area as AreaId);
         const side=(f:FactionId,dir:number)=>{ const mine=ids.filter(i=>s.units[i].faction===f&&gate?.controller!==i);
-          mine.forEach((i,k)=>{ const row=Math.floor(k/4), col=k%4; slotOf.set(i,[cx+dir*(Math.min(zw,40)*0.45+row*11), cy+(col-1.5)*Math.min(14,zh*0.6)]); }); };
+          const gods=mine.filter(i=>UNIT_DEFS[s.units[i].type].kind==='goo'), rest=mine.filter(i=>!gods.includes(i));
+          gods.forEach((i,k)=>slotOf.set(i,[cx+dir*(rest.length?40+Math.floor((rest.length-1)/3)*12+k*16:22+k*16), cy-8])); // gods loom behind their army
+          rest.forEach((i,k)=>{ const row=Math.floor(k/3), col=k%3, wide=Math.min(3,rest.length-row*3); slotOf.set(i,[cx+dir*(17+row*14+(col%2)*5), cy+(col-(wide-1)/2)*17]); }); };
         side(s.battle!.attacker,-1); side(s.battle!.defender,1);
       }
       let index=0;
+      for (const id of ids) {
+        const pinned = gate?.controller===id, [x,y] = pinned ? zone(s.map,area as AreaId) : slotOf.get(id) ?? slots[index++];
+        const side = war && !pinned ? (s.units[id].faction===s.battle!.attacker ? -1 : s.units[id].faction===s.battle!.defender ? 1 : undefined) : undefined;
+        stands.push({id,type:s.units[id].type,area:area as AreaId,x,y,pinned,side});
+      }
+    }
+    const place = spread(s.map, stands, s.gates.map(g=>g.area));
+    for (const [area, ids] of byArea) {
+      const gate=s.gates.find(g=>g.area===area);
       ids.forEach(id=>{
         live.add(id);
-        const pos=gate?.controller===id?this.toWorld(area as AreaId):slotOf.has(id)?point(...slotOf.get(id)!):point(...slots[index++]);
+        const at=place.get(id)!, pos=point(at.x,at.y);
         let f = this.figs.get(id);
         if (!f) {
           const u = s.units[id];
@@ -427,37 +502,70 @@ export class BoardScene {
           if (emerge) obj.position.copy(emerge);
           obj.scale.setScalar(emerge ? .02 : 1);
           obj.userData.area = area; obj.userData.id = id;
-          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x' }; this.figs.set(id, f);
+          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x', size: at.scale }; this.figs.set(id, f);
+          if (goo && fresh && this.rites) this.awaken(f, u.type, u.faction, area as AreaId);
+          else if (!goo && fresh && !emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(pos); this.scene.add(p.obj); this.puffs.push(p); }
+          else if (emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(emerge); this.scene.add(p.obj); this.puffs.push(p); }
         }
         if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
-        f.target = pos; f.area = area; f.dying = false; f.obj.userData.area = area;
+        f.target = pos; f.size = at.scale; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
-    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; }
+    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; }
   }
+
+  /** Whether newcomers get their full entrance (not after an undo). */
+  rites = true;
+  onRite: ((beat: 'start' | 'bolt' | 'roar' | 'end', type: UnitType, f: FactionId, a: AreaId) => void) | null = null;
+  private rite: Summoning | null = null; private riteFrom: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null; private nearest = 0; private lowest = 0;
+  private puffs: { obj: THREE.Object3D; tick: (dt: number) => boolean }[] = [];
+  private awaken(f: Fig, type: UnitType, faction: FactionId, area: AreaId) {
+    if (!RITES[type] || this.rite) return;
+    const o = f.obj, body = () => (o.userData.body as THREE.Object3D | undefined) ?? null, props = o.children.filter((c) => c !== body() && !(c as THREE.Light).isLight && c !== o.userData.body);
+    f.born = 9; f.emerge = undefined; o.position.copy(f.target); o.scale.setScalar(f.size);
+    const spot = f.target.clone().setY(0);
+    this.riteFrom = { pos: this.camera.position.clone(), target: this.controls.target.clone() }; this.tween = null;
+    this.nearest = this.controls.minDistance; this.lowest = this.controls.maxPolarAngle; this.controls.minDistance = 0; this.controls.maxPolarAngle = Math.PI; this.controls.enabled = false;
+    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => (o.userData.model as Creature | undefined)?.attack() }, (beat) => this.onRite?.(beat, type, faction, area));
+    this.scene.add(this.rite.group);
+  }
+  /** Anyone standing between the camera and the rising god steps out of the picture. */
+  private inShot(f: Fig) {
+    const r = this.rite; if (!r || f.rite === r || r.closeness < .12) return false;
+    const god = r.group.position, eye = this.shotFrom, dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz), px = f.obj.position.x - eye.x, pz = f.obj.position.z - eye.z;
+    const along = (px * dx + pz * dz) / len, off = Math.abs(px * dz - pz * dx) / len, wide = f.kind === 'goo' ? 1.5 : .45;
+    return along > -1.5 && along < len - .5 && off < wide + .35 + r.tall * .27 * Math.max(.35, along / len);
+  }
+  private shotFrom = new THREE.Vector3();
+  get summoning() { return !!this.rite; }
+  skipRite() { this.rite?.skip(); }
 
   private tween: { p0: THREE.Vector3; p1: THREE.Vector3; t0: THREE.Vector3; t1: THREE.Vector3; t: number; dur: number } | null = null;
   private saved: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   private punch = 0;
   onFrame: (() => void) | null = null;
   private go(t1: THREE.Vector3, p1: THREE.Vector3, dur = 0.9) {
+    if (this.rite) { this.riteFrom = { pos: p1, target: t1 }; return; } // the rite hands the camera over when it ends
     this.tween = { p0: this.camera.position.clone(), p1, t0: this.controls.target.clone(), t1, t: 0, dur: this.reduced.matches ? 0.01 : dur };
   }
   /** Glide the camera to an Area; zoom < 1 moves closer. */
-  flyTo(a: AreaId, zoom = 1) {
+  /** `lead`: how far to look past the Area to the left, when a panel covers that edge. */
+  flyTo(a: AreaId, zoom = 1, lead = 0) {
     if (!this.mapId) return;
     // pan toward the Area but keep the board filling the view: the target never leaves the board's middle
     const base = this.home ?? { pos: this.camera.position, target: this.controls.target };
     const off = base.pos.clone().sub(base.target).multiplyScalar(zoom), p = this.toWorld(a), k = 1 - zoom;
     const t1 = new THREE.Vector3(Math.max(-W / 2, Math.min(W / 2, p.x)) * k * 1.6, 0, Math.max(-H / 2, Math.min(H / 2, p.z)) * k * 1.6);
+    if (lead && p.x < -W * .3) t1.x -= lead;
     this.go(t1, t1.clone().add(off));
   }
   /** Battle camera: low, close dolly onto the Area. Call unstage() to return. */
   stage(a: AreaId) {
     if (!this.mapId) return;
     if (!this.saved) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
-    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z);
-    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.45;
+    // look below the Area, so the fight stands in the open half above the war table
+    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z - 0.1);
+    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.62;
     this.go(t1, t1.clone().addScaledVector(dir, d), 0.9);
   }
   unstage() { if (this.saved) { this.go(this.saved.target, this.saved.pos, 0.8); this.saved = null; } }
@@ -479,6 +587,7 @@ export class BoardScene {
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
+    if (this.rite) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
@@ -521,14 +630,18 @@ export class BoardScene {
       const o = f.obj;
       if (f.dying) {
         // Killed: topple backwards, sink and fade
-        f.death = (f.death ?? 0) + dt;
+        f.death = (f.death ?? 0) + dt; const model = o.userData.model as Creature | undefined;
+        model?.tick(dt);
+        if (f.linger && f.death < f.linger + .5 && !calm) continue; // the model plays its own death first
+        if (f.linger) { f.death = f.linger; f.linger = 0; f.death = .31; }
         const k = Math.min(1, f.death / 0.3);
         o.children.forEach((c) => { if (c instanceof THREE.Mesh && c.geometry === plane) c.rotation.x = -k * Math.PI / 2; });
         if (f.death > 0.3) { o.position.y -= dt * 0.6; o.scale.multiplyScalar(1 - dt * 3); }
         if (f.death > 0.8 || calm) { this.scene.remove(o); this.figs.delete(id); }
         continue;
       }
-      if (calm) { f.flight = undefined; o.position.copy(f.target); }
+      if (f.rite && !f.rite.over) o.position.copy(f.target);
+      else if (calm) { f.flight = undefined; o.position.copy(f.target); }
       else if (f.emerge) {
         const k = Math.min(1, (f.born += dt) / .68);
         const slide = Math.max(0, (k - .22) / .78);
@@ -557,9 +670,17 @@ export class BoardScene {
       }
       const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
-      o.rotation.y = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
+      const toCamera = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
+      const model = o.userData.model as Creature | undefined;
+      if (model) {
+        if (!calm) model.tick(dt);
+        // models turn to face their enemy in battle, otherwise the player
+        const side = this.war?.area === f.area ? (id.startsWith(this.war.attacker) ? 1 : id.startsWith(this.war.defender) ? -1 : 0) : 0;
+        const turn = toCamera + side * 0.95 - o.rotation.y;
+        o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 5);
+      } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
-      const want = FIG * (this.hoverUnit === id ? 1.06 : 1);
+      const want = this.inShot(f) ? .001 : FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     for (const o of this.ghosts.children) {
@@ -586,13 +707,25 @@ export class BoardScene {
     for (const w of this.shock) { w.t += dt; w.obj.scale.setScalar(1 + w.t * 3); (w.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - w.t * 1.8); }
     for (const w of this.shock.filter((q) => q.t > 0.5)) this.scene.remove(w.obj);
     this.shock = this.shock.filter((q) => q.t <= 0.5);
-    for (const [i, c] of this.candles.entries()) c.intensity = 26 * (1 + 0.06 * Math.sin(t * 7.3 + i * 2) + 0.04 * Math.sin(t * 13.1 + i));
+    this.candles.tick(dt, t, calm); if (!calm) writhe(t);
+    const mood = MOODS[this.candles.mood], room = 1 - 0.68 * this.candles.blaze;
+    this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
     this.panCamera(dt);
     if (this.tween) {
       const tw = this.tween; tw.t += dt; const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
       this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);
       if (k >= 1) this.tween = null;
+    }
+    this.puffs = this.puffs.filter((p) => p.tick(dt)); this.strikes = this.strikes.filter((x) => x(dt));
+    if (this.rite) {
+      const r = this.rite; r.tick(dt);
+      const k = r.closeness, base = this.riteFrom!, tall = r.tall, spot = r.group.position, a = -.42 + .11 * r.t, reach = tall * 1.55 + 3.1;
+      // come down low, look up at it, and drift around while it rises
+      const eye = new THREE.Vector3(spot.x + Math.sin(a) * reach, 1.15 + tall * .3, spot.z + Math.cos(a) * reach), look = new THREE.Vector3(spot.x, tall * .5, spot.z); this.shotFrom.copy(eye);
+      this.camera.position.lerpVectors(base.pos, eye, k); this.controls.target.lerpVectors(base.target, look, k);
+      if (r.shake > .001) { const n = (s: number) => Math.sin(t * 61 + s) * Math.sin(t * 37 + s * 2.3) * r.shake; this.camera.position.x += n(1); this.camera.position.y += n(5); this.controls.target.y += n(9) * .5; }
+      if (r.over) { r.dispose(); this.rite = null; this.controls.enabled = true; this.controls.minDistance = this.nearest; this.controls.maxPolarAngle = this.lowest; }
     }
     if (this.punch > 0) { this.punch = Math.max(0, this.punch - dt / 0.4); this.camera.fov = 38 - 3 * Math.sin(this.punch * Math.PI); this.camera.updateProjectionMatrix(); }
     this.controls.update();

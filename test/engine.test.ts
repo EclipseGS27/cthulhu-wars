@@ -58,7 +58,7 @@ describe('setup and power', () => {
   it('starts each faction with 6 Cultists and a Gate; 8 Power; GC first', () => {
     const s = createGame(['GC', 'CC', 'BG', 'YS']);
     for (const f of ['GC', 'CC', 'BG', 'YS'] as FactionId[]) {
-      expect(units(s, f, 'Acolyte', FACTIONS[f].start['4p']).length).toBe(6);
+      expect(units(s, f, 'Acolyte', FACTIONS[f].start['4p'] as string).length).toBe(6);
       expect(s.f[f].power).toBe(8);
     }
     expect(s.first).toBe('GC');
@@ -363,6 +363,7 @@ describe('Black Goat', () => {
     s = act(s, 'BG', { type: 'awaken', unit: 'ShubNiggurath', area: 'WestAfrica', sacrifice: ['BG-Acolyte-5', 'BG-Acolyte-6'] });
     expect(s.f.BG.power).toBe(12);
     s = act(s, 'BG', { type: 'chooseSpellbook', spellbook: 'ThousandYoung' });
+    s = act(s, 'BG', { type: 'endTurn' });
     s = act(s, 'YS', { type: 'pass' });
     s = act(s, 'BG', { type: 'summon', unit: 'Ghoul', area: 'WestAfrica', more: [{ unit: 'Fungi', area: 'WestAfrica' }, { unit: 'DarkYoung', area: 'WestAfrica' }] });
     expect(s.f.BG.power).toBe(12 - 0 - 1 - 2);
@@ -496,4 +497,50 @@ it('rejects a third edge, duplicate moves and unpaid moves without changing the 
   s.f.CC.power = 1;
   expect(apply(s,'CC',{type:'move',moves:[{unit,to},{unit:'CC-Acolyte-3',to}]}).ok).toBe(false);
   expect(s.units[unit].loc).toBe('SouthAsia');
+});
+
+describe('Capture (rulebook: Monsters take unguarded Cultists, Great Old Ones ignore Monsters)', () => {
+  const all = ['GC', 'CC', 'BG', 'YS'] as FactionId[];
+  const board = (captor: FactionId, piece: string, prey: FactionId, guard?: string) => {
+    const s = createGame(all, 5);
+    if (activePrompt(s)?.kind === 'direction') s.queue = [];
+    for (const u of Object.values(s.units)) u.loc = 'pool';
+    s.gates = []; s.phase = 'action'; s.current = captor;
+    s.queue = [{ kind: 'action', faction: captor }];
+    for (const f of all) { s.f[f].power = 5; s.f[f].reqsMet = FACTIONS[f].reqs.map((r) => r.id); }
+    put(s, captor, piece, 'Arabia'); put(s, prey, 'Acolyte', 'Arabia');
+    if (guard) put(s, prey, guard, 'Arabia');
+    return apply(s, captor, { type: 'capture', area: 'Arabia', enemy: prey });
+  };
+  const pieces = (f: FactionId, k: string) => FACTIONS[f].units.filter((t) => UNIT_DEFS[t].kind === k);
+  for (const a of all) for (const b of all.filter((x) => x !== a)) it(`${a} from ${b}`, () => {
+    for (const m of pieces(a, 'monster')) {
+      expect(board(a, m, b).ok, m).toBe(true);
+      for (const g of [...pieces(b, 'monster'), ...pieces(b, 'goo')]) expect(board(a, m, b, g).ok, `${m} vs ${g}`).toBe(false);
+    }
+    for (const m of pieces(a, 'goo')) {
+      expect(board(a, m, b).ok, m).toBe(true);
+      for (const g of pieces(b, 'monster')) expect(board(a, m, b, g).ok, `${m} vs ${g}`).toBe(true);
+      for (const g of pieces(b, 'goo')) expect(board(a, m, b, g).ok, `${m} vs ${g}`).toBe(false);
+    }
+    expect(board(a, 'Acolyte', b).ok).toBe(false);
+  });
+});
+
+it('Scandinavia carries the Eurasian Desecration glyph', () => {
+  const s = createGame(['YS', 'CC'], 3);
+  put(s, 'YS', 'KingInYellow', 'Scandinavia');
+  s.diceQueue = [1];
+  expect(activePrompt(act(s, 'YS', { type: 'desecrate', gain: 'Undead' }))).toMatchObject({ kind: 'chooseSpellbook', req: 'YS_DesecrateEurasia' });
+});
+
+it('Black Goat can still Summon after her Action, and can end a turn of Summons only', () => {
+  let s = createGame(['BG', 'YS'], 3);
+  s.f.BG.power = 9; s.f.BG.reqsMet = FACTIONS.BG.reqs.map((r) => r.id);
+  s.units['BG-Acolyte-6'].loc = 'pool';
+  s = act(s, 'BG', { type: 'recruit', area: 'WestAfrica' });
+  expect(s.current).toBe('BG');
+  s = act(s, 'BG', { type: 'summon', unit: 'Ghoul', area: 'WestAfrica' });
+  s = act(s, 'BG', { type: 'endTurn' });
+  expect(s.current).toBe('YS');
 });

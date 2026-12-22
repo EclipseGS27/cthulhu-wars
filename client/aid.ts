@@ -42,6 +42,7 @@ export const AID: AidSection[] = [
 <h5>Common Actions</h5>
 <ul class="acts">
 <li><span class="c">(-1)</span> - <b><i>Recruit One Acolyte Cultist</i></b> - must have one Unit in the Area (unless none)</li>
+<li><span class="c">(-3)</span> - <b><i>Recruit your High Priest</i></b> - optional rule, same conditions</li>
 <li><span class="c">(-?)</span> - <b><i>Summon Monster</i></b> - only in an Area where you Control a Gate</li>
 <li><span class="c">(-?)</span> - <b><i>Awaken Great Old One</i></b> - prerequisites differ by Faction</li>
 <li><span class="c">(-3)</span> - <b><i>Build Gate</i></b> - must have a Cultist in an Area without a Gate; Control the Gate</li>
