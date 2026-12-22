@@ -8,7 +8,7 @@ import { GUIDE } from './factions';
 import { glyph, medal } from './insignia';
 import { patron } from './ledger';
 import { seal } from './seals';
-import { VIDEO } from './links';
+import { ONLINE, VIDEO } from './links';
 
 export type Page = 'main' | 'solo' | 'online' | 'factions' | 'options';
 export type Seat = 'you' | 'bot' | 'human' | 'out';
@@ -102,7 +102,7 @@ function solo(x: MenuCtx) {
 
 function online(x: MenuCtx) {
   const n = x.roster.size;
-  if (!x.web) return `<div class="pg online">${head(x, 'Online Play', 'Online tables need the hosted version of the game.')}</div>`;
+  if (!x.web) return `<div class="pg online">${head(x, 'Online Play', 'This copy plays on one screen, alone or against bots. Online tables run on the hosted version.')}<section class="slab"><h3>Play online</h3><p>Open the hosted game, choose Online Play and send your friends the invite link.</p><a class="wax" href="${ONLINE}" target="_blank" rel="noopener">Open the online version</a></section></div>`;
   return `<div class="pg online">${head(x, 'Online Play', 'Private tables for two to four players. No account needed.')}
     <div class="cols2"><section class="slab"><h3>Host a table</h3><p>Pick the factions in play. You choose your own seat next, then share the link.</p>
       <div class="pickers">${ALL.map((f) => `<button class="pick ${x.roster.has(f) ? 'on' : ''}" aria-pressed="${x.roster.has(f)}" style="--c:${x.C(f)}" ${x.on(() => { if (x.roster.has(f)) x.roster.delete(f); else { if (x.roster.size >= MAX) x.roster.delete([...x.roster][0]); x.roster.add(f); } play('select'); x.render(); })}><img src="./units/${patron[f]}.webp" alt=""><b>${FACTIONS[f].name}</b></button>`).join('')}</div>

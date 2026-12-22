@@ -1,5 +1,7 @@
 // 3D tabletop: board, Gates, miniatures. Purely a view of the engine state.
-import { strike } from './strikes';
+import { Strike, HUES, type Score } from './strikes';
+import { Vfx } from './vfx';
+import { Lens } from './post';
 import { face } from './cards';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -16,7 +18,7 @@ const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
 import {zone,formation,height,areaAt,spread,type Stand} from './formation';
-import { Summoning, RITES, puff } from './summon';
+import { Summoning, RITES } from './summon';
 import {isArea} from '../src/engine/map';
 const point=(x:number,y:number)=>new THREE.Vector3((x/800-.5)*W,0,(y/400-.5)*H);
 // ------------------------------------------------------------ standee bases and board markers
@@ -139,7 +141,7 @@ function iceAge() {
   return g;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; flight?: { start: THREE.Vector3; elapsed:number } }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 
@@ -233,6 +235,7 @@ export class BoardScene {
     });
     window.addEventListener('keyup', e => this.panKeys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.panKeys.clear());
+    this.scene.add(this.v.group); this.lens = new Lens(this.renderer, this.scene, this.camera); if (new URLSearchParams(location.search).has('plain')) this.lens.on = false;
     this.renderer.setAnimationLoop(() => this.tick());
   }
 
@@ -255,8 +258,8 @@ export class BoardScene {
   hoverUnit: string | null = null;
   battleArea: string | null = null;
   battleSides: { attacker: FactionId; defender: FactionId } | null = null;
-  private sparks: { gate: string; obj: THREE.Sprite; t: number }[] = [];
-  private shock: { obj: THREE.Mesh; t: number }[] = [];
+  /** Slow motion, for filming. */
+  pace = 1;
   private overlay = document.createElement('canvas');
   private selected = new Set<string>();
   private routes: {from:AreaId; to:AreaId; preview:boolean; count:number}[] = [];
@@ -360,7 +363,7 @@ export class BoardScene {
   framed = false;
   resize() {
     const { clientWidth: w, clientHeight: h } = this.el;
-    this.renderer.setSize(w, h); this.camera.aspect = w / h;
+    this.renderer.setSize(w, h); this.lens?.size(w, h); this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, 0, this.offsetY, w, h); this.camera.updateProjectionMatrix();
     if (this.framed || !w) return;
     this.camera.clearViewOffset(); this.camera.updateProjectionMatrix();
@@ -408,16 +411,37 @@ export class BoardScene {
     }
   }
 
-  private kinds = new Map<string, UnitType>(); private strikes: ((dt: number) => boolean)[] = [];
+  readonly v = new Vfx(); private lens!: Lens; private strikes: Strike[] = []; private freeze = 0; private thawed = 0;
+  private kinds = new Map<string, UnitType>();
   private war: { area: string; attacker: FactionId; defender: FactionId } | null = null;
-  /** Both armies strike while the dice fall. */
+  /** Both armies strike while the dice fall: weakest first, the gods last. Returns how long until the last blow has landed, in milliseconds. */
   clash(area: string, sides: FactionId[]) {
-    let n = 0;
-    for (const [id, f] of this.figs) if (f.area === area && !f.dying && sides.some((x) => id.startsWith(x))) {
-      const type = this.kinds.get(id)!, side = sides.find((x) => id.startsWith(x))!;
-      (f.obj.userData.model as Creature | undefined)?.attack(150 + 110 * n++, () => { if (!this.reduced.matches && !f.dying) this.strikes.push(...strike(type, side, f.obj, height[type])); });
-    }
+    const all = [...this.figs].filter(([id, f]) => f.area === area && !f.dying && sides.some((x) => id.startsWith(x))).map(([id, f]) => ({ id, f, side: sides.find((x) => id.startsWith(x))!, type: this.kinds.get(id)! }));
+    all.sort((a, b) => height[a.type] - height[b.type]); const gap = Math.min(260, 1300 / Math.max(1, all.length)), loud = Math.min(1, 1.5 / Math.sqrt(all.length));
+    all.forEach((me, i) => { const foes = all.filter((x) => x.side !== me.side), foe = foes[i % Math.max(1, foes.length)]; this.perform(me.f, me.type, me.side, foe?.f, 120 + gap * i, loud); });
+    return Math.max(0, ...all.map((me, i) => 120 + gap * i + 1000 * ((me.f.obj.userData.model as Creature | undefined)?.hits.at(-1) ?? 0) + 650));
   }
+  /** One creature's attack with everything it does to the air, the ground and whoever is in front of it. */
+  private perform(f: Fig, type: UnitType, side: FactionId, foe?: Fig, delay = 0, loud = 1) {
+    const model = f.obj.userData.model as Creature | undefined; if (!model) return;
+    model.attack(delay, () => {
+      if (this.reduced.matches || f.dying) return; const tall = height[type] * f.size, o = f.obj, there = () => foe && !foe.dying ? foe.obj.position.clone().setY(0) : null;
+      const at: Score['at'] = (x, y = 0, z = 0) => new THREE.Vector3(z, 0, x).multiplyScalar(tall).applyAxisAngle(new THREE.Vector3(0, 1, 0), o.rotation.y).add(o.position).setY(y * tall);
+      const where = () => { const p = there(), me = o.position.clone().setY(0); if (!p) return at(.62); const d = p.clone().sub(me), len = d.length(), most = tall * 1.5 + 2.4; return len > most ? me.addScaledVector(d, most / len) : p; };
+      const score: Score = { v: this.v, tall: tall < 2 ? tall * .5 + 1 : tall, model, body: o, hits: model.hits, loud, at, foe: where, dir: () => where().sub(o.position).setY(0).normalize(), bone: (n, reach) => model.bone(n, reach),
+        land: (w) => { this.hitStop(w * Math.min(1, tall / 2)); if (!foe || foe.dying) return; const d = foe.obj.position.clone().sub(o.position).setY(0).normalize(); (foe.obj.userData.model as Creature | undefined)?.struck(w); foe.obj.position.addScaledVector(d, .1 + .22 * w); } };
+      this.strikes.push(new Strike(face(side, type), score));
+    });
+  }
+  /** Powers that strike the map itself. */
+  omen(kind: 'ice' | 'curse' | 'beyond', a: AreaId, from?: AreaId) {
+    if (this.reduced.matches || !this.mapId) return; const p = this.toWorld(a), up = p.clone().setY(1.6), v = this.v;
+    if (kind === 'ice') { const c = HUES.WW.c; v.funnel(p, { r: 1.5, tall: 3.4, color: '#9fd4e8', dark: '#466c7c', life: 2.2, spin: 1.8 }); v.ground('frost', p, 2.6, c, 4); v.after(.45, () => { v.spikes('ice', p, { n: 18, r: 1.5, tall: 1.5, color: '#8fd4ec', glow: '#2a8ab0', life: 1.6, lean: .9 }); v.dust(p, 1.7, '#d6e8ef', 11); v.ripple(up, 4, 1.4, .6); v.sparks(p, { n: 120, color: c, speed: 7, up: 1, life: 1 }); v.light(up, c, 80, .9); v.quake(.7); }); }
+    if (kind === 'curse') { const c = HUES.OW.c, sky = p.clone().setY(3.4); v.orb('void', { r: 1.2, color: c, life: 1.5, follow: () => sky }); v.gather(sky, c, 3, .8, 150, 6); v.ripple(sky, 3, -1.2, .7); for (let i = 0; i < 9; i++) v.after(.6 + i * .08, () => { const q = p.clone().add(new THREE.Vector3((Math.random() - .5) * 2.6, .05, (Math.random() - .5) * 1.8)); v.bolt(sky, q, '#b86cff', { width: .035, life: .26 }); v.ground('crack', q, .6, c, 1.8); v.sparks(q, { n: 24, color: c, speed: 5, up: .8, life: .5 }); v.debris(q, { n: 5, kind: 'rock', color: '#3a3040', speed: 2, up: 4, size: .1 }); v.quake(.45); v.light(q.setY(.6), c, 50, .3); }); }
+    if (kind === 'beyond') { const c = HUES.OW.c; for (const [q, late] of [[from ? this.toWorld(from) : null, 0], [p, .5]] as const) if (q) v.after(late, () => { v.ground('void', q, 1.7, c, 2.2); v.gather(q.clone().setY(.3), c, 2, .7, 110, 6); v.ripple(q.clone().setY(.4), 2.8, late ? 1.5 : -1.2, .6); v.smoke('ink', q.clone().setY(1), { size: 3, life: 1.6, color: HUES.OW.dark, alpha: .7, heat: c, power: 1.8, rise: .3 }); v.light(q.clone().setY(1), c, 60, .8); }); }
+  }
+  /** Everything stops for a few hundredths of a second when a heavy blow lands. */
+  private hitStop(w: number) { if (w < .3 || this.thawed > 0) return; this.freeze = .03 + .08 * w; this.thawed = .4; this.v.quake(.2 + .45 * w); }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
     this.setMap(s.map);
@@ -439,7 +463,7 @@ export class BoardScene {
       if (!o) {
         o = portal(g.area);
         this.scene.add(o); this.gates.set(g.area, o);
-        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777', transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
+        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const p = this.toWorld(g.area), c = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#888'; if (!this.reduced.matches) { this.v.dust(p, 1.1, '#54504c', 9); this.v.ground('sigil', p, 1.7, c, 2.2); this.v.ripple(p, 2.6, 1); this.v.sparks(p, { n: 80, color: c, speed: 5, up: .8, life: .8 }); this.v.light(p.clone().setY(.8), c, 50, .8); this.v.quake(.3); } }
       }
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
@@ -502,23 +526,31 @@ export class BoardScene {
           if (emerge) obj.position.copy(emerge);
           obj.scale.setScalar(emerge ? .02 : 1);
           obj.userData.area = area; obj.userData.id = id;
-          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x', size: at.scale }; this.figs.set(id, f);
+          this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, name: face(u.faction, u.type), born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x', size: at.scale }; this.figs.set(id, f);
           if (goo && fresh && this.rites) this.awaken(f, u.type, u.faction, area as AreaId);
-          else if (!goo && fresh && !emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(pos); this.scene.add(p.obj); this.puffs.push(p); }
-          else if (emerge) { const p = puff(FACTIONS[u.faction].color); p.obj.position.copy(emerge); this.scene.add(p.obj); this.puffs.push(p); }
+          else if (emerge && !this.reduced.matches) { const c = FACTIONS[u.faction].color, p = emerge.clone().setY(.3), h = HUES[u.faction]; this.v.gather(p, c, 1.1, .3, 40, 5); this.v.after(.05, () => { for (let i = 0; i < 3; i++) this.v.smoke('ink', p.clone().setY(.5), { size: 1.5, life: 1, color: h?.dark, alpha: .6, heat: c, power: 1.8, turn: i * 2.1, rise: .6 }); this.v.sparks(p, { n: 50, color: c, speed: 4, up: 1.4, life: .7 }); this.v.light(p.clone().setY(1), c, 40, .6); this.v.ripple(p, 1.6, .7); }); }
         }
         if (f.area!==area) f.flight={start:f.obj.position.clone(),elapsed:0};
         f.target = pos; f.size = at.scale; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
-    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; }
+    for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; if (!this.reduced.matches && f.linger) this.wound(id, f); }
   }
 
+  /** The killing blow. What follows is the model's own death, then ash. */
+  private wound(id: string, f: Fig) {
+    const type = this.kinds.get(id), h = HUES[id.slice(0, 2)]; if (!type || !h) return; const tall = height[type] * f.size, p = f.obj.position.clone().setY(tall * .5), big = f.kind === 'goo';
+    this.v.sparks(p, { n: big ? 120 : 34, color: h.c, speed: big ? 7 : 4, life: .6 }); this.v.debris(p, { n: big ? 30 : 9, kind: 'gob', color: h.dark, speed: 2.4, up: 3, size: .05 * Math.sqrt(tall) }); this.v.light(p, h.c, big ? 80 : 18, .5); if (big) { this.v.ripple(p, tall * 1.5, 1.5, .5); this.v.quake(.9); this.v.impact = 1; this.hitStop(1); }
+    if (big) this.v.after((f.linger ?? 3) * .78, () => { this.v.dust(f.obj.position, tall * .45, '#5b534b', 10); this.v.quake(.7); });
+  }
   /** Whether newcomers get their full entrance (not after an undo). */
   rites = true;
   onRite: ((beat: 'start' | 'bolt' | 'roar' | 'end', type: UnitType, f: FactionId, a: AreaId) => void) | null = null;
   private rite: Summoning | null = null; private riteFrom: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null; private nearest = 0; private lowest = 0;
-  private puffs: { obj: THREE.Object3D; tick: (dt: number) => boolean }[] = [];
+  private ash(f: Fig, id: string, k: number, dt: number) {
+    const h = HUES[id.slice(0, 2)], tall = height[this.kinds.get(id)!] * f.size, r = tall * .35; f.ash = (f.ash ?? 0) + dt * (f.kind === 'goo' ? 130 : 46) * (1 - k); const n = Math.floor(f.ash); if (!n) return; f.ash -= n;
+    for (let i = 0; i < n; i++) { const p = f.obj.position.clone().add(new THREE.Vector3((Math.random() - .5) * 2 * r, .06 + Math.random() * tall * .28, (Math.random() - .5) * 2 * r)); this.v.sparks(p, { n: 1, color: h.c, dir: new THREE.Vector3(.2, 1, 0), spread: .6, speed: 1.3, drag: .8, fall: -.5, life: 1.3, size: .03, power: 2.6, stretch: 1.4 }); if (i % 9 === 0) this.v.smoke('ink', p, { size: tall * .4, life: 1.2, color: h.dark, alpha: .35, heat: h.c, power: .7, rise: .5, turn: Math.random() * 6 }); }
+  }
   private awaken(f: Fig, type: UnitType, faction: FactionId, area: AreaId) {
     if (!RITES[type] || this.rite) return;
     const o = f.obj, body = () => (o.userData.body as THREE.Object3D | undefined) ?? null, props = o.children.filter((c) => c !== body() && !(c as THREE.Light).isLight && c !== o.userData.body);
@@ -526,7 +558,11 @@ export class BoardScene {
     const spot = f.target.clone().setY(0);
     this.riteFrom = { pos: this.camera.position.clone(), target: this.controls.target.clone() }; this.tween = null;
     this.nearest = this.controls.minDistance; this.lowest = this.controls.maxPolarAngle; this.controls.minDistance = 0; this.controls.maxPolarAngle = Math.PI; this.controls.enabled = false;
-    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => (o.userData.model as Creature | undefined)?.attack() }, (beat) => this.onRite?.(beat, type, faction, area));
+    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => this.perform(f, type, faction) }, (beat) => { this.onRite?.(beat, type, faction, area);
+      if (this.reduced.matches) return; const tall = height[type] * f.size, h = HUES[faction], up = spot.clone().setY(tall * .5);
+      if (beat === 'start') { this.v.gather(spot.clone().setY(.2), h.c, 3.4, 1.4, 160, 4); this.v.dust(spot, 1.4, '#4a4642', 8); }
+      if (beat === 'bolt') { this.v.sparks(spot, { n: 40, color: h.c, speed: 6, up: 1, life: .6 }); this.v.quake(.35); }
+      if (beat === 'roar') { this.v.ripple(up, tall * 2.2, 1, .7); this.v.dust(spot, tall * .5, '#4a4642', 12, h.c); this.v.sparks(up, { n: 140, color: h.c, speed: 8, life: 1, size: .05 }); this.v.quake(.7); } });
     this.scene.add(this.rite.group);
   }
   /** Anyone standing between the camera and the rising god steps out of the picture. */
@@ -564,8 +600,8 @@ export class BoardScene {
     if (!this.mapId) return;
     if (!this.saved) this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     // look below the Area, so the fight stands in the open half above the war table
-    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, 0, p.z - 0.1);
-    const dir = new THREE.Vector3(0, 0.72, 0.69).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.62;
+    const p = this.toWorld(a), t1 = new THREE.Vector3(p.x, .9, p.z - 0.1);
+    const dir = new THREE.Vector3(0, 0.6, 0.8).normalize(), d = this.saved.pos.distanceTo(this.saved.target) * 0.43;
     this.go(t1, t1.clone().addScaledVector(dir, d), 0.9);
   }
   unstage() { if (this.saved) { this.go(this.saved.target, this.saved.pos, 0.8); this.saved = null; } }
@@ -625,15 +661,18 @@ export class BoardScene {
   }
 
   private tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.05), t = this.clock.elapsedTime, calm = this.reduced.matches;
+    const dt = Math.min(this.clock.getDelta(), 0.05) * this.pace, t = this.clock.elapsedTime, calm = this.reduced.matches;
+    const held = this.freeze > 0; this.freeze = Math.max(0, this.freeze - dt); this.thawed = Math.max(0, this.thawed - dt); const life = held ? dt * .05 : dt; // hit stop: bodies hold, the sparks creep
     for (const [id, f] of this.figs) {
       const o = f.obj;
       if (f.dying) {
         // Killed: topple backwards, sink and fade
         f.death = (f.death ?? 0) + dt; const model = o.userData.model as Creature | undefined;
-        model?.tick(dt);
-        if (f.linger && f.death < f.linger + .5 && !calm) continue; // the model plays its own death first
-        if (f.linger) { f.death = f.linger; f.linger = 0; f.death = .31; }
+        model?.tick(life);
+        if (f.linger && !calm) { // the model plays its own death first, then burns away
+          if (f.death < f.linger) continue; const k = Math.min(1, (f.death - f.linger) / 1.15), h = HUES[id.slice(0, 2)]; model!.fade(k, h.c); this.ash(f, id, k, dt);
+          for (const c of o.children) if (c !== model!.root && !(c as THREE.Light).isLight) c.position.y -= dt * .12; if (k < 1) continue; model!.dispose(); this.scene.remove(o); this.figs.delete(id); continue;
+        }
         const k = Math.min(1, f.death / 0.3);
         o.children.forEach((c) => { if (c instanceof THREE.Mesh && c.geometry === plane) c.rotation.x = -k * Math.PI / 2; });
         if (f.death > 0.3) { o.position.y -= dt * 0.6; o.scale.multiplyScalar(1 - dt * 3); }
@@ -656,6 +695,7 @@ export class BoardScene {
         const ease = 1 + 2.7 * Math.pow(k - 1, 3) + 1.7 * Math.pow(k - 1, 2); // back-out
         const y0 = f.kind === 'goo' ? -1.2 : 1.5;
         o.position.set(f.target.x, y0 + (f.target.y - y0) * ease, f.target.z);
+        if (k > .55 && !f.landed) { f.landed = true; this.v.dust(f.target, .42, '#5a544c', 5); this.v.sparks(f.target, { n: 14, color: HUES[id.slice(0, 2)]?.c ?? '#fff', speed: 2.4, life: .45 }); }
         if (k >= 1) f.born = 9;
       } else if (f.flight) {
         const step=Math.min(1,(f.flight.elapsed+=dt)/.5);
@@ -673,7 +713,7 @@ export class BoardScene {
       const toCamera = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
       const model = o.userData.model as Creature | undefined;
       if (model) {
-        if (!calm) model.tick(dt);
+        if (!calm) model.tick(life);
         // models turn to face their enemy in battle, otherwise the player
         const side = this.war?.area === f.area ? (id.startsWith(this.war.attacker) ? 1 : id.startsWith(this.war.defender) ? -1 : 0) : 0;
         const turn = toCamera + side * 0.95 - o.rotation.y;
@@ -695,18 +735,8 @@ export class BoardScene {
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
       else g.scale.setScalar(1);
       // controlled Gates breathe sparks in the controller's colour
-      if (!calm && g.userData.color && this.sparks.filter((p) => p.gate === area).length < 12 && Math.random() < dt * 8) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: g.userData.color, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
-        sp.scale.setScalar(0.07); sp.position.copy(g.position).add(new THREE.Vector3((Math.random() - 0.5) * 0.9, 0.1, (Math.random() - 0.5) * 0.9));
-        this.scene.add(sp); this.sparks.push({ gate: area, obj: sp, t: 0 });
-      }
+      if (!calm && g.userData.color && Math.random() < dt * 9) { const a = Math.random() * 6.28, r = .2 + Math.random() * .5; this.v.sparks(new THREE.Vector3(g.position.x + Math.cos(a) * r, .08, g.position.z + Math.sin(a) * r), { n: 1, color: g.userData.color, dir: new THREE.Vector3(Math.cos(a + 1.6) * .5, 1, Math.sin(a + 1.6) * .5), spread: .3, speed: 1.1, drag: .9, fall: -.25, life: 1.5, size: .03, power: 2.2, stretch: 1.6 }); }
     }
-    for (const p of this.sparks) { p.t += dt; p.obj.position.y += dt * 0.55; (p.obj.material as THREE.SpriteMaterial).opacity = Math.max(0, 0.9 - p.t / 1.6); }
-    for (const p of this.sparks.filter((q) => q.t > 1.6 || !this.gates.has(q.gate))) { this.scene.remove(p.obj); p.obj.material.dispose(); }
-    this.sparks = this.sparks.filter((q) => q.t <= 1.6 && this.gates.has(q.gate));
-    for (const w of this.shock) { w.t += dt; w.obj.scale.setScalar(1 + w.t * 3); (w.obj.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - w.t * 1.8); }
-    for (const w of this.shock.filter((q) => q.t > 0.5)) this.scene.remove(w.obj);
-    this.shock = this.shock.filter((q) => q.t <= 0.5);
     this.candles.tick(dt, t, calm); if (!calm) writhe(t);
     const mood = MOODS[this.candles.mood], room = 1 - 0.68 * this.candles.blaze;
     this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
@@ -717,7 +747,7 @@ export class BoardScene {
       this.controls.target.lerpVectors(tw.t0, tw.t1, e); this.camera.position.lerpVectors(tw.p0, tw.p1, e);
       if (k >= 1) this.tween = null;
     }
-    this.puffs = this.puffs.filter((p) => p.tick(dt)); this.strikes = this.strikes.filter((x) => x(dt));
+    this.strikes = this.strikes.filter((x) => x.tick(life)); this.v.tick(held ? dt * .3 : dt);
     if (this.rite) {
       const r = this.rite; r.tick(dt);
       const k = r.closeness, base = this.riteFrom!, tall = r.tall, spot = r.group.position, a = -.42 + .11 * r.t, reach = tall * 1.55 + 3.1;
@@ -729,7 +759,11 @@ export class BoardScene {
     }
     if (this.punch > 0) { this.punch = Math.max(0, this.punch - dt / 0.4); this.camera.fov = 38 - 3 * Math.sin(this.punch * Math.PI); this.camera.updateProjectionMatrix(); }
     this.controls.update();
-    this.renderer.render(this.scene, this.camera); this.paintRoutes();
+    // trauma: the harder the hit, the more the table jumps, and it dies away by the square
+    const jolt = calm ? 0 : this.v.trauma ** 2, still = this.camera.position.clone(), roll = this.camera.rotation.z;
+    if (jolt > .001) { const n = (q: number) => Math.sin(t * 47 + q * 9.1) * .6 + Math.sin(t * 83 + q * 4.7) * .4, far = this.camera.position.distanceTo(this.controls.target) * .012; this.camera.position.add(new THREE.Vector3(n(1), n(2), n(3)).multiplyScalar(jolt * far)); this.camera.rotation.z += n(4) * jolt * .012; }
+    if (!this.lens.draw(dt, this.v, this.camera)) this.renderer.render(this.scene, this.camera);
+    this.camera.position.copy(still); this.camera.rotation.z = roll; this.paintRoutes();
     this.onFrame?.();
   }
 }

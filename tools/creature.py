@@ -1,4 +1,4 @@
-"""Turns a rigged Tripo GLB into a game creature: lighter mesh, graded textures, extra wing bones, tentacle sway mask, and Idle/Attack/Death clips.
+"""Turns a rigged Tripo GLB into a game creature: lighter mesh, graded textures, extra wing bones, sway and softness masks, and the Idle/Attack/Hurt/Death clips posed in moves.py.
    python tools/creature.py NAME raw.glb [--preview out.png]        (needs: pip install bpy; raw.glb without meshopt compression)
 World axes while animating: X forward, Y the creature's left, Z up. Feet on z = 0, about 1 unit tall. Pose angles are degrees about those axes."""
 import bpy, sys, math, os
@@ -8,8 +8,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from creature_clips import CREATURES
 from creature_more import MORE
 CREATURES.update(MORE)
+import moves, json
 
-FPS = 30
+FPS = 60
 name, raw = sys.argv[1], sys.argv[2]
 cfg = CREATURES[name]
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -18,11 +19,15 @@ bpy.ops.import_scene.gltf(filepath=raw)
 for o in [o for o in bpy.data.objects if o.name.startswith('Icosphere')]: bpy.data.objects.remove(o)
 mesh = next(o for o in bpy.data.objects if o.type == 'MESH')
 arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
+def activate_(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+own_rig = False
 def faceX():
     bpy.context.view_layer.update(); r = Matrix.Rotation(math.radians(cfg.get('yaw', 0)), 4, 'Z')
     for o in [o for o in bpy.data.objects if o.parent is None]: o.matrix_world = r @ o.matrix_world
     bpy.context.view_layer.update()
 faceX()
+if arm and 'rig' in cfg:                                                # Tripo's skeleton misses these hands: keep the skin, build our own bones
+    mesh.modifiers.clear(); mesh.vertex_groups.clear(); w = mesh.matrix_world.copy(); mesh.parent = None; mesh.matrix_world = w; bpy.data.objects.remove(arm); arm = None; activate_(mesh); mesh.data.transform(mesh.matrix_world); mesh.matrix_world.identity(); own_rig = True
 smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))) if b > a else 1 - min(1, max(0, (x - b) / (a - b))))
 
 # ---------------------------------------------------------------- mesh
@@ -35,7 +40,7 @@ def islands():
         m = np.minimum(par[e[:, 0]], par[e[:, 1]]); new = par.copy(); np.minimum.at(new, e[:, 0], m); np.minimum.at(new, e[:, 1], m); new = new[new]
         if (new == par).all(): return par[u]
         par = new
-if not arm:                                                              # unrigged export: 1 unit tall, feet on the ground, no floating crumbs
+if not arm and not own_rig:                                              # unrigged export: 1 unit tall, feet on the ground, no floating crumbs
     activate(mesh); mesh.data.transform(mesh.matrix_world); mesh.parent = None; mesh.matrix_world.identity()
     lab = islands(); ids, cnt = np.unique(lab, return_counts=True); small = set(ids[cnt < .01 * len(lab)])
     if 'join' in cfg: cfg['join'](mesh, lab, ids[np.argsort(-cnt)])
@@ -71,6 +76,11 @@ if not arm:
         for i in np.nonzero(w[:, j] > .01)[0]: vg.add([int(i)], float(w[i, j]), 'REPLACE')
     mesh.parent = arm; mesh.modifiers.new('rig', 'ARMATURE').object = arm; bpy.context.view_layer.update()
 
+# one bone under everything that stands exactly upright: it falls, squashes and stretches the whole body
+inv = arm.matrix_world.inverted(); activate(arm); bpy.ops.object.mode_set(mode='EDIT'); b = arm.data.edit_bones.new('Ground'); b.head = inv @ Vector((0, 0, 0)); b.tail = inv @ Vector((0, 0, .1))
+for o in [x for x in arm.data.edit_bones if not x.parent and x.name != 'Ground']: o.use_connect = False; o.parent = arm.data.edit_bones['Ground']
+bpy.ops.object.mode_set(mode='OBJECT'); bpy.context.view_layer.update()
+
 # ---------------------------------------------------------------- extra bones: {name: (head, tail, parent, weight(p) 0..1)}
 extra = cfg.get('bones', {})
 if extra:
@@ -97,6 +107,18 @@ if extra:
 # tentacles and loose cloth: how far the game's shader may make each point writhe
 at = mesh.data.attributes.new('_SWAY', 'FLOAT', 'POINT')
 at.data.foreach_set('value', np.array([cfg['sway'](p) for p in P], dtype=np.float32) if 'sway' in cfg else np.zeros(len(P), np.float32))
+
+# how loosely each point hangs: cloth, fur and fat lie far from the bone that carries them. The game lets those points trail behind.
+seg = [(np.array(AWM @ b.head_local), np.array(AWM @ b.tail_local)) for AWM in [arm.matrix_world] for b in arm.data.bones if not any(k in b.name for k in ('Root', 'Ground', 'Share', 'Twist0', 'Foot', 'Toe')) or b.name.startswith('Neck')]
+far = np.full(len(P), 9.)
+for a, b in seg:
+    ab = b - a; ab = ab if np.linalg.norm(ab) < .3 else ab * .3 / np.linalg.norm(ab); t = np.clip(((P - a) @ ab) / max(ab @ ab, 1e-9), 0, 1); far = np.minimum(far, np.linalg.norm(P - (a + t[:, None] * ab), axis=1))
+lo, hi = cfg.get('soft', (.05, .2)); soft = np.clip((far - lo) / (hi - lo), 0, 1); soft = soft * soft * (3 - 2 * soft) * np.clip((P[:, 2] - .02) / .08, 0, 1)
+if 'stiff' in cfg: soft *= np.array([1 - cfg['stiff'](p) for p in P])
+e = np.array([x.vertices[:] for x in mesh.data.edges])
+for _ in range(8):
+    q = soft.copy(); c = np.ones(len(soft)); np.add.at(q, e[:, 0], soft[e[:, 1]]); np.add.at(q, e[:, 1], soft[e[:, 0]]); np.add.at(c, e[:, 0], 1); np.add.at(c, e[:, 1], 1); soft = q / c
+at = mesh.data.attributes.new('_SOFT', 'FLOAT', 'POINT'); at.data.foreach_set('value', soft.astype(np.float32))
 
 # ---------------------------------------------------------------- textures
 g = cfg.get('grade', {})
@@ -125,80 +147,43 @@ def side(s):
     if f'{s}_Thigh' not in head: return None
     h, k, a = head[f'{s}_Thigh'], head[f'{s}_Calf'], head[f'{s}_Foot']
     return h, k, a
-def plant(s, T):
+def plant(s, T, step=(0, 0)):
     h, k, a = side(s); hx, hz = h.x + T[0], h.z + T[2]
     l1, l2 = math.hypot(k.x - h.x, k.z - h.z), math.hypot(a.x - k.x, a.z - k.z)
-    dx, dz = a.x - hx, a.z - hz; D = min(math.hypot(dx, dz), (l1 + l2) * .999)
+    dx, dz = a.x + step[0] - hx, a.z + step[1] - hz; D = min(math.hypot(dx, dz), (l1 + l2) * .999)
     ang = lambda x, z: math.atan2(x, -z)                                 # 0 = straight down, positive = forward
     k1 = math.acos(max(-1, min(1, (l1 * l1 + D * D - l2 * l2) / (2 * l1 * D)))); base = ang(dx, dz)
     th = base + k1; kx, kz = hx + l1 * math.sin(th), hz - l1 * math.cos(th)
     a1 = th - ang(k.x - h.x, k.z - h.z); a2 = ang(a.x - kx, a.z - kz) - ang(a.x - k.x, a.z - k.z)
     return -math.degrees(a1), -math.degrees(a2)
-def ease(keys, t):
-    """keys: [(time, value)] with smooth in-betweens; a third item 'snap' accelerates into that key."""
-    if t <= keys[0][0]: return keys[0][1]
-    for k0, k1 in zip(keys, keys[1:]):
-        if t <= k1[0]:
-            u = (t - k0[0]) / (k1[0] - k0[0]); u = u ** 2.6 if len(k1) > 2 else u * u * (3 - 2 * u)
-            return tuple(p + (q - p) * u for p, q in zip(k0[1], k1[1]))
-    return keys[-1][1]
-def bake(clip, dur, fn):
-    act = bpy.data.actions.new(clip); arm.animation_data_create(); arm.animation_data.action = act
-    last = {}; n = round(dur * FPS)
-    for f in range(0, n + 1, 2) if n % 2 == 0 else [*range(0, n, 2), n]:
-        pose = fn(f / FPS); T = pose.pop('move', (0, 0, 0)); on = pose.pop('plant', 1); swell = pose.pop('swell', None); fall = pose.pop('fall', None)
-        for s in 'LR':
-            if side(s) and on:
-                a1, a2 = plant(s, T); add = lambda n, y: pose.__setitem__(n, tuple(np.add(pose.get(n, (0, 0, 0)), (0, y * on, 0))))
-                add(f'{s}_Thigh', a1); add(f'{s}_Calf', a2 - a1); add(f'{s}_Foot', -a2)
-        for s in 'LR':                                                   # helper bones at the joints follow at half speed
-            for j, k in (('Forearm', 'ElbowShareBone'), ('Calf', 'KneeShareBone')):
-                if f'{s}_{j}' in pose and f'{s}_{k}' in B: pose[f'{s}_{k}'] = tuple(-.5 * v for v in pose[f'{s}_{j}'])
-        root = cfg.get('root', 'BoneRoot'); hip = cfg.get('hip', 'Hip')
-        loc = {hip: Vector(T)} if hip in B else {}
-        if fall:                                                         # (about X, about Y, pivot x, lift): the whole body goes over
-            q = rot(fall[0], fall[1], 0); piv = Vector((fall[2], 0, 0)); h = head[root]
-            pose[root] = (fall[0], fall[1], 0); loc[root] = piv + q @ (h - piv) - h + Vector((0, 0, fall[3]))
-        if swell: B[root].scale = (swell,) * 3; B[root].keyframe_insert('scale', frame=f)
-        for bn, r in pose.items():
+def tall_axis(b):
+    """Which of a bone's own axes points up, so a squash can thin it sideways."""
+    m = rest[b].to_matrix(); return max(range(3), key=lambda i: abs(m[2][i]))
+legs = {s: side(s) is not None for s in 'LR'}; root = 'Ground'; hip = 'Hip'; up = tall_axis(root)
+def bake(clip):
+    act = bpy.data.actions.new(clip); arm.animation_data_create(); arm.animation_data.action = act; last = {}; dur, frames = moves.sampled(name, clip, FPS); slow = 4 if clip == 'Idle' and 'buzz' not in moves.M[name] else 1
+    keys = list(range(0, len(frames), slow))                             # idles are stored four times faster and played four times slower
+    if keys[-1] != len(frames) - 1: keys.append(len(frames) - 1)
+    for i, f in enumerate(keys):
+        p = frames[f]; T = p['_move']; feet = p['_feet']; on = min(1, max(0, 1 - p['_loose'][0])); sq = max(.05, p['_sq'][0]); thin = 1 - min(.99, max(0, p['_thin'][0])); F = p['_fall']; q = {b: v for b, v in p.items() if b[0] != '_'}
+        for s, st in (('L', feet[:2]), ('R', feet[2:])):
+            if legs[s]:
+                a1, a2 = plant(s, T, st); g = lambda n, y: q.__setitem__(n, tuple(np.add(q.get(n, (0, 0, 0)), (0, y, 0)))); k = 1 if s == 'L' else -1; o = 1 - on
+                g(f'{s}_Thigh', a1 * on - (30 if s == 'L' else 8) * o); g(f'{s}_Calf', (a2 - a1) * on + (44 if s == 'L' else 16) * o); g(f'{s}_Foot', -a2 * on)
+            for j, k in (('Forearm', 'ElbowShareBone'), ('Calf', 'KneeShareBone')):                          # helper bones at the joints follow at half speed
+                if f'{s}_{j}' in q and f'{s}_{k}' in B: q[f'{s}_{k}'] = tuple(-.5 * v for v in q[f'{s}_{j}'])
+        loc = {hip: Vector(T)}; piv = Vector((F[2], 0, 0)); h = head[root]; r = rot(F[0], F[1], 0); q[root] = (F[0], F[1], 0); loc[root] = piv + r @ (h - piv) - h + Vector((0, 0, F[3]))
+        wide = min(1.9, sq ** -.5) * thin; sc = [wide] * 3; sc[up] = sq * (thin if thin < .5 else 1); B[root].scale = sc; B[root].keyframe_insert('scale', frame=i)
+        for bn, a in q.items():
             if bn not in B: continue
-            q = rest[bn].inverted() @ rot(*r) @ rest[bn]
-            if bn in last and last[bn].dot(q) < 0: q.negate()
-            last[bn] = q; B[bn].rotation_quaternion = q; B[bn].keyframe_insert('rotation_quaternion', frame=f)
-        for bn, v in loc.items(): B[bn].location = (rest[bn].inverted() @ v) / scale; B[bn].keyframe_insert('location', frame=f)
+            z = rest[bn].inverted() @ rot(*a) @ rest[bn]
+            if bn in last and last[bn].dot(z) < 0: z.negate()
+            last[bn] = z; B[bn].rotation_quaternion = z; B[bn].keyframe_insert('rotation_quaternion', frame=i)
+        for bn, v in loc.items(): B[bn].location = (rest[bn].inverted() @ v) / scale; B[bn].keyframe_insert('location', frame=i)
     tr = arm.animation_data.nla_tracks.new(); tr.name = clip; tr.strips.new(clip, 0, act); arm.animation_data.action = None
     for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
-def strike(path, t0, t1, wings):
-    """Attack clip made in Tripo for this same skeleton: copy its poses, trimmed to t0..t1 seconds, and walk back to the start by the end."""
-    old = set(bpy.data.objects); acts = set(bpy.data.actions); bpy.ops.import_scene.gltf(filepath=path); new = [o for o in bpy.data.objects if o not in old]
-    src = next(o for o in new if o.type == 'ARMATURE'); r = Matrix.Rotation(math.radians(cfg.get('yaw', 0)), 4, 'Z')
-    for o in [o for o in new if o.parent is None]: o.matrix_world = r @ o.matrix_world
-    bpy.context.view_layer.update(); shared = [b for b in B if b.name in src.pose.bones]; hip = cfg.get('hip', 'Hip'); poses = []; hands = []
-    for b in shared: c = b.constraints.new('COPY_TRANSFORMS'); c.target = src; c.subtarget = b.name
-    n = round((t1 - t0) * FPS / 2) * 2
-    for f in range(0, n + 1, 2):
-        x = t0 * FPS + f; bpy.context.scene.frame_set(int(x), subframe=x % 1); a = arm.evaluated_get(bpy.context.evaluated_depsgraph_get()); poses.append({b.name: arm.convert_space(pose_bone=b, matrix=a.pose.bones[b.name].matrix, from_space='POSE', to_space='LOCAL').decompose()[:2] for b in shared})
-        hands.append([arm.matrix_world @ a.pose.bones[k].head for k in ('L_Hand', 'R_Hand', 'Head')])
-    for b in shared:
-        for c in list(b.constraints): b.constraints.remove(c)
-    for o in new: bpy.data.objects.remove(o)
-    for a in [a for a in bpy.data.actions if a not in acts]: bpy.data.actions.remove(a)
-    act = bpy.data.actions.new('Attack'); arm.animation_data_create(); arm.animation_data.action = act; last = {}; drift = poses[-1][hip][0] - poses[0][hip][0]; up = cfg.get('upright', 0); proud = {'Waist': .2 * up, 'Spine01': .25 * up, 'NeckTwist01': .25 * up, 'Head': .3 * up} if up else {}
-    for i, pose in enumerate(poses):
-        u = i / (len(poses) - 1)
-        for bn, (loc, q) in pose.items():
-            if bn in proud: q = rest[bn].inverted() @ rot(0, -proud[bn], 0) @ rest[bn] @ q                # Tripo stoops people in robes: straighten the back so the face shows
-            if bn in last and last[bn].dot(q) < 0: q.negate()
-            last[bn] = q; B[bn].rotation_quaternion = q; B[bn].keyframe_insert('rotation_quaternion', frame=i * 2)
-            if bn == hip: B[bn].location = loc - drift * smooth(.55, 1, u); B[bn].keyframe_insert('location', frame=i * 2)
-        for bn, q in (wings(u) if wings else {}).items(): B[bn].rotation_quaternion = rest[bn].inverted() @ rot(*q) @ rest[bn]; B[bn].keyframe_insert('rotation_quaternion', frame=i * 2)
-    tr = arm.animation_data.nla_tracks.new(); tr.name = 'Attack'; tr.strips.new('Attack', 0, act); arm.animation_data.action = None
-    for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
-    v = [max((q - p).length for p, q in zip(a, b)) for a, b in zip(hands, hands[1:])]; print('FASTEST at', round((v.index(max(v)) + 1) * 2 / FPS, 2), 's of', round(n / FPS, 2))
-cut = f'tools/attacks/{name}.glb' if 'strike' in cfg else None
-for clip, (dur, fn) in cfg['clips'](ease).items():
-    if clip == 'Attack' and cut: strike(cut, *cfg['strike'], cfg.get('strike_wings'))
-    else: bake(clip, dur, fn)
+    return dur, slow
+info = {c: bake(c) for c in ('Idle', 'Attack', 'Hurt', 'Death')}
 
 # ---------------------------------------------------------------- preview and export
 if '--preview' in sys.argv:
@@ -208,17 +193,21 @@ if '--preview' in sys.argv:
     cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); s.collection.objects.link(cam); s.camera = cam; cam.data.type = 'ORTHO'; cam.data.ortho_scale = float(os.environ.get('PV', 1.75))
     d = Vector((.8, .42, .38)).normalized(); cam.location = Vector((0, 0, .5)) + d * 6; cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     from PIL import Image
-    sheet = Image.new('RGB', (330 * 6, 330 * 3)); out = sys.argv[sys.argv.index('--preview') + 1]
-    for r, tr in enumerate(arm.animation_data.nla_tracks):
-        for x in arm.animation_data.nla_tracks: x.mute = x != tr
-        for i in range(6):
-            s.frame_set(round(tr.strips[0].frame_end * (i / 5 if tr.name != 'Idle' else i / 6))); s.render.filepath = f'/tmp/_{name}.png'; bpy.ops.render.render(write_still=True)
-            sheet.paste(Image.open(f'/tmp/_{name}.png').convert('RGB'), (330 * i, 330 * r))
+    h = moves.hits(name); D = info['Attack'][0]; E = info['Death'][0]; two = h[1] if len(h) > 1 else None
+    want = [('Attack', x) for x in ([h[0] * .5, h[0] - .06, h[0] + .03, two - .07, two + .03, two + .25] if two else [h[0] * .45, h[0] - .06, h[0] - .015, h[0] + .03, h[0] + .25, (h[0] + D) / 2])] + [('Idle', info['Idle'][0] * x) for x in (.05, .35, .6)] + [('Hurt', .07), ('Hurt', .3)] + [('Death', E * .98)]
+    if '--death' in sys.argv: want += [('Death', E * x) for x in (.04, .2, .35, .5, .65, .8)]
+    sheet = Image.new('RGB', (330 * 6, 330 * ((len(want) + 5) // 6))); out = sys.argv[sys.argv.index('--preview') + 1]; tracks = {t.name: t for t in arm.animation_data.nla_tracks}
+    for i, (c, x) in enumerate(want):
+        for t in tracks.values(): t.mute = t.name != c
+        s.frame_set(round(x * FPS / info[c][1])); s.render.filepath = f'/tmp/_{name}.png'; bpy.ops.render.render(write_still=True); sheet.paste(Image.open(f'/tmp/_{name}.png').convert('RGB'), (330 * (i % 6), 330 * (i // 6)))
     sheet.save(out)
     for x in arm.animation_data.nla_tracks: x.mute = False
     for o in (cam, l): bpy.data.objects.remove(o)
 turn = Matrix.Rotation(math.radians(-90), 4, 'Z')                        # the game wants creatures facing +Z in glTF space
 for o in [o for o in bpy.data.objects if o.parent is None]: o.matrix_world = turn @ o.matrix_world
 out = f'client/public/models/{name}.glb'
-bpy.ops.export_scene.gltf(filepath=out, export_animation_mode='NLA_TRACKS', export_attributes=True, export_image_format='WEBP', export_image_quality=86, export_optimize_animation_size=True, export_frame_step=2, export_yup=True)
+bpy.ops.export_scene.gltf(filepath=out, export_animation_mode='NLA_TRACKS', export_attributes=True, export_image_format='WEBP', export_image_quality=86, export_optimize_animation_size=True, export_frame_step=1, export_yup=True)
+book = 'client/public/models/moves.json'; import fcntl
+with open(book + '.lock', 'w') as lock:                                  # when each attack lands, and how the idle is stored
+    fcntl.flock(lock, fcntl.LOCK_EX); j = json.load(open(book)) if os.path.exists(book) else {}; j[name] = {'hits': moves.hits(name), 'idle': info['Idle'][1]}; json.dump(dict(sorted(j.items())), open(book, 'w'), separators=(',', ':'))
 print('DONE', name, len(mesh.data.polygons), 'faces', os.path.getsize(out) // 1024, 'KB')
