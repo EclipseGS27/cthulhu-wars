@@ -396,7 +396,7 @@ export class BoardScene {
     this.offsetY = (b.y0 + b.y1) / 2 - (SAFE.y0 + SAFE.y1) / 2 * h;
     this.camera.setViewOffset(w, h, 0, this.offsetY, w, h); this.camera.updateProjectionMatrix();
     this.controls.target.copy(target); this.home = { pos: this.camera.position.clone(), target: target.clone() };
-    this.controls.maxDistance = hi * 1.3; (this.scene.fog as THREE.Fog).near = Math.max(30, hi * 1.35); (this.scene.fog as THREE.Fog).far = Math.max(70, hi * 2.4); // a tall screen backs the camera off, and the fog with it
+    this.controls.maxDistance = hi * 1.3;
   }
   private offsetY = 0;
   home: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
