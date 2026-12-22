@@ -100,6 +100,15 @@ function showSeats(seats: FactionId[], taken: FactionId[] = []) {
   });
   lobby.querySelector('.leaveRoom')!.addEventListener('click', () => room ? leaveRoom() : lobby.close());
 }
+// The hosted server says at once when a table changes. Without that line (local play, a bad connection) the client asks every couple of seconds.
+let line: WebSocket | null = null, live = false, wanted = -1, retry = 0, beat = 0;
+function listen() {
+  if (line || !room || Date.now() < retry) return;
+  const ws = line = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws/${room}`);
+  ws.onopen = () => { live = true; void syncRoom('poll'); };
+  ws.onmessage = (e) => { const n = Number(e.data); if (n > revision) { wanted = n; void syncRoom('poll'); } };
+  ws.onclose = () => { line = null; live = false; retry = Date.now() + (import.meta.env?.DEV ? 6e5 : 4000); };
+}
 async function syncRoom(action: string, extra = {}) {
   const poll = action === 'poll';
   if (sending || (poll && (polling || document.querySelector('dialog.reveal')))) return;
@@ -1640,5 +1649,7 @@ if (room) {
   render(); // always open on the main menu; Continue resumes the autosave
 }
 if (/^https?:$/.test(location.protocol)) setInterval(() => {
-  if (room && s?.phase !== 'over') void syncRoom('poll');
+  if (!room || s?.phase === 'over') return;
+  listen(); beat++; if (live && beat % 14 === 0) line?.send('ping');
+  if (!live || wanted > revision || beat % 6 === 0) void syncRoom('poll');
 }, 1800);

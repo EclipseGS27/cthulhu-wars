@@ -1,11 +1,10 @@
 import {DatabaseSync} from 'node:sqlite';
 import {it,expect} from 'vitest';
-import {table} from '../server/index.js';
-import {readFileSync} from 'node:fs';
+import {table,SCHEMA} from '../server/index.js';
 import {MAPS} from '../src/engine/map.ts';
 function database(){
  const sql=new DatabaseSync(':memory:');
- sql.exec(readFileSync('drizzle/0000_tables.sql','utf8'));
+ sql.exec(SCHEMA);
  return {sql,prepare:q=>({bind:(...args)=>({
   first:()=>sql.prepare(q).get(...args),run:()=>({meta:sql.prepare(q).run(...args)})
  })})};

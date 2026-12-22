@@ -1,13 +1,12 @@
-// Node 24 adapter for local multiplayer development. Production uses D1.
+// Node 24 adapter for local multiplayer development. The hosted server is worker.js.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 export function tableDev() {
   return {
     name: 'table-dev',
     configureServer(server) {
       const sql = new DatabaseSync(':memory:');
-      sql.exec(readFileSync(resolve('drizzle/0000_tables.sql'), 'utf8'));
+      sql.exec('CREATE TABLE IF NOT EXISTS tables_v1 (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, payload TEXT NOT NULL, updated INTEGER NOT NULL)');
       const db = { prepare: query => ({ bind: (...args) => ({
         first: () => sql.prepare(query).get(...args),
         run: () => ({ meta: sql.prepare(query).run(...args) }),
@@ -21,9 +20,9 @@ export function tableDev() {
             body += chunk;
             if (body.length > 10000) { res.writeHead(413).end(); return; }
           }
-          const response = await worker.default.fetch(new Request('http://localhost/api/table', {
+          const response = await worker.receive(new Request('http://localhost/api/table', {
             method:req.method, headers:req.headers, body:body || undefined
-          }), { DB:db });
+          }), (input) => worker.table(db, input));
           res.writeHead(response.status, Object.fromEntries(response.headers));
           res.end(await response.text());
         } catch (err) { next(err); }

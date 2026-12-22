@@ -678,9 +678,9 @@ body.battle #z-reqs, body.over #z-reqs, body.handoff #z-reqs { display: none; }
 .seatList .plaque:disabled {filter:brightness(.72)}
 .seatList img.medal {width:32px;height:32px}
 .onlineLobby .leaveRoom {margin:10px}
-.roomBar,.netStatus:not(:empty) {position:fixed;top:108px;left:18px;display:flex;align-items:center;gap:8px;color:var(--c,var(--ink));background:#080c0ee8;padding:6px 12px;font:700 16px var(--f-label);pointer-events:auto}
+.roomBar,.netStatus:not(:empty) {position:fixed;top:108px;right:92px;display:flex;align-items:center;gap:8px;color:var(--c,var(--ink));background:#080c0ee8;padding:6px 12px;font:700 16px var(--f-label);pointer-events:auto}
 .roomBar .plaque {min-width:72px}
-.netStatus:not(:empty) {top:25%;z-index:120}
+.netStatus:not(:empty) {top:25%;right:auto;left:18px;z-index:120}
 
 /* a Great Old One awakens: the table clears so the board is the stage */
 #hud, #aid, #labels { transition: opacity 420ms; }
