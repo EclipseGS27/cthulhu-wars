@@ -39,7 +39,7 @@ const RULES: Entry[] = [
   { id: 'units', title: 'Cultists, Monsters, Great Old Ones', tags: 'unit hierarchy cultist monster goo great old one pool limit', body: `
     <p><b>Cultists</b> produce Power and hold Gates. <b>Monsters</b> fight and protect Cultists from Capture. <b>Great Old Ones</b> are huge, have special powers, and each gives an Elder Sign whenever you perform a Ritual. A single Kill still removes a Great Old One; you can Awaken it again later.</p>
     <p>You can only have as many of a Unit as your faction owns (6 Acolytes and so on). Removed Units return to your pool.</p>` },
-  { id: 'gates', title: 'Gates', tags: 'gate control abandoned build power doom', body: `<p>One Gate per Area. A Gate is <b>controlled</b> while one of your Cultists sits on it, and <b>abandoned</b> when nobody does. Controlled Gates give 2 Power and 1 Doom per Doom phase, let you Summon, and count for Rituals. Abandoned Gates give 1 Power to every faction. If the Cultist on a Gate dies, leaves or is captured, the Gate is abandoned.</p>` },
+  { id: 'gates', title: 'Gates', tags: 'gate control abandoned build power doom', body: `<p>One Gate per Area (Yog-Sothoth, a living Gate, may share one). A Gate is <b>controlled</b> while one of your Cultists sits on it, and <b>abandoned</b> when nobody does. Controlled Gates give 2 Power and 1 Doom per Doom phase, let you Summon, and count for Rituals. Abandoned Gates give 1 Power to every faction. If the Cultist on a Gate dies, leaves or is captured, the Gate is abandoned.</p>` },
   { id: 'battle', title: 'Battle', tags: 'battle combat dice kill pain retreat surrounded pre post', body: `
     <ol><li><b>Pre-Battle.</b> Attacker uses Pre-Battle abilities, then defender.</li>
     <li><b>Roll.</b> Each side rolls dice equal to its total Combat. <b>6 = Kill, 4-5 = Pain, 1-3 = miss.</b></li>
@@ -50,13 +50,14 @@ const RULES: Entry[] = [
     <p>Only two factions ever fight; others in the Area just watch. Moving into an enemy Area does not start a battle.</p>` },
   { id: 'spellbooks', title: 'Spellbooks', tags: 'spellbook requirement earn objective six', body: `<p>Each faction has 6 Spellbooks and 6 requirements. Meet a requirement (like an achievement) and pick any Spellbook you don't have yet. You never lose it. Requirements that say "as your sole Action" use your whole Action. You need all 6 to win; at 6 your Battle becomes Unlimited.</p>` },
   { id: 'priest', title: 'High Priests (optional)', tags: 'high priest unspeakable oath sacrifice cultist option', body: `<p>Turn these on in the main menu. Each faction gets one High Priest: a new type of Cultist, cost 3, Combat 0. Recruit him like an Acolyte. He makes 1 Power, can build and hold a Gate, and can be Captured.</p>
-    <p>${fmt(OATH_TEXT)}</p><p>He counts for anything that says Cultist, but not for cards that say Acolyte (Devolve, Dreams, Zingaya).</p>` },
+    <p>${fmt(OATH_TEXT)}</p><p>He counts for anything that says Cultist, but not for cards that say Acolyte (Devolve, Dreams, Zingaya, The Million Favored Ones, Cannibalism).</p>` },
   { id: 'two', title: 'Two-player game', tags: '2 player duel decay marker', body: `<p>Two factions play on the 3-player side of the map, with the 4-player Ritual track and these changes:</p>
     <ul><li><b>Doom from losses.</b> When a Unit is Eliminated or Killed, the other player gains Doom equal to its Power cost. A Unit that dodges death gives half, rounded up. Units that are replaced give none.</li>
     <li><b>No Doom for Gates.</b> Holding Gates scores nothing in the Doom phase. Rituals still count them.</li>
     <li><b>Decay.</b> When it is your turn and you have no Power, the Decay marker goes up by 1. Before each turn, pay Power equal to Decay. It returns to 0 at Gather Power.</li>
     <li><b>No passing.</b> While you have Power you must take an Action.</li>
-    <li>Thousand Forms and Ghroth rolls are halved, rounded up. Once either player has 6 Spellbooks, both have Unlimited Battle.</li></ul>` },
+    <li>Thousand Forms, Ghroth and Dread Curse rolls are halved, rounded up. Yog-Sothoth has a Combat of 4.</li>
+    <li>With only one rival, Windwalker may instead Eliminate Ithaqua as an Action to meet the requirement about a rival with six Spellbooks. Once either player has 6 Spellbooks, both have Unlimited Battle.</li></ul>` },
   { id: 'expansions', title: 'The three newer factions', tags: 'opener of the way sleeper windwalker expansion start ice age slumber sorcery nexus hibernate', body: `
     <p><b>Setup.</b> Sleeper starts in North America. Windwalker then picks a pole (Arctic Ocean or Antarctica), and Opener of the Way picks any Area nobody holds. Windwalker is never the very first First Player.</p>
     <p><b>Opener of the Way.</b> Yog-Sothoth is himself a Gate: he makes 2 Power and 1 Doom, and you may Summon where he stands. The Beyond One carries a Gate, with whoever controls it, anywhere on the map.</p>

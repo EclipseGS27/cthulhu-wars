@@ -157,7 +157,7 @@ const log = (s: GameState, m: string) => { s.log.push(m); };
 export const unitTypes = (s: GameState, fid: FactionId): UnitType[] => (s.opts?.highPriests ? ['Acolyte', 'HighPriest', ...FACTIONS[fid].units.slice(1)] : FACTIONS[fid].units);
 const duel = (s: GameState) => !!s.opts?.duel;
 const rival = (s: GameState, fid: FactionId) => s.seats.find((x) => x !== fid)!;
-export const priestOf = (s: GameState, fid: FactionId) => Object.values(s.units).find((u) => u.faction === fid && u.type === 'HighPriest' && (isArea(u.loc) || u.loc === 'slumber'));
+export const priestOf = (s: GameState, fid: FactionId) => Object.values(s.units).find((u) => u.faction === fid && u.type === 'HighPriest' && (isArea(u.loc) || u.loc === 'slumber' || u.loc === 'submerged')); // on a card he is still in play
 export const M = (s: GameState): MapDef => MAPS[s.map];
 const F = (s: GameState, id: FactionId): FactionState => s.f[id] ?? fail(`faction ${id} not in game`);
 const has = (s: GameState, id: FactionId, b: SpellbookId) => !!s.f[id]?.spellbooks.includes(b);
@@ -475,7 +475,7 @@ const unlimitedBattle = (s: GameState, fid: FactionId) => F(s, fid).spellbooks.l
 
 function turnShouldEnd(s: GameState): boolean {
   const fid = s.current!, f = F(s, fid), ts = s.turnState;
-  if (ts.ended || f.power <= 0) return true;
+  if (ts.ended || f.hibernating || f.power <= 0) return true;
   if (!ts.mainDone) return false;
   // main action done: hold the turn open only if an Unlimited Action is meaningfully available
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
@@ -841,7 +841,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false)
       const ith = has(s, fid, 'ArcticWind') ? cmd.moves.find((m) => s.units[m.unit].type === 'Ithaqua') : undefined;
       const paid = cmd.moves.filter((m) => m === ith || !ith || m.to !== ith.to || s.units[m.unit].loc !== s.units[ith.unit].loc).length;
       pay(paid, ...cmd.moves.map((m) => m.to));
-      if (paid >= 2 && has(s, fid, 'Burrow')) { f.power += 1; log(s, 'Burrow: Sleeper regains 1 Power'); }
+      if (has(s, fid, 'Burrow') && paid + iceTax(s, fid, cmd.moves.map((m) => m.to)) >= 2) { f.power += 1; log(s, 'Burrow: Sleeper regains 1 Power'); }
       for (const m of cmd.moves) placeUnit(s, s.units[m.unit], m.to);
       log(s, `${FACTIONS[fid].name} moves ${cmd.moves.map((m) => `${UNIT_DEFS[s.units[m.unit].type].name} to ${AREAS[m.to].name}`).join(', ')}`);
       return done();
@@ -1089,6 +1089,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false)
     case 'lethargy': {
       main();
       const t = gooInPlay(s, fid).find((u) => u.type === 'Tsathoggua') ?? fail('Tsathoggua must be in play');
+      need(nexus || duel(s) || s.seats.some((x) => x !== fid && F(s, x).power > 0 && !F(s, x).hibernating), 'everyone else is done: take a real Action or pass'); // publisher's FAQ
       pay(0, t.loc); log(s, 'Lethargy: Sleeper does nothing');
       return done();
     }
@@ -1096,7 +1097,7 @@ function handleAction(s: GameState, fid: FactionId, cmd: Command, nexus = false)
       main();
       need(has(s, fid, 'AncientSorcery'), 'needs Ancient Sorcery');
       const u = U(s, cmd.unit); need(u.faction === fid && u.type === 'SerpentMan' && onMap(u), 'choose a Serpent Man on the map');
-      need(cmd.faction !== fid && s.seats.includes(cmd.faction) && !hasAbility(s, fid, cmd.faction), 'choose an enemy whose Unique Ability you do not have');
+      need(cmd.faction !== fid && s.seats.includes(cmd.faction), 'choose an enemy faction');
       pay(1); placeUnit(s, u, 'sorcery'); (s.sorcery ??= {})[u.id] = cmd.faction;
       log(s, `Ancient Sorcery: Sleeper borrows the Unique Ability of ${FACTIONS[cmd.faction].name}`);
       return done();
@@ -1399,7 +1400,7 @@ function stepBattle(s: GameState) {
   if (b.step === 'harbinger') {
     if (b.nyarlIn && b.goosHit.length) {
       const id = b.goosHit.shift()!; const g = s.units[id];
-      const base = g.type === 'Cthulhu' && F(s, g.faction).awakened.Cthulhu ? 4 : UNIT_DEFS[g.type].cost;
+      const base = (g.type === 'Cthulhu' || (g.type === 'Tsathoggua' && hasAbility(s, g.faction, 'GC'))) && F(s, g.faction).awakened[g.type] ? 4 : UNIT_DEFS[g.type].cost;
       push(s, { kind: 'harbinger', faction: 'CC', goo: g.type, power: Math.ceil(base / 2) });
       return;
     }

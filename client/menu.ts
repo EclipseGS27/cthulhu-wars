@@ -8,6 +8,7 @@ import { GUIDE } from './factions';
 import { glyph, medal } from './insignia';
 import { patron } from './ledger';
 import { seal } from './seals';
+import type { Quality } from './quality';
 import { ONLINE, VIDEO } from './links';
 
 export type Page = 'main' | 'solo' | 'online' | 'factions' | 'options';
@@ -26,7 +27,7 @@ export const menu = {
 export interface MenuCtx {
   on: (fn: () => void) => string; render: () => void;
   C: (f: FactionId) => string; P: (f: FactionId) => string;
-  hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
+  quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
   resume: () => void; tutorial: () => void; rulebook: () => void;
   begin: () => void; host: () => void; join: (text: string) => void;
@@ -66,7 +67,7 @@ function main(x: MenuCtx) {
       ${item('Rulebook', 'Every rule, Spellbook and common question, searchable.', x.rulebook)}
       ${item('Options', 'Sound, bot speed and display.', () => go('options', x.render))}
     </nav><div class="mmTitle"><h1>Cthulhu Wars</h1><p class="mmDesc" aria-live="polite"></p></div>
-    <footer class="mmFoot"><a href="${VIDEO}" target="_blank" rel="noopener">Watch the video guide</a><span>Unofficial fan project</span></footer></div>`;
+    <footer class="mmFoot"><a href="${VIDEO}" target="_blank" rel="noopener">Watch the video guide</a><span>Unofficial fan project · Music: “Incantation” by <a href="https://www.scottbuckley.com.au" target="_blank" rel="noopener">Scott Buckley</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span></footer></div>`;
 }
 
 const head = (x: MenuCtx, title: string, sub: string) => `<header class="pgHead"><button class="plaque pgBack" ${x.on(() => go('main', x.render))}>Back</button><div><h2>${title}</h2><p>${sub}</p></div></header>`;
@@ -145,14 +146,14 @@ function factions(x: MenuCtx) {
 function options(x: MenuCtx) {
   const a = audioSettings();
   const slider = (k: string, label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
-  const full = !!document.fullscreenElement;
+  const full = !!document.fullscreenElement, q = x.quality();
   return `<div class="pg opt">${head(x, 'Options', 'Changes are saved on this computer.')}
     <div class="cols2"><section class="slab"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <label class="oRow"><span>Mute everything</span><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}></label></section>
     <section class="slab"><h3>Play</h3>
       <div class="oRow"><span>Bot speed</span>${seg(x, x.botSpeed, [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']], (v) => { x.botSpeed = v; store('cw-bot-speed', v); }, 'Bot speed')}</div>
       <label class="oRow"><span>Wait for a click between turns<small>Hides the table while friends swap seats</small></span><input type="checkbox" data-set="handoff" ${x.handoff === 'click' ? 'checked' : ''}></label>
-      <h3>Display</h3><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
+      <h3>Display</h3><div class="oRow"><span>Graphics<small>Auto lowers the detail if the game runs slowly</small></span>${seg(x, q, [['auto', 'Auto'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']], (v) => x.setQuality(v), 'Graphics')}</div><div class="oRow"><span>Full screen</span>${seg(x, full ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { void (v === 'on' ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.())?.then(x.render).catch(() => {}); }, 'Full screen')}</div>
       <h3>Controls</h3><dl class="keys"><dt>W A S D</dt><dd>Pan the map</dd><dt>Tab</dt><dd>Next army</dd><dt>1 to 9</dt><dd>Take an Action</dd><dt>Space</dt><dd>End turn</dd><dt>F1</dt><dd>Rulebook</dd><dt>Esc</dt><dd>Back, or pause</dd></dl></section></div></div>`;
 }
 

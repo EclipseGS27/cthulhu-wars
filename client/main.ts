@@ -506,7 +506,7 @@ scene.onFrame = () => { placeLabels(); placeRings(); botTick(); };
 // ---------------------------------------------------------------- render
 
 function render() {
-  setMenuMusic(!s && !room);
+  setMenuMusic(!s && !room); scene.asleep = !s;
   setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
@@ -549,7 +549,7 @@ function startLocal(seats: FactionId[], who: Partial<Record<FactionId, BotLevel>
 function menuCtx(): MenuCtx {
   const last = localStorage.getItem('cw-last-table');
   const x: MenuCtx = {
-    on, render, C, P, hasSave: hasSave(), web: tables, roster: ui.setup, handoff: ui.handoff,
+    on, render, C, P, hasSave: hasSave(), web: tables, quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, roster: ui.setup, handoff: ui.handoff,
     lastTable: last && /^[a-f0-9]{32}$/.test(last) ? last : null,
     get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
@@ -871,7 +871,7 @@ function traits(f: FactionId, t: UnitType) {
   const goo = (d.kind === 'goo' ? ft.goos.find(g => g.name.replace(/^The /, '') === d.name.replace(/^The |^Great /, '')) : undefined);
   const books = t === 'Acolyte' ? cultBooks[f] : t === 'HighPriest' ? cultBooks[f].filter((b) => !['Devolve', 'Dreams', 'MillionFavoredOnes', 'Cannibalism'].includes(b)) : related[t] ?? [];
   const innate = [...(goo?.abilities ?? []), ...(t === 'HighPriest' ? [OATH_TEXT] : [])];
-  if (f === 'CC' || (f === 'BG' && d.kind === 'monster') || t === 'Cthulhu' || (f === 'OW' && d.cost >= 3 && t !== 'HighPriest')) innate.push(ft.ability);
+  if (f === 'CC' || (f === 'BG' && d.kind === 'monster') || t === 'Cthulhu' || (f === 'OW' && d.cost >= 3)) innate.push(ft.ability);
   if (f === 'WW' && d.kind === 'cultist') innate.push(ft.goos[1].abilities[0]);
   if (f === 'SL' && d.kind === 'monster') innate.push(ft.ability);
   if (UNIT_COST_TEXT[t]) innate.unshift(UNIT_COST_TEXT[t]!);
@@ -1000,6 +1000,7 @@ function buildOrders(f: FactionId) {
     const areas = M(S).areas.filter((x) => apply(S, f, make(x)).ok);
     if (areas.length) list.push({ ...o, cmd: make(areas[0]), aim: { say, areas, make } });
   };
+  const frost = S.iceAge && f !== 'WW' ? `<p>1 more Power if it ends in ${AREAS[S.iceAge].name} (Ice Age).</p>` : '';
   const ice = a ? iceTax(S, f, [a]) : 0; // Ice Age: 1 more for an Action that ends here
   if (a) {
     if (unitsAt(a, f).length && S.f[f].power > 0 && !S.turnState.mainDone) here.push({ title: 'Move', icon: glyph('move'), cost: '1 per Unit', cmd: { type: 'move', moves: [] }, key: 'move' });
@@ -1023,7 +1024,7 @@ function buildOrders(f: FactionId) {
     for (const e of enemies) add(here, { title: `Capture Monster: ${FACTIONS[e].name}`, icon: medal('CaptureMonster'), cost: 1 + ice, cmd: { type: 'captureMonster', area: a, enemy: e } });
     const mover = unitsAt(a, f).filter((u) => UNIT_DEFS[u.type].cost >= 3).sort((x, y) => UNIT_DEFS[x.type].cost - UNIT_DEFS[y.type].cost);
     if (hasAbility(S, f, 'OW')) for (const u of new Map(mover.map((x) => [x.type, x])).values())
-      aimed(here, { title: `The Beyond One: ${UNIT_DEFS[u.type].name}`, icon: medal('BeyondOne'), cost: 1, cls: 'gold' }, `click where the ${UNIT_DEFS[u.type].name} carries this Gate`, (x) => ({ type: 'beyondOne', unit: u.id, to: x }));
+      aimed(here, { title: `The Beyond One: ${UNIT_DEFS[u.type].name}`, icon: medal('BeyondOne'), cost: 1, preview: frost, cls: 'gold' }, `click where the ${UNIT_DEFS[u.type].name} carries this Gate`, (x) => ({ type: 'beyondOne', unit: u.id, to: x }));
     const serpent = unitsAt(a, f).find((u) => u.type === 'SerpentMan');
     if (serpent) for (const e of enemies) add(here, { title: `Ancient Sorcery: ${FACTIONS[e].name}`, icon: medal('AncientSorcery'), cost: 1, cmd: { type: 'ancientSorcery', unit: serpent.id, faction: e }, preview: `<p>You would borrow: ${fmt(FACTION_TEXT[e].ability)}</p>` });
     add(here, { title: 'Cursed Slumber', icon: medal('CursedSlumber'), cost: 1, cmd: { type: 'cursedSlumber', area: a } });
@@ -1050,11 +1051,11 @@ function buildOrders(f: FactionId) {
   for (const t of ['Undead', 'Byakhee', 'Acolyte'] as UnitType[]) add(anywhere, { title: `Desecrate (gain ${UNIT_DEFS[t].name})`, icon: glyph('ritual'), cost: third, cmd: { type: 'desecrate', gain: t } });
   if (f === 'OW' && S.f.OW.spellbooks.includes('DreadCurse')) {
     const n = mapUnits('OW').filter((u) => u.type === 'Abomination' || u.type === 'SpawnOfYog').length, dice = S.opts?.duel ? Math.ceil(n / 2) : n;
-    aimed(anywhere, { title: 'Dread Curse of Azathoth', icon: medal('DreadCurse'), cost: 2, cls: 'red', preview: `<p>You would roll ${pl(dice, 'die').replace('dies', 'dice')}.</p>` }, `click an Area with enemy Units · ${dice} Combat ${dice === 1 ? 'die' : 'dice'}`, (x) => ({ type: 'dreadCurse', area: x }));
+    aimed(anywhere, { title: 'Dread Curse of Azathoth', icon: medal('DreadCurse'), cost: 2, cls: 'red', preview: `<p>You would roll ${pl(dice, 'die').replace('dies', 'dice')}.</p>${frost}` }, `click an Area with enemy Units · ${dice} Combat ${dice === 1 ? 'die' : 'dice'}`, (x) => ({ type: 'dreadCurse', area: x }));
   }
-  if (S.slumber && f === 'SL') aimed(anywhere, { title: 'Cursed Slumber: wake the Gate', icon: medal('CursedSlumber'), cost: 1 }, 'click an Area without a Gate', (x) => ({ type: 'wakeSlumber', area: x }));
+  if (S.slumber && f === 'SL') aimed(anywhere, { title: 'Cursed Slumber: wake the Gate', icon: medal('CursedSlumber'), cost: 1, preview: frost }, 'click an Area without a Gate', (x) => ({ type: 'wakeSlumber', area: x }));
   if (f === 'WW') aimed(anywhere, { title: 'Ice Age', icon: medal('IceAge'), cost: 1 }, 'click the Area to freeze', (x) => ({ type: 'iceAge', area: x }));
-  add(anywhere, { title: 'Lethargy', icon: medal('Lethargy'), cost: 0, cmd: { type: 'lethargy' } });
+  add(anywhere, { title: 'Lethargy', icon: medal('Lethargy'), cost: iceTax(S, f, mapUnits(f).filter((u) => u.type === 'Tsathoggua').map((u) => u.loc)), cmd: { type: 'lethargy' } });
   const reqText = (id: string) => `Spellbook requirement: ${FACTIONS.SL.reqs.find((x) => x.id === id)!.text}`;
   add(anywhere, { title: 'Give 1 Power to everyone', icon: glyph('book'), cost: 3, cmd: { type: 'bargain', which: 'give1' }, text: reqText('SL_Give1') });
   add(anywhere, { title: 'Take 1 Power from everyone', icon: glyph('book'), cost: 3, cmd: { type: 'bargain', which: 'drain1' }, text: reqText('SL_Drain1') });
@@ -1615,7 +1616,7 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
     case 'cursedSlumber':
       instruction = `The Gate in ${AREAS[cmd.area].name} and its Cultist move to your Faction Card. They keep earning Power and Doom, and nobody can touch them.`; make = () => cmd; break;
     case 'oath':
-      instruction = `Your High Priest leaves ${isArea(priestOf(S, f)!.loc) ? AREAS[priestOf(S, f)!.loc as AreaId].name : 'the slumbering Gate'} and returns to your Pool.`; make = () => cmd; break;
+      instruction = `Your High Priest leaves ${isArea(priestOf(S, f)!.loc) ? AREAS[priestOf(S, f)!.loc as AreaId].name : priestOf(S, f)!.loc === 'submerged' ? 'Cthulhu\'s side' : 'the slumbering Gate'} and returns to your Pool.`; make = () => cmd; break;
     case 'abandonGate':
       instruction = 'Leave the Gate in ' + AREAS[cmd.area].name + ' uncontrolled. Every faction can earn Power from an abandoned Gate.'; make = () => cmd; break;
     case 'revealElderSigns':

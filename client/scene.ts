@@ -2,13 +2,14 @@
 import { Strike, HUES, type Score } from './strikes';
 import { Vfx } from './vfx';
 import { Lens } from './post';
+import { Governor, type Level } from './quality';
 import { face } from './cards';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engine/data';
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
-import { withModel, writhe, preload, type Creature } from './models';
+import { withModel, writhe, preload, Creature } from './models';
 import { withProps, prop, frame, relics } from './props';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
@@ -57,6 +58,7 @@ function tex(name: string) {
 const plane = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 const hitShape = new THREE.CylinderGeometry(.5, .5, 1, 8).translate(0, .5, 0);
 const hitMaterial = new THREE.MeshBasicMaterial({ visible: false });
+const UP = new THREE.Vector3(0, 1, 0);
 const figureTint = { value: new THREE.Color('#ffffff') };
 
 function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
@@ -83,7 +85,7 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
     // pointer hits use a simple column, not thousands of skinned triangles
     const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
   }, ghost);
-  if (goo) { const light = new THREE.PointLight(c, 4, 3.5); light.position.set(0, h * 0.9, 2.6); light.distance = 6; light.intensity = 2.4; g.add(light); }
+  if (goo && !ghost) g.userData.glow = { color: c, high: h * .9 };
   return g;
 }
 
@@ -185,7 +187,6 @@ export class BoardScene {
 
   constructor(private el: HTMLElement, private onClick: (a: AreaId) => void, private onHover: (a: AreaId | null, x: number, y: number) => void) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -205,7 +206,7 @@ export class BoardScene {
     this.scene.add(this.sky);
     const key = this.key;
     key.position.set(-10, 20, 8); key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.setScalar(this.quality.level.shadow);
     Object.assign(key.shadow.camera, { left: -18, right: 18, top: 12, bottom: -12, near: 1, far: 60 });
     this.scene.add(key);
     this.rim.position.set(12, 8, -12); this.scene.add(this.rim);
@@ -236,9 +237,20 @@ export class BoardScene {
     window.addEventListener('keyup', e => this.panKeys.delete(e.key.toLowerCase()));
     window.addEventListener('blur', () => this.panKeys.clear());
     this.scene.add(this.v.group); this.lens = new Lens(this.renderer, this.scene, this.camera); if (new URLSearchParams(location.search).has('plain')) this.lens.on = false;
-    this.renderer.setAnimationLoop(() => this.tick());
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#fff', 0, 6, 2); this.scene.add(l); this.glows.push(l); }
+    this.renderer.shadowMap.autoUpdate = false; this.regrade(this.quality.level);
+    this.renderer.setAnimationLoop((now) => { if (!this.asleep && this.quality.due(now)) this.tick(); });
   }
 
+  /** The menu covers the table: nothing to draw. */
+  asleep = false; readonly quality = new Governor((l) => this.regrade(l));
+  // Great Old Ones light the ground around them. The lamps are always there and only move, because adding a light makes the card rebuild every shader.
+  private glows: THREE.PointLight[] = []; private frame = 0; private seat = new THREE.Vector3();
+  private regrade(l: Level) {
+    this.lens.on = l.lens && !new URLSearchParams(location.search).has('plain'); this.lens.samples(l.samples); this.v.lean(l.bits, l.lamps);
+    for (const g of this.glows) g.visible = l.lamps; Creature.loose = l.loose;
+    if (this.key.shadow.mapSize.x !== l.shadow) { this.key.shadow.mapSize.setScalar(l.shadow); this.key.shadow.map?.dispose(); this.key.shadow.map = null; } this.resize();
+  }
   candles = new Candles();
   private sky = new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7);
   private key = new THREE.DirectionalLight('#ffe2b8', 2.2);
@@ -363,7 +375,7 @@ export class BoardScene {
   framed = false;
   resize() {
     const { clientWidth: w, clientHeight: h } = this.el;
-    this.renderer.setSize(w, h); this.lens?.size(w, h); this.camera.aspect = w / h;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(this.quality.level.pixels * 1e6 / Math.max(1, w * h)))); this.renderer.setSize(w, h); this.lens?.size(w, h); this.camera.aspect = w / h;
     this.camera.setViewOffset(w, h, 0, this.offsetY, w, h); this.camera.updateProjectionMatrix();
     if (this.framed || !w) return;
     this.camera.clearViewOffset(); this.camera.updateProjectionMatrix();
@@ -558,7 +570,7 @@ export class BoardScene {
     const spot = f.target.clone().setY(0);
     this.riteFrom = { pos: this.camera.position.clone(), target: this.controls.target.clone() }; this.tween = null;
     this.nearest = this.controls.minDistance; this.lowest = this.controls.maxPolarAngle; this.controls.minDistance = 0; this.controls.maxPolarAngle = Math.PI; this.controls.enabled = false;
-    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => this.perform(f, type, faction) }, (beat) => { this.onRite?.(beat, type, faction, area);
+    this.rite = f.rite = new Summoning(type, height[type] * f.size, spot, this.glows[3], { body, props, reveal: (y) => (o.userData.model as Creature | undefined)?.revealTo(y), roar: () => this.perform(f, type, faction) }, (beat) => { this.onRite?.(beat, type, faction, area);
       if (this.reduced.matches) return; const tall = height[type] * f.size, h = HUES[faction], up = spot.clone().setY(tall * .5);
       if (beat === 'start') { this.v.gather(spot.clone().setY(.2), h.c, 3.4, 1.4, 160, 4); this.v.dust(spot, 1.4, '#4a4642', 8); }
       if (beat === 'bolt') { this.v.sparks(spot, { n: 40, color: h.c, speed: 6, up: 1, life: .6 }); this.v.quake(.35); }
@@ -661,8 +673,9 @@ export class BoardScene {
   }
 
   private tick() {
-    const dt = Math.min(this.clock.getDelta(), 0.05) * this.pace, t = this.clock.elapsedTime, calm = this.reduced.matches;
+    const real = this.clock.getDelta(), dt = Math.min(real, 0.05) * this.pace, t = this.clock.elapsedTime, calm = this.reduced.matches;
     const held = this.freeze > 0; this.freeze = Math.max(0, this.freeze - dt); this.thawed = Math.max(0, this.thawed - dt); const life = held ? dt * .05 : dt; // hit stop: bodies hold, the sparks creep
+    const crowd = this.figs.size > 16 && this.seat.distanceToSquared(this.camera.position) < 1e-6; this.seat.copy(this.camera.position); let n = 0;
     for (const [id, f] of this.figs) {
       const o = f.obj;
       if (f.dying) {
@@ -713,7 +726,7 @@ export class BoardScene {
       const toCamera = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
       const model = o.userData.model as Creature | undefined;
       if (model) {
-        if (!calm) model.tick(life);
+        if (!calm) model.tick(life, crowd && (n++ + this.frame) % 2 === 1 && !this.selected.has(id) && this.hoverUnit !== id && f.born > 1 && o.position.distanceToSquared(f.target) < 1e-4);
         // models turn to face their enemy in battle, otherwise the player
         const side = this.war?.area === f.area ? (id.startsWith(this.war.attacker) ? 1 : id.startsWith(this.war.defender) ? -1 : 0) : 0;
         const turn = toCamera + side * 0.95 - o.rotation.y;
@@ -762,6 +775,10 @@ export class BoardScene {
     // trauma: the harder the hit, the more the table jumps, and it dies away by the square
     const jolt = calm ? 0 : this.v.trauma ** 2, still = this.camera.position.clone(), roll = this.camera.rotation.z;
     if (jolt > .001) { const n = (q: number) => Math.sin(t * 47 + q * 9.1) * .6 + Math.sin(t * 83 + q * 4.7) * .4, far = this.camera.position.distanceTo(this.controls.target) * .012; this.camera.position.add(new THREE.Vector3(n(1), n(2), n(3)).multiplyScalar(jolt * far)); this.camera.rotation.z += n(4) * jolt * .012; }
+    let slot = 0; const lit = this.quality.level.lamps; if (lit) for (const f of this.figs.values()) { const g = f.obj.userData.glow as { color: string; high: number } | undefined; if (!g || f.dying || slot > 2) continue; const l = this.glows[slot++], k = f.obj.scale.x; l.color.set(g.color); l.intensity = 2.4; l.position.set(0, g.high * k, 2.6 * k).applyAxisAngle(UP, f.obj.rotation.y).add(f.obj.position); }
+    for (; slot < 3; slot++) this.glows[slot].intensity = 0;
+    if (++this.frame % 2 || this.strikes.length || this.rite) this.renderer.shadowMap.needsUpdate = true; // still shadows need only every other frame
+    this.quality.drew(real, !!this.rite || this.frame < 120);
     if (!this.lens.draw(dt, this.v, this.camera)) this.renderer.render(this.scene, this.camera);
     this.camera.position.copy(still); this.camera.rotation.z = roll; this.paintRoutes();
     this.onFrame?.();

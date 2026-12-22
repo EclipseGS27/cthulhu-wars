@@ -86,6 +86,9 @@ class Drag {
 }
 
 export class Creature {
+  /** Cloth and fat that trail behind the body. Off on weak machines. */
+  static loose = true;
+  private owed = 0; private rest = false;
   root: THREE.Object3D; length: Record<string, number> = {}; readonly hits: number[];
   private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private busy = ''; private bones = new Map<string, THREE.Object3D>(); private drags: Drag[] = []; private burning = -1;
   private skin: Skin = { fury: { value: 0 }, reveal: { value: 1e3 }, flash: { value: 0 }, gone: { value: 0 }, ember: { value: new THREE.Color() }, lagOn: { value: 0 } };
@@ -97,6 +100,7 @@ export class Creature {
       const skin = { ...this.skin }; if (m.isSkinnedMesh && m.geometry.attributes._soft && !still) { const d = new Drag(m.skeleton); this.drags.push(d); skin.lagTexture = { value: d.texture }; }
       m.material = rimLit(m.material as THREE.Material, color, !!m.geometry.attributes._sway, skin);
     });
+    const root = this.root; root.updateMatrixWorld = (force) => { if (!this.rest || force) THREE.Object3D.prototype.updateMatrixWorld.call(root, force); };
     this.mixer = new THREE.AnimationMixer(this.root);
     for (const c of a.clips) { this.acts[c.name] = this.mixer.clipAction(c); this.length[c.name] = c.duration * (c.name === 'Idle' ? a.moves.idle : 1); }
     const idle = this.acts.Idle; if (idle) { idle.play(); idle.time = Math.random() * idle.getClip().duration; idle.timeScale = (.9 + Math.random() * .2) / a.moves.idle; }
@@ -131,9 +135,11 @@ export class Creature {
     for (let i = 0; i < n; i++) { d.mixer.setTime(Math.min(clip.duration - .001, from + (to - from) * i / (n - 1))); d.root.updateMatrixWorld(true); b.getWorldPosition(p); b.parent!.getWorldPosition(q); q.sub(p).normalize().negate(); points.set([p.x - q.x * reach * .3, p.y - q.y * reach * .3, p.z - q.z * reach * .3, p.x + q.x * reach, p.y + q.y * reach, p.z + q.z * reach], i * 6); }
     const s = { points, n }; this.a.paths.set(key, s); return s;
   }
-  tick(dt: number) {
+  /** nap: a figure standing idle in a crowd may skip this frame and catch up on the next. */
+  tick(dt: number, nap = false) {
+    this.owed += dt; this.rest = nap && !this.busy && this.burning < 0 && this.owed < .1; if (this.rest) return; dt = this.owed; this.owed = 0;
     this.mixer.update(dt); const k = this.skin; k.fury.value += ((this.busy === 'Attack' ? 1 : 0) - k.fury.value) * Math.min(1, dt * 5); k.flash.value = Math.max(0, k.flash.value - dt * 11);
-    if (this.drags.length) { for (const d of this.drags) d.tick(dt, 17, .3); k.lagOn.value = 1; }
+    if (!Creature.loose) this.skin.lagOn.value = 0; else if (this.drags.length) { for (const d of this.drags) d.tick(dt, 17, .3); k.lagOn.value = 1; }
   }
   dispose() { for (const d of this.drags) d.dispose(); this.root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isMesh) (m.material as THREE.Material).dispose(); if (m.isSkinnedMesh) m.skeleton.dispose(); }); }
 }
