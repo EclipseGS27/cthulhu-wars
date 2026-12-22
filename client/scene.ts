@@ -5,6 +5,7 @@ import { FACTIONS, UNIT_DEFS, type FactionId, type UnitType } from '../src/engin
 import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
 import { withModel, writhe, type Creature } from './models';
+import { withProps, prop, frame, relics } from './props';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
@@ -57,8 +58,9 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const c = FACTIONS[f].color;
   const goo = UNIT_DEFS[type].kind === 'goo';
   const g = new THREE.Group();
-  const baseScale = Math.min(1.78,.52+height[type]*.4);
-  g.add(part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale));
+  const baseScale = goo ? .8 + height[type] * .55 : Math.min(1.78,.52+height[type]*.4);
+  const plinth = part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale); g.add(plinth);
+  if (!ghost) withProps(() => { g.remove(plinth); g.add(prop('Unit_base', .37 * baseScale, .95)); });
   const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
   const name = type === 'Acolyte' ? `${f}-Acolyte` : type;
   const t = tex(name);
@@ -90,7 +92,7 @@ function mist() {
 
 // A dark well bounded by twisting, broken bands of faction-coloured light.
 const mouth = new THREE.CircleGeometry(.72, 64);
-function portal() {
+function portal(area: string) {
   const material = new THREE.ShaderMaterial({
     uniforms: { tint: { value: new THREE.Color() }, time: { value: 0 } },
     vertexShader: `varying vec2 v;
@@ -114,6 +116,8 @@ function portal() {
   const group = new THREE.Group();
   group.add(disk);
   group.userData.portal = material;
+  // a ring of standing stones holds the well
+  withProps(() => { const n = [...area].reduce((a, c) => a + c.charCodeAt(0), 0), o = prop(n % 2 ? 'Gate_A' : 'Gate_B', 1.88, .8); o.rotation.y = n * 1.7; group.add(o); });
   return group;
 }
 
@@ -130,7 +134,7 @@ export class BoardScene {
   mapId: MapId | null = null;
   figs = new Map<string, Fig>();
   gates = new Map<string, THREE.Group>();
-  marks = new Map<string, THREE.Mesh>();
+  marks = new Map<string, THREE.Object3D>();
   rings = new Map<string, THREE.Mesh>();
   ray = new THREE.Raycaster();
   hovered: AreaId | null = null;
@@ -192,6 +196,7 @@ export class BoardScene {
     const table = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, W * 1.7 * 1152 / 2048), new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85 }));
     table.rotation.x = -Math.PI / 2; table.position.y = -0.07; table.receiveShadow = true; this.scene.add(table);
     this.scene.add(this.candles.group);
+    withProps(() => this.scene.add(frame(W, H), relics()));
     // drifting mist over the board
     const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 1);
     this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
@@ -407,7 +412,7 @@ export class BoardScene {
       seenG.add(g.area);
       let o = this.gates.get(g.area);
       if (!o) {
-        o = portal();
+        o = portal(g.area);
         this.scene.add(o); this.gates.set(g.area, o);
         if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const sw = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777', transparent: true, opacity: 0.9, depthWrite: false })); sw.rotation.x = -Math.PI / 2; sw.position.copy(this.toWorld(g.area)).setY(0.05); this.scene.add(sw); this.shock.push({ obj: sw, t: 0 }); }
       }
@@ -419,7 +424,8 @@ export class BoardScene {
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.portal.dispose(); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
-      const m = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
+      const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);
+      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', .62); p.rotation.y = .4; m.add(p); }); m.position.copy(this.toWorld(a)).add(new THREE.Vector3(0.55, 0.03, -0.35));
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }

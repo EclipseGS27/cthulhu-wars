@@ -12,7 +12,7 @@ def mix(*poses):
         for k, v in p.items(): out[k] = v if k == 'plant' else tuple(a + b for a, b in zip(out.get(k, (0,) * len(v)), v))
     return out
 
-def biped(ease, heavy=False, wings=False, hunch=0):
+def biped(ease, heavy=False, wings=False, reach=1):
     """Idle, a two-handed slam (heavy) or a raking lunge, and a collapse."""
     L = 4.0 if heavy else 3.0
     def idle(t):
@@ -41,7 +41,7 @@ def biped(ease, heavy=False, wings=False, hunch=0):
                  wing=[(0, (0, 0, 0)), (.38, (45, 0, -10)), (hit, (-6, 0, 20), 1), (.85, (4, 0, 10)), (D, (0, 0, 0))],
                  head=[(0, (0,)), (.38, (-18,)), (hit, (4,), 1), (.85, (-4,)), (D, (0,))])
     def attack(t):
-        m = ease(c['move'], t); l = ease(c['lean'], t)[0]; a = ease(c['arm'], t); f = ease(c['fore'], t)[0]; w = ease(c['wing'], t); h = ease(c['head'], t)[0]
+        m = ease(c['move'], t); l = ease(c['lean'], t)[0]; a = tuple(reach * v for v in ease(c['arm'], t)); f = reach * ease(c['fore'], t)[0]; w = ease(c['wing'], t); h = ease(c['head'], t)[0]
         shake = S(t, .09, 1.6) * smooth(.5, .6, t) * (1 - smooth(.8, .95, t)) if heavy else 0
         p = {'move': m, 'Waist': (shake, l * .5, 0), 'Spine01': (0, l * .6, 0), 'Spine02': (0, l * .6, 0), 'NeckTwist01': (0, h * .4, 0), 'Head': (shake, h, 0)}
         late = 1 if heavy else .8
@@ -56,7 +56,7 @@ def biped(ease, heavy=False, wings=False, hunch=0):
         u = t / E
         lean = ease([(0, (0,)), (.16, (-16,)), (.42, (-20,)), (.7, (-6,)), (1, (2,))], u)[0]
         m = ease([(0, (0, 0, 0)), (.16, (-.04, 0, -.02)), (.42, (-.05, 0, -.09)), (1, (-.03, 0, -.06))], u)
-        a = ease([(0, (0, 0)), (.18, (58, -40)), (.42, (66, -20)), (.75, (74, 10)), (1, (62, 14))], u); h = ease([(0, (0,)), (.2, (-30,)), (.45, (-26,)), (.8, (8,)), (1, (16,))], u)[0]
+        a = ease([(0, (0, 0)), (.18, (58, -40)), (.42, (66, -20)), (.75, (74, 10)), (1, (62, 14))], u); a = tuple(min(1, reach * 1.3) * v for v in a); h = ease([(0, (0,)), (.2, (-30,)), (.45, (-26,)), (.8, (8,)), (1, (16,))], u)[0]
         k = ease([(0, (0,)), (.4, (0,)), (.8, (1,), 1), (.87, (.965,)), (.95, (1,)), (1, (1,))], u)[0]
         p = {'move': m, 'plant': 1 - smooth(.42, .62, u), 'fall': (0, -84 * k, -.06, .085 * k), 'Waist': (S(u, .5, 5) * (1 - u), lean * .5, 0), 'Spine01': (0, lean * .6, 0), 'Spine02': (0, lean * .5, 0),
              'NeckTwist01': (0, h * .4, 0), 'Head': (0, h, 18 * k)}
@@ -66,6 +66,72 @@ def biped(ease, heavy=False, wings=False, hunch=0):
             w = ease([(0, (0, 0)), (.2, (52, -12)), (.45, (34, -6)), (.85, (22, -20)), (1, (14, -24))], u); both(p, 'Wing1', w[0], 0, w[1]); both(p, 'Wing2', w[0] * .5, 0, w[1] * .4)
         return p
     return {'Idle': (L, idle), 'Attack': (D, attack), 'Death': (E, death)}
+
+def mass(ease, wings=False, tail=False, hover=0, lunge=.16, legs=False):
+    """Things without a humanoid body: a slow heave, a rear-back-and-crash, and a death that sinks into the board (or drops out of the air)."""
+    L = 4.0
+    def flap(t, p, amp, base=0, rate=2):
+        both(p, 'Wing1', base + S(t, L / rate, amp), 0, S(t, L / rate, amp * .25, .1)); both(p, 'Wing2', S(t, L / rate, amp * .8, -.12), 0, 0)
+    def idle(t):
+        p = {'move': (0, S(t, L, .008, .2), hover + S(t, L / 2, .018 if hover else .003)), 'Waist': (S(t, L, 1.6), S(t, L / 2, 1.4), 0), 'Spine01': (S(t, L, 1.8, -.08), S(t, L / 2, 1.8, -.08), S(t, L, 1.5)),
+             'Spine02': (S(t, L, 2, -.16), S(t, L / 2, 1.8, -.16), S(t, L, 2)), 'NeckTwist01': (0, S(t, L / 2, 2.5, -.2), S(t, L, 5)), 'Head': (S(t, L, 3, -.24), S(t, L / 2, 2.4, -.24), S(t, L, 6, .1)), 'swell': 1 + S(t, L / 2, .008)}
+        if wings: flap(t, p, 16 if hover else 5, rate=4 if hover else 2)
+        if tail: p['Tail1'] = (S(t, L, 3), S(t, L / 2, 3), S(t, L, 4)); p['Tail2'] = (0, S(t, L / 2, 5, -.15), S(t, L, 7, -.15))
+        if legs: both(p, 'Legs', S(t, L / 2, 4), S(t, L / 4, 3), 0)
+        return p
+    D = 2.0
+    def attack(t):
+        l = ease([(0, (0,)), (.5, (-13,)), (.7, (-15,)), (.88, (24,), 1), (1.2, (20,)), (D, (0,))], t)[0]
+        m = ease([(0, (0, 0, hover)), (.5, (-.07, 0, hover * 1.8)), (.7, (-.08, 0, hover * 2)), (.88, (lunge, 0, hover * .5), 1), (1.2, (lunge * .9, 0, hover * .6)), (D, (0, 0, hover))], t)
+        sw = ease([(0, (1,)), (.7, (1.05,)), (.88, (.97,), 1), (1.1, (1.03,)), (D, (1,))], t)[0]; sh = S(t, .09, 1.8) * smooth(.5, .62, t) * (1 - smooth(.75, .9, t))
+        p = {'move': m, 'swell': sw, 'Waist': (sh, l * .4, 0), 'Spine01': (0, l * .45, 0), 'Spine02': (sh, l * .5, 0), 'NeckTwist01': (0, l * .5, 0), 'Head': (0, l * .5, 0)}
+        if wings: w = ease([(0, (0,)), (.6, (34,)), (.88, (-34,), 1), (1.3, (10,)), (D, (0,))], t)[0]; both(p, 'Wing1', w, 0, -w * .3); both(p, 'Wing2', w * .5, 0, 0)
+        if tail: p['Tail1'] = (0, -l * .5, 0); p['Tail2'] = (0, -l * .8, 0)
+        if legs: both(p, 'Legs', max(0, -l) * 1.6, -l * .9, 0)
+        return p
+    E = 2.4
+    def death(t):
+        u = t / E; k = ease([(0, (0,)), (.25, (0,)), (1, (1,), 1)], u)[0]; r = ease([(0, (0,)), (.15, (-14,)), (.4, (10,)), (1, (26,))], u)[0]
+        p = {'move': (0, 0, hover * (1 - smooth(.1, .5, u))), 'fall': (S(u, .3, 5) * (1 - u) + 10 * k, 12 * k, 0, -1.12 * k), 'swell': ease([(0, (1,)), (.18, (1.07,)), (1, (.8,))], u)[0],
+             'Waist': (S(u, .22, 4) * (1 - u), r * .3, 0), 'Spine01': (0, r * .4, 0), 'Spine02': (-8 * k, r * .5, 0), 'NeckTwist01': (0, r * .6, 10 * k), 'Head': (0, r * .8, 14 * k)}
+        if wings: w = ease([(0, (0,)), (.2, (40,)), (1, (30,))], u)[0]; both(p, 'Wing1', w + S(u, .16, 14) * (1 - u), 0, 10 * k); both(p, 'Wing2', w * .5, 0, 0)
+        if tail: p['Tail1'] = (0, -r, 0); p['Tail2'] = (0, -r * 1.4, 0)
+        if legs: both(p, 'Legs', 24 * smooth(.1, .5, u), 0, 0)
+        return p
+    return {'Idle': (L, idle), 'Attack': (D, attack), 'Death': (E, death)}
+
+def column(heights, x=0):
+    """A plain spine of stacked bones."""
+    names = ['Hip', 'Waist', 'Spine01', 'Spine02', 'Head']; out = {}; prev = 'BoneRoot'
+    for n, a, b in zip(names, heights, heights[1:]): out[n] = (prev, .06, [(x, 0, a), (x, 0, b)]); prev = n
+    return out
+def pair(name, parent, radius, pts):
+    side = lambda s: s + '_' + parent if parent[0].isupper() and parent in ('Upperarm', 'Forearm', 'Wing1') else parent
+    return {'L_' + name: (side('L'), radius, pts), 'R_' + name: (side('R'), radius, [(x, -y, z) for x, y, z in pts])}
+def arms(l, r):
+    out = {}
+    for s, (a, b, c, d) in (('L', l), ('R', r)):
+        out[s + '_Upperarm'] = ('Spine02', .03, [a, b]); out[s + '_Forearm'] = (s + '_Upperarm', .03, [b, c]); out[s + '_Hand'] = (s + '_Forearm', .03, [c, d])
+    return out
+def ragged(centre, r0, r1, lo=.05, amount=1):
+    """Sway grows with distance from the trunk."""
+    return lambda p: amount * smooth(r0, r1, math.hypot(p[0] - centre[0], p[1] - centre[1])) * smooth(lo, lo + .12, p[2])
+def ball(c, r0, r1): return lambda p: smooth(r0, r1, math.dist(p, c))
+def tongue(p): return smooth(.84, .97, p[2])
+def beard(p): return smooth(.1, .16, p[0]) * (1 - smooth(.09, .13, abs(p[1]))) * smooth(.52, .56, p[2]) * (1 - smooth(.76, .86, p[2]))
+def hastur_sway(p):
+    x, y, z = p
+    face = smooth(.08, .14, x) * (1 - smooth(.1, .14, abs(y))) * smooth(.52, .6, z) * (1 - smooth(.82, .88, z))
+    return min(1, face + .7 * smooth(.04, .12, x) * (1 - smooth(.5, .62, z)) * smooth(.03, .14, z) + .6 * smooth(.17, .28, abs(y)) * smooth(.04, .2, z))
+def join_tail(mesh, lab, order):
+    """The Hunting Horror's tail tip came out loose: slide it back until its thick end meets the coil."""
+    import numpy as np
+    Q = np.array([v.co for v in mesh.data.vertices]); main, tip = Q[lab == order[0]], Q[lab == order[1]]
+    root = tip[tip[:, 1] > np.quantile(tip[:, 1], .9)].mean(0); near = main[np.linalg.norm(main[:, 1:] - root[1:], axis=1) < .05]
+    if not len(near): near = main[np.argsort(np.linalg.norm(main[:, 1:] - root[1:], axis=1))[:30]]
+    goal = near[np.argmin(np.linalg.norm(near - root, axis=1))]; near = near[np.linalg.norm(near - goal, axis=1) < .07].mean(0)
+    move = near - root; print('TAIL root', root.round(3), 'to', near.round(3))
+    for i in np.nonzero(lab == order[1])[0]: mesh.data.vertices[int(i)].co += type(mesh.data.vertices[0].co)(move)
 
 def wing_bones(root, mid, tip, reach=(.09, .17), clear=(.045, .075), low=.1, far=(.295, .315)):
     """Two bones a side. weight(p, distance to the nearest arm bone): the sheet beyond the shoulder that is not arm."""
@@ -88,7 +154,36 @@ def cthulhu_tentacles(p):
     horns = smooth(.94, .99, z) * (1 - smooth(.1, .14, a))
     return min(1, beard + crown * .8 + back + horns * .5)
 
+KING = {**column([0, .42, .58, .7, .8], .04), 'NeckTwist01': ('Spine02', .03, [(.07, 0, .8), (.1, 0, .86)]), 'Head': ('NeckTwist01', .04, [(.1, 0, .87), (.12, 0, 1)]),
+        **arms([(.06, .1, .73), (.07, .125, .57), (.1, .1, .46), (.1, .1, .4)], [(.06, -.1, .73), (.05, -.15, .57), (.05, -.2, .44), (.05, -.23, .36)])}
+HASTUR = {**column([0, .34, .5, .65, .78], -.03), 'NeckTwist01': ('Spine02', .04, [(0, 0, .78), (.03, 0, .84)]), 'Head': ('NeckTwist01', .06, [(.04, 0, .86), (.09, 0, .97)]),
+          **arms([(0, .14, .68), (.05, .17, .5), (.2, .08, .43), (.22, .06, .36)], [(0, -.14, .68), (0, -.18, .4), (.15, -.2, .26), (.17, -.2, .18)])}
+SHUB = {'Hip': ('BoneRoot', .1, [(0, 0, 0), (0, 0, .28)]), 'Waist': ('Hip', .12, [(0, 0, .3), (0, 0, .48)]), 'Spine01': ('Waist', .12, [(0, 0, .5), (0, 0, .64)]), 'Spine02': ('Spine01', .1, [(0, 0, .67), (.03, 0, .77)]), 'Head': ('Spine02', .07, [(.09, 0, .8), (.16, 0, .97)])}
+FUNGI = {'Hip': ('BoneRoot', .04, [(.03, 0, .47), (.06, 0, .54)]), 'Waist': ('Hip', .06, [(.07, 0, .54), (.13, 0, .62)]), 'Head': ('Waist', .08, [(.19, 0, .64), (.21, 0, .82)]), 'Tail1': ('Hip', .08, [(-.02, 0, .5), (-.18, 0, .42)]), 'Tail2': ('Tail1', .04, [(-.2, 0, .4), (-.31, 0, .2)]),
+         **pair('Legs', 'Waist', .05, [(.08, .12, .5), (.1, .22, .5), (.13, .24, .1)]), **pair('Wing1', 'Waist', .01, [(.07, .1, .6), (.08, .22, .8)]), **pair('Wing2', 'Wing1', .01, [(.08, .24, .82), (.08, .36, .96)])}
+HORROR = {'Hip': ('BoneRoot', .05, [(.15, -.1, .4), (.17, -.07, .48)]), 'Waist': ('Hip', .05, [(.18, -.06, .5), (.2, -.02, .6)]), 'Spine02': ('Waist', .05, [(.18, -.01, .63), (.13, -.03, .72)]), 'NeckTwist01': ('Spine02', .04, [(.11, -.04, .74), (.12, -.04, .82)]), 'Head': ('NeckTwist01', .05, [(.14, -.02, .86), (.26, 0, .88)]),
+          'Tail1': ('Hip', .05, [(.14, -.1, .36), (.12, 0, .18), (0, .2, .26)]), 'Tail2': ('Tail1', .05, [(-.05, .2, .32), (-.2, .05, .38), (-.3, -.08, .46)]),
+          **pair('Wing1', 'Spine02', .01, [(.1, .1, .58), (.06, .18, .8)]), **pair('Wing2', 'Wing1', .02, [(.05, .24, .74), (.05, .35, .8)])}
+GOO = dict(faces=48000, texture=2048); MOB = dict(faces=10000, texture=1024); MAN = dict(faces=7500, texture=1024)
 CREATURES = {
+    'Nyarlathotep': dict(**GOO, grade=dict(sat=1.3, gain=1.3), sway=tongue, clips=lambda e: biped(e, heavy=True)),
+    'Hastur': dict(**GOO, grade=dict(sat=1.5, gain=1.35, tint=(1.12, 1, .68)), sway=hastur_sway, rig=HASTUR, clips=lambda e: {**biped(e, heavy=True, reach=.32), 'Death': mass(e)['Death']}),
+    'KingInYellow': dict(**{**GOO, 'faces': 36000}, grade=dict(sat=1.2, gain=1.3), sway=lambda p: .55 * smooth(.16, .3, math.hypot(*p[:2])) * smooth(.02, .2, p[2]) * (1 - smooth(.4, .6, p[2])), rig=KING, clips=lambda e: {**biped(e, heavy=True, reach=.36), 'Death': mass(e)['Death']}),
+    'ShubNiggurath': dict(**GOO, grade=dict(sat=1.4, gain=1.45), sway=lambda p: ragged((0, 0), .2, .32, .3)(p), rig=SHUB, clips=lambda e: mass(e)),
+    'Starspawn': dict(**MOB, grade=dict(sat=1.35, gain=1.5), sway=beard, clips=lambda e: biped(e, heavy=True)),
+    'Undead': dict(**MAN, grade=dict(sat=1.2, gain=1.25), clips=lambda e: biped(e, reach=.55)),
+    'Ghoul': dict(**MOB, yaw=90, grade=dict(sat=1.2, gain=1.25), clips=lambda e: biped(e, reach=.8)),
+    'Nightgaunt': dict(**MOB, yaw=90, grade=dict(sat=1.5, gain=1.8), clips=lambda e: biped(e)),
+    'DarkYoung': dict(**MOB, grade=dict(sat=1.45, gain=1.45), sway=lambda p: smooth(.5, .62, p[2]) * smooth(.09, .24, math.hypot(*p[:2])), clips=lambda e: biped(e, reach=.3)),
+    'Byakhee': dict(**MOB, grade=dict(sat=1.3, gain=1.35), clips=lambda e: biped(e, reach=.6)),
+    'Fungi': dict(**MOB, grade=dict(sat=1.25, gain=1.2), rig=FUNGI, clips=lambda e: mass(e, wings=True, tail=True, hover=.07, legs=True)),
+    'HuntingHorror': dict(**MOB, grade=dict(sat=1.5, gain=1.15), rig=HORROR, join=join_tail, clips=lambda e: mass(e, wings=True, tail=True, hover=.06)),
+    'Shoggoth': dict(**{**MOB, 'faces': 14000}, grade=dict(sat=1.6, gain=1.6), sway=lambda p: ragged((0, 0), .17, .3, .06)(p), rig=column([0, .25, .45, .64, .8, 1]), clips=lambda e: mass(e)),
+    'FlyingPolyp': dict(**{**MOB, 'faces': 13000}, grade=dict(sat=1.4, gain=1.1), sway=ball((0, 0, .52), .22, .42), rig={**column([.3, .42, .58, .72, .95]), 'Tail1': ('Hip', .05, [(-.02, 0, .28), (-.04, 0, .02)])}, clips=lambda e: mass(e, tail=True, hover=.09)),
+    'GC-Acolyte': dict(**MAN, grade=dict(sat=1.3, gain=1.35), clips=lambda e: biped(e, reach=.45)),
+    'CC-Acolyte': dict(**MAN, grade=dict(sat=1.3, gain=1.5), clips=lambda e: biped(e, reach=.3)),
+    'BG-Acolyte': dict(**MAN, grade=dict(sat=1.25, gain=1.35), clips=lambda e: biped(e, reach=.3)),
+    'YS-Acolyte': dict(**MAN, grade=dict(sat=1.2, gain=1.2), clips=lambda e: biped(e, reach=.3)),
     'DeepOne': dict(faces=11000, texture=1024, grade=dict(sat=1.35, gain=1.4, tint=(.82, 1.08, .98)), clips=lambda e: biped(e)),
     'Cthulhu': dict(faces=48000, texture=2048, grade=dict(sat=1.45, gain=1.4, tint=(.68, 1.08, .88)), sway=cthulhu_tentacles,
                     bones=wing_bones((-.05, .1, .74), (-.02, .2, .8), (.04, .34, .45)), clips=lambda e: biped(e, heavy=True, wings=True)),

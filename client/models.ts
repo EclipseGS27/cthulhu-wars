@@ -41,7 +41,7 @@ function rimLit(src: THREE.Material, color: string, sway: boolean, fury: { value
     }
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 rimTint;')
       .replace('#include <opaque_fragment>', `float rimK = pow(1. - clamp(dot(normalize(normal), normalize(vViewPosition)), 0., 1.), 4.);
-        outgoingLight = outgoingLight * 1.3 + (rimTint * .8 + .06) * rimK * .42;
+        outgoingLight = outgoingLight * 1.6 + (rimTint * .8 + .06) * rimK * .42;
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => (sway ? 'creature-sway' : 'creature');

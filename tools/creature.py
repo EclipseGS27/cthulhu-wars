@@ -16,17 +16,56 @@ bpy.ops.import_scene.gltf(filepath=raw)
 for o in [o for o in bpy.data.objects if o.name.startswith('Icosphere')]: bpy.data.objects.remove(o)
 mesh = next(o for o in bpy.data.objects if o.type == 'MESH')
 arm = next((o for o in bpy.data.objects if o.type == 'ARMATURE'), None)
+def faceX():
+    bpy.context.view_layer.update(); r = Matrix.Rotation(math.radians(cfg.get('yaw', 0)), 4, 'Z')
+    for o in [o for o in bpy.data.objects if o.parent is None]: o.matrix_world = r @ o.matrix_world
+    bpy.context.view_layer.update()
+faceX()
 smooth = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (x - a) / (b - a))) if b > a else 1 - min(1, max(0, (x - b) / (a - b))))
 
 # ---------------------------------------------------------------- mesh
 def activate(o):
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+def islands():
+    me = mesh.data; Q = np.array([v.co for v in me.vertices]); _, u = np.unique(np.round(Q, 5), axis=0, return_inverse=True); u = u.ravel(); par = np.arange(u.max() + 1)
+    e = u[np.array([x.vertices[:] for x in me.edges])]
+    while True:                                                          # spread the smallest label along the edges
+        m = np.minimum(par[e[:, 0]], par[e[:, 1]]); new = par.copy(); np.minimum.at(new, e[:, 0], m); np.minimum.at(new, e[:, 1], m); new = new[new]
+        if (new == par).all(): return par[u]
+        par = new
+if not arm:                                                              # unrigged export: 1 unit tall, feet on the ground, no floating crumbs
+    activate(mesh); mesh.data.transform(mesh.matrix_world); mesh.parent = None; mesh.matrix_world.identity()
+    lab = islands(); ids, cnt = np.unique(lab, return_counts=True); small = set(ids[cnt < .01 * len(lab)])
+    if 'join' in cfg: cfg['join'](mesh, lab, ids[np.argsort(-cnt)])
+    import bmesh; bm = bmesh.new(); bm.from_mesh(mesh.data); bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in range(len(lab)) if lab[i] in small], context='VERTS'); bm.to_mesh(mesh.data); bm.free()
+    z = np.array([v.co.z for v in mesh.data.vertices]); mesh.data.transform(Matrix.Scale(1 / (z.max() - z.min()), 4) @ Matrix.Translation((0, 0, -z.min()))); mesh.data.update()
 faces = len(mesh.data.polygons)
 if faces > cfg['faces']:
     d = mesh.modifiers.new('d', 'DECIMATE'); d.ratio = cfg['faces'] / faces; d.use_collapse_triangulate = True
     activate(mesh); bpy.ops.object.modifier_move_to_index(modifier='d', index=0); bpy.ops.object.modifier_apply(modifier='d')
 W = mesh.matrix_world.copy()
 P = np.array([W @ v.co for v in mesh.data.vertices])
+
+# ---------------------------------------------------------------- own skeleton: {name: (parent, radius, [points])}, weights by distance to the points' path
+if not arm:
+    arm = bpy.data.objects.new('Rig', bpy.data.armatures.new('Rig')); bpy.context.scene.collection.objects.link(arm); activate(arm); bpy.ops.object.mode_set(mode='EDIT')
+    b = arm.data.edit_bones.new('BoneRoot'); b.head = (0, 0, 0); b.tail = (0, 0, .1)
+    for n, (parent, _, pts) in cfg['rig'].items():
+        b = arm.data.edit_bones.new(n); b.head = pts[0]; b.tail = pts[-1]; b.parent = arm.data.edit_bones[parent]
+    bpy.ops.object.mode_set(mode='OBJECT'); D = np.full((len(P), len(cfg['rig'])), 9.)
+    for j, (_, rad, pts) in enumerate(cfg['rig'].values()):
+        for a, b in zip(pts, pts[1:]):
+            a = np.array(a); ab = np.array(b) - a; t = np.clip(((P - a) @ ab) / (ab @ ab), 0, 1); D[:, j] = np.minimum(D[:, j], np.linalg.norm(P - (a + t[:, None] * ab), axis=1) - rad)
+    w = np.maximum(D, .012) ** -5.; w /= w.sum(1)[:, None]; e = np.array([x.vertices[:] for x in mesh.data.edges])
+    for _ in range(12):
+        s = w.copy(); c = np.ones(len(w)); np.add.at(s, e[:, 0], w[e[:, 1]]); np.add.at(s, e[:, 1], w[e[:, 0]]); np.add.at(c, e[:, 0], 1); np.add.at(c, e[:, 1], 1); w = s / c[:, None]
+    # points that share a place but not an index (texture seams) must move together
+    _, u = np.unique(np.round(P, 5), axis=0, return_inverse=True); u = u.ravel(); s = np.zeros((u.max() + 1, w.shape[1])); np.add.at(s, u, w); w = s[u]
+    w[w < np.sort(w, 1)[:, [-4 if w.shape[1] > 4 else 0]]] = 0; w /= w.sum(1)[:, None]
+    for j, n in enumerate(cfg['rig']):
+        vg = mesh.vertex_groups.new(name=n)
+        for i in np.nonzero(w[:, j] > .01)[0]: vg.add([int(i)], float(w[i, j]), 'REPLACE')
+    mesh.parent = arm; mesh.modifiers.new('rig', 'ARMATURE').object = arm; bpy.context.view_layer.update()
 
 # ---------------------------------------------------------------- extra bones: {name: (head, tail, parent, weight(p) 0..1)}
 extra = cfg.get('bones', {})
@@ -103,7 +142,7 @@ def bake(clip, dur, fn):
     act = bpy.data.actions.new(clip); arm.animation_data_create(); arm.animation_data.action = act
     last = {}; n = round(dur * FPS)
     for f in range(0, n + 1, 2) if n % 2 == 0 else [*range(0, n, 2), n]:
-        pose = fn(f / FPS); T = pose.pop('move', (0, 0, 0)); on = pose.pop('plant', 1); fall = pose.pop('fall', None)
+        pose = fn(f / FPS); T = pose.pop('move', (0, 0, 0)); on = pose.pop('plant', 1); swell = pose.pop('swell', None); fall = pose.pop('fall', None)
         for s in 'LR':
             if side(s) and on:
                 a1, a2 = plant(s, T); add = lambda n, y: pose.__setitem__(n, tuple(np.add(pose.get(n, (0, 0, 0)), (0, y * on, 0))))
@@ -116,6 +155,7 @@ def bake(clip, dur, fn):
         if fall:                                                         # (about X, about Y, pivot x, lift): the whole body goes over
             q = rot(fall[0], fall[1], 0); piv = Vector((fall[2], 0, 0)); h = head[root]
             pose[root] = (fall[0], fall[1], 0); loc[root] = piv + q @ (h - piv) - h + Vector((0, 0, fall[3]))
+        if swell: B[root].scale = (swell,) * 3; B[root].keyframe_insert('scale', frame=f)
         for bn, r in pose.items():
             if bn not in B: continue
             q = rest[bn].inverted() @ rot(*r) @ rest[bn]
@@ -123,7 +163,7 @@ def bake(clip, dur, fn):
             last[bn] = q; B[bn].rotation_quaternion = q; B[bn].keyframe_insert('rotation_quaternion', frame=f)
         for bn, v in loc.items(): B[bn].location = (rest[bn].inverted() @ v) / scale; B[bn].keyframe_insert('location', frame=f)
     tr = arm.animation_data.nla_tracks.new(); tr.name = clip; tr.strips.new(clip, 0, act); arm.animation_data.action = None
-    for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0)
+    for b in B: b.rotation_quaternion = (1, 0, 0, 0); b.location = (0, 0, 0); b.scale = (1, 1, 1)
 for clip, (dur, fn) in cfg['clips'](ease).items(): bake(clip, dur, fn)
 
 # ---------------------------------------------------------------- preview and export
