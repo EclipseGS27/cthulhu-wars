@@ -202,3 +202,6 @@ export function ritualTrack(nFactions: number): number[] {
 }
 
 export const ELDER_SIGN_MIX = { 1: 18, 2: 12, 3: 6 } as const;
+
+/** A Spellbook's printed name, for the log and lists. */
+export const bookName = (b: SpellbookId): string => b === 'YhaNthlei' ? "Y'ha Nthlei" : b.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/ (And|Of|The|To) /g, (w) => w.toLowerCase());

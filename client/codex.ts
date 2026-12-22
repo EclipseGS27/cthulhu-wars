@@ -1,5 +1,5 @@
 // The Codex: complete in-game rules reference, faction pages (full card text, see cards.ts) and FAQ.
-import { FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
+import { bookName, FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId } from '../src/engine/data';
 import type { GameState } from '../src/engine/types';
 import { AID } from './aid';
 import { unitTypes } from '../src/engine/engine';
@@ -11,7 +11,7 @@ export const BOOK_FULL = BOOK_TEXT;
 // Bold the card heading ("Name (Timing):") and keep every word of the text.
 export const fmt = (t: string) => { const head = t.indexOf('): '), i = head > 0 && head < 70 ? head + 1 : t.search(/: (?![^()]*\))/); return i > 0 ? `<b>${t.slice(0, i)}:</b> ${t.slice(i + 2)}` : t; };
 
-const pretty = (b: string) => b.replace(/([a-z])([A-Z])/g, '$1 $2').replace('Yha Nthlei', "Y'ha Nthlei");
+const pretty = (b: string) => bookName(b as SpellbookId);
 
 const RULES: Entry[] = [
   { id: 'goal', title: 'How to win', tags: 'win victory doom spellbooks 30 instant death elder signs lose', body: `

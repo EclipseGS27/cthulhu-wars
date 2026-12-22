@@ -1,4 +1,4 @@
-import {FACTIONS,UNIT_DEFS,type FactionId,type UnitType,type SpellbookId} from '../src/engine/data';
+import {bookName,FACTIONS,UNIT_DEFS,type FactionId,type UnitType,type SpellbookId} from '../src/engine/data';
 import {AREAS,isArea} from '../src/engine/map';
 import type {GameState} from '../src/engine/types';
 import {glyph,medal} from './insignia';
@@ -54,7 +54,7 @@ export function ledger(s:GameState,f:FactionId,book:Record<SpellbookId,string>){
  <h3>${medal('archive')} Requirements · ${st.reqsMet.length}/6</h3>
  ${def.reqs.map(r=>`<div class="requirement ${st.reqsMet.includes(r.id)?'met':''}"><b>${st.reqsMet.includes(r.id)?'✓':'◇'}</b>${r.text}</div>`).join('')}
  <h3>${glyph('book')} Spellbooks</h3>
- ${def.spellbooks.map(b=>`<details open><summary>${medal(b)}${b.replace(/([a-z])([A-Z])/g,'$1 $2')} ${st.spent?.includes(b)?' · Used':st.spellbooks.includes(b)?' · Learned':''}</summary>${book[b]}</details>`).join('')}
+ ${def.spellbooks.map(b=>`<details open><summary>${medal(b)}${bookName(b)} ${st.spent?.includes(b)?' · Used':st.spellbooks.includes(b)?' · Learned':''}</summary>${book[b]}</details>`).join('')}
  </section></div></div>`;
 }
 

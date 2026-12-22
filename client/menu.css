@@ -74,7 +74,7 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 .god { width: 258px; height: 540px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; filter: brightness(.55) saturate(.65); transition: transform var(--t-m) var(--e-out), filter var(--t-m); }
 .god img { height: 470px; max-width: 270px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 12px 18px #000); }
 .god:hover { transform: translateY(-6px); filter: brightness(.85); }
-.godCol.out .god { filter: brightness(.16) saturate(0); }
+.godCol.out .god { filter: none; } .godCol.out .god img { filter: brightness(.34) saturate(.35) drop-shadow(0 12px 18px #000); } .godCol.out .god:hover img { filter: brightness(.7) drop-shadow(0 12px 18px #000); }
 .godCol.you .god { filter: none; }
 .godCol.you .god img { filter: drop-shadow(0 0 28px color-mix(in srgb, var(--c) 75%, transparent)) drop-shadow(0 12px 18px #000); }
 .god .gn { display: flex; align-items: center; gap: 10px; margin-top: 12px; white-space: nowrap; font: 400 24px 'IM Fell English SC', Georgia, serif; color: var(--c); text-shadow: 0 2px 4px #000; }
@@ -90,7 +90,7 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 
 /* ---------- online */
 .pickers { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 16px 0 6px; }
-.pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; filter: brightness(.35) saturate(.3); transition: filter var(--t-m), transform var(--t-s); }
+.pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; filter: brightness(.62) saturate(.6); transition: filter var(--t-m), transform var(--t-s); }
 .pick img { height: 150px; width: 100%; object-fit: contain; }
 .pick b { min-height: 34px; font: 700 14px/1.15 var(--f-label); color: var(--c); }
 .pick.on { filter: none; } .pick:hover { transform: translateY(-3px); }
@@ -148,7 +148,7 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 #tutor { position: fixed; z-index: 60; left: 18px; top: 108px; width: 400px; zoom: var(--hud-scale, 1); }
 #tutor:not(:empty) { padding: 32px 38px 46px; color: #2b1d10; font: 18px/1.42 var(--f-body); border: 0; background: url(../hud/ui/vellum.webp) center/100% 100% no-repeat; filter: drop-shadow(0 12px 26px #000); }
 body.tutoring #z-reqs { display: none; }
-body.tutoring .decree.wide { translate: 80px 0; }
+body.tutoring .decree.wide { translate: 80px -50%; }
 /* let a title card finish before asking for a choice */
 body:has(#cine.show) .decree { visibility: hidden; }
 #tutor.turn { animation: noteIn 340ms var(--e-out); }
@@ -180,3 +180,5 @@ body.title #botFeed, body.battle #botFeed { display: none; }
   .corona, #rings i, .pg, .mm h1, .facGod, #tutor.turn { animation: none; }
   .mbArt { transition: none; transform: none !important; }
 }
+
+.gTag { min-height: 62px; margin: -6px 0 0; padding: 0 10px; text-align: center; font: 16px/1.3 var(--f-body); color: #d8ccb0; } .gTag b { display: block; font: 700 14px/1.4 var(--f-label); color: var(--c); }

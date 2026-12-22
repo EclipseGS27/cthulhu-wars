@@ -1,4 +1,4 @@
-import { ELDER_SIGN_MIX, FACTIONS, POLES, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
+import { bookName, ELDER_SIGN_MIX, FACTIONS, POLES, ritualTrack, UNIT_DEFS, type FactionId, type ReqId, type SpellbookId, type UnitType } from './data';
 import { AREAS, MAPS, isArea, mapForPlayers, within, type AreaId, type MapDef } from './map';
 import type { BattleState, FactionState, GameState, Options, Prompt, Side, Unit } from './types';
 
@@ -297,7 +297,7 @@ function finishGather(s: GameState) {
   delete s.gather;
   const max = Math.max(...s.seats.map((x) => F(s, x).power));
   for (const fid of s.seats) F(s, fid).power = Math.max(F(s, fid).power, Math.ceil(max / 2));
-  log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${x} ${F(s, x).power}`).join(', ')}`);
+  log(s, `Turn ${s.turn} Gather Power: ${s.seats.map((x) => `${FACTIONS[x].name} ${F(s, x).power}`).join(', ')}`);
   // Dragon Ascending may be used at any time; this is the moment it can also win the First Player token
   if (s.seats.includes('OW') && unspent(s, 'OW', 'DragonAscending') && s.seats.some((x) => F(s, x).power > F(s, 'OW').power)) { s.deciding = true; push(s, { kind: 'ascend', faction: 'OW' }); return; }
   decideFirst(s);
@@ -662,7 +662,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
       const sb = (cmd as { spellbook: SpellbookId }).spellbook;
       need(FACTIONS[fid].spellbooks.includes(sb) && !f.spellbooks.includes(sb), 'invalid Spellbook');
       f.spellbooks.push(sb); s.queue.shift();
-      log(s, `${FACTIONS[fid].name} takes Spellbook: ${sb}`);
+      log(s, `${FACTIONS[fid].name} takes Spellbook: ${bookName(sb)}`);
       return;
     }
     case 'oath': {
