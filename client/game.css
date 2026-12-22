@@ -916,3 +916,5 @@ body.rolling .ws .pool:not(:has(.well:nth-child(9))) { --size: 40px; gap: 9px; p
 
 /* hovering a figure: what it does, in full */
 #tip.unit { max-width: 420px; font-size: 16px; line-height: 1.35; } #tip.unit > b { font-size: 21px; } #tip.unit p { margin: 7px 0 0; padding-top: 6px; border-top: 1px solid #b89a5e44; } #tip.unit p b { font: 700 16px var(--f-body); } #tip.unit .later { color: var(--dim); font-style: italic; }
+
+.plate.holy { --p: #7a5a10; font: 700 14px var(--f-label); color: #ffe9a8; } .plate.holy img.g { width: 19px; height: 19px; margin: 0 2px 0 0; }
