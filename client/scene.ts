@@ -725,7 +725,7 @@ export class BoardScene {
         const k = Math.min(1, f.death / 0.3);
         o.children.forEach((c) => { if (c instanceof THREE.Mesh && c.geometry === plane) c.rotation.x = -k * Math.PI / 2; });
         if (f.death > 0.3) { o.position.y -= dt * 0.6; o.scale.multiplyScalar(1 - dt * 3); }
-        if (f.death > 0.8 || calm) { this.scene.remove(o); this.figs.delete(id); }
+        if (f.death > 0.8 || calm) { model?.dispose(); this.scene.remove(o); this.figs.delete(id); }
         continue;
       }
       if (f.rite && !f.rite.over) o.position.copy(f.target);
