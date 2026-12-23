@@ -1036,3 +1036,12 @@ body.over.ruined .results .sealBtn { display: block; margin: 6px auto 0; }
 @media (max-width: 1500px), (max-height: 830px) { .phaseCard .won ul li small { font-size: 17px; } .phaseCard .won ul li { font-size: 17px; padding: 1px 0; } }
 /* the glass of the socket sits a little up and left of the picture's middle, and old-style digits would hang low */
 .phaseCard .sum strong { font-variant-numeric: lining-nums tabular-nums; line-height: 1; } .phaseCard .sum.power strong { translate: -2px -2px; }
+.pickRow.apart { gap: 84px; padding: 0 44px; }
+
+/* a quick look at your own Elder Signs */
+#signPeek { position: fixed; inset: auto; left: 50%; top: 40%; translate: -50% -50%; margin: 0; padding: 8px 34px 14px; zoom: var(--hud-scale, 1); border: 26px solid transparent; border-image: url(../hud/ui/frame.webp) 62 / 32px stretch; background: linear-gradient(#0508089c, #050808c8) padding-box, url(../hud/ui/leather.webp) center/cover padding-box; color: var(--ink); text-align: center; pointer-events: none; filter: drop-shadow(0 10px 34px #000); }
+#signPeek h4 { margin: 0 0 6px; font: 27px/1.1 var(--f-title); color: var(--c); } #signPeek p { margin: 8px 0 0; font: 21px/1.3 var(--f-body); } #signPeek p b { color: var(--bronze-hi); font: 700 24px var(--f-num); font-variant-numeric: lining-nums; }
+.mySigns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 620px; } .mySigns span { position: relative; display: grid; place-items: center; width: 118px; height: 118px; background: url(../hud/ui/token.webp) center/contain no-repeat; } #signPeek .mySigns span { animation: signTurn .34s var(--e-out) backwards; animation-delay: calc(var(--i) * 45ms); }
+.mySigns img { position: absolute; inset: 14%; width: 72%; height: 72%; opacity: .3; } .mySigns b { position: relative; color: #2c1a0c !important; font: 700 54px/1 var(--f-num) !important; font-variant-numeric: lining-nums; text-shadow: 0 1px 0 #fff6dc; }
+#rite .mySigns { gap: 6px; margin: 8px 0; justify-content: flex-start; } #rite .mySigns span { width: 66px; height: 66px; } #rite .mySigns b { font-size: 32px !important; } [data-signs] { cursor: help; }
+@keyframes signTurn { from { transform: rotateY(90deg) scale(.8); opacity: 0; } }
