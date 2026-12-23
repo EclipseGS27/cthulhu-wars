@@ -9,7 +9,7 @@ import { reduced } from './motion';
 import { medal } from './insignia';
 
 /** What the counters show instead of the truth, while something is on its way to them. */
-export const held: { doom: Partial<Record<FactionId, number>>; sign: Partial<Record<FactionId, number>> } = { doom: {}, sign: {} };
+export const held: { doom: Partial<Record<FactionId, number>>; sign: Partial<Record<FactionId, number>>; power: Partial<Record<FactionId, number>> } = { doom: {}, sign: {}, power: {} };
 type Point = { x: number; y: number };
 export interface Hooks {
   C: (f: FactionId) => string; repaint: () => void; counter: (f: FactionId, what: 'doom' | 'sign') => HTMLElement | null; blocked: () => boolean; hold: (ms: number) => void;
@@ -47,7 +47,7 @@ const wake = () => { for (const f of [...naps]) f(); };
 /** Finish at once: every counter goes to its true value. */
 export function hurry() { if (!startedAt || performance.now() - startedAt < 450) return false; quick = true; wake(); return true; }
 /** Forget whatever is playing: the position it belonged to is gone. */
-export function drop() { run++; quick = true; wake(); startedAt = 0; held.doom = {}; held.sign = {}; layer.innerHTML = ''; delete document.body.dataset.show; }
+export function drop() { run++; quick = true; wake(); startedAt = 0; held.doom = {}; held.sign = {}; held.power = {}; layer.innerHTML = ''; delete document.body.dataset.show; }
 const layer = document.createElement('div'); layer.id = 'shows'; layer.setAttribute('aria-live', 'polite'); document.body.append(layer);
 const el = (cls: string, html: string, c: string) => { const d = document.createElement('div'); d.className = cls; d.style.setProperty('--c', c); d.innerHTML = html; layer.append(d); return d; };
 const centre = (e: HTMLElement): Point => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
