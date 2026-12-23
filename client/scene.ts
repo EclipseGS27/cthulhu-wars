@@ -149,7 +149,7 @@ function iceAge() {
   return g;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; yaw?: number; flight?: { start: THREE.Vector3; elapsed:number } }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; yaw?: number; flight?: { start: THREE.Vector3; elapsed:number }; hop?: number; hue?: string }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 const SIDE = { x0: 14 / 1920, x1: 1612 / 1920, y0: 180 / 1080, y1: 806 / 1080 }; // faction boards down the right edge
@@ -503,6 +503,17 @@ export class BoardScene {
   glint(p: THREE.Vector3) { if (this.reduced.matches) return; this.v.gather(p, '#ffc94a', 1.8, .5, 70, 5); this.v.after(.42, () => { this.v.rays(p, 2.4, '#ffc94a', .8, 9); this.v.sparks(p, { n: 70, color: '#ffc04a', speed: 4.5, up: 1, life: .9 }); this.v.light(p, '#ffd070', 45, .7); }); }
   /** Where a faction's Great Old Ones stand, in the world. */
   gods(f: FactionId) { return [...this.figs].filter(([id, x]) => !x.dying && x.kind === 'goo' && id.startsWith(f)).map(([id, x]) => x.target.clone().setY(height[this.kinds.get(id)!] * .7)); }
+  /** Just above these Units' heads, on screen. */
+  heads(ids: string[]) { return ids.flatMap((id) => { const f = this.figs.get(id); return f && !f.dying ? [this.toScreen(f.target.clone().setY(height[this.kinds.get(id)!] * f.size + .1))] : []; }); }
+  /** A Gate pays its keeper: it swells, a column of light climbs out of it, and the ground answers. Harder with every Gate counted. */
+  bless(a: AreaId, color: string, k: number, how: 'power' | 'doom' | 'faint') {
+    if (this.reduced.matches || !this.mapId) return; const p = this.toWorld(a), g = this.gates.get(a), v = this.v, big = Math.min(1.5, 1 + .1 * k); const doom = how === 'doom'; if (g) g.userData.pay = 0;
+    if (how === 'faint') { v.ground('sigil', p, 1.2, color, .8); v.sparks(p, { n: 22, color, speed: 3, up: 1.4, life: .6 }); return; } // everyone is paid by these, so they must not pile up
+    v.beam(p, .8 * big, doom ? 5.5 : 4, color, .95); v.ground('sigil', p, 1.5 * big, color, 1.3); v.ripple(p.clone().setY(.3), 2.1 * big, doom ? 1 : .7, .4); v.sparks(p, { n: 55, color, speed: 4.5, up: 1.8, life: .75 }); v.light(p.clone().setY(.9), color, 60, .6, 8);
+    if (doom) { v.debris(p, { n: 7, kind: 'rock', color: '#4a443e', speed: 2.2, up: 4, size: .09 }); v.quake(Math.min(.55, .28 + .05 * k)); }
+  }
+  /** Units hop and catch the light, one after another. */
+  cheer(ids: string[], color: string, step: number) { if (!this.reduced.matches) ids.forEach((id, i) => { const f = this.figs.get(id); if (f && !f.dying) { f.hop = -i * step; f.hue = color; } }); }
   toScreen(p: THREE.Vector3) { const q = p.clone().project(this.camera), r = this.renderer.domElement.getBoundingClientRect(); return { x: (q.x + 1) / 2 * r.width + r.left, y: (1 - q.y) / 2 * r.height + r.top }; }
 
   // ------------------------------------------------------------ the end of the world
@@ -882,6 +893,11 @@ export class BoardScene {
       }
       const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
+      if (f.hop !== undefined) {
+        const was = f.hop, k = (f.hop += dt) / .42;
+        if (was <= 0 && f.hop > 0) { const c = f.hue!, at = f.target.clone().setY(height[this.kinds.get(id)!] * .5 * f.size); this.v.ground('sigil', f.target, .62, c, .8); this.v.sparks(at, { n: 14, color: c, speed: 2, up: 1.6, life: .55 }); }
+        if (k >= 1) f.hop = undefined; else if (k > 0) o.position.y = f.target.y + .42 * Math.sin(Math.PI * k);
+      }
       const toCamera = Math.atan2(this.camera.position.x-o.position.x,this.camera.position.z-o.position.z);
       const model = o.userData.model as Creature | undefined;
       if (model) {
@@ -914,6 +930,7 @@ export class BoardScene {
     for (const [area, g] of this.gates) {
       if (!calm) g.userData.portal.uniforms.time.value = t;
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
+      else if (g.userData.pay !== undefined && g.userData.pay < .5) { g.userData.pay += dt; g.scale.setScalar(1 + .38 * Math.sin(Math.PI * Math.sqrt(Math.min(1, g.userData.pay / .5)))); }
       else g.scale.setScalar(1);
       // controlled Gates breathe sparks in the controller's colour
       if (!calm && g.userData.color && Math.random() < dt * 9) { const a = Math.random() * 6.28, r = .2 + Math.random() * .5; this.v.sparks(new THREE.Vector3(g.position.x + Math.cos(a) * r, .08, g.position.z + Math.sin(a) * r), { n: 1, color: g.userData.color, dir: new THREE.Vector3(Math.cos(a + 1.6) * .5, 1, Math.sin(a + 1.6) * .5), spread: .3, speed: 1.1, drag: .9, fall: -.25, life: 1.5, size: .03, power: 2.2, stretch: 1.6 }); }
