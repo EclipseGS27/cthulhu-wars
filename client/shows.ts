@@ -12,14 +12,15 @@ import { medal } from './insignia';
 export const held: { doom: Partial<Record<FactionId, number>>; sign: Partial<Record<FactionId, number>>; power: Partial<Record<FactionId, number>> } = { doom: {}, sign: {}, power: {} };
 type Point = { x: number; y: number };
 export interface Hooks {
-  C: (f: FactionId) => string; repaint: () => void; counter: (f: FactionId, what: 'doom' | 'sign') => HTMLElement | null; blocked: () => boolean; hold: (ms: number) => void;
+  C: (f: FactionId) => string; repaint: () => void; /** How an Area is called, and whose picture goes with a faction. */ area: (a: AreaId) => string; portrait: (f: FactionId) => string;
+  counter: (f: FactionId, what: 'doom' | 'sign') => HTMLElement | null; blocked: () => boolean; hold: (ms: number) => void;
   annihilate: (f: FactionId, gates: (AreaId | null)[], at: number[], life: number) => void; calm: () => void; screenOf: (a: AreaId) => Point; gods: (f: FactionId) => Point[]; glint: (f: FactionId) => void; middle: () => Point;
 }
 interface Rite { f: FactionId; n: number; twice: boolean; gates: (AreaId | null)[] }
 interface Gain { f: FactionId; n: number; gods: boolean }
 export interface Plan { rites: Rite[]; gains: Gain[]; ms: number }
 
-/** Lines the Chronicle gained. An online table keeps only the last 200. */
+/** Lines the Log gained. An online table keeps only the last 200. */
 export function added(was: string[], now: string[]) {
   let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
   return now.slice(from);
@@ -68,30 +69,35 @@ async function ritual(r: Rite, h: Hooks, me: number) {
   const c = h.C(r.f), each = beat(r.n), hits = r.twice ? [...r.gates, ...r.gates] : r.gates, still = reduced.matches, at = hits.map((_, i) => LEAD + i * each), flights: Promise<void>[] = [];
   play('ritual'); sting(r.f, .6); duck(-7, 4500 + hits.length * each * 1000);
   h.annihilate(r.f, hits, at, LEAD + hits.length * each + 2.4);
-  const card = el('tally', `<span class="orb">${medal('doom')}</span><div><h2>Ritual of Annihilation</h2><p>${FACTIONS[r.f].name}${r.twice ? ' · Dragon Descending' : ''}</p></div><strong>+0</strong>`, c), num = card.querySelector('strong')!;
+  // the console becomes the altar: every Gate that will pay has a place on it, and the Doom gathers in the bowl at the end
+  const card = el('altarDock', `<img class="god" alt="" src="${h.portrait(r.f)}"><div class="who"><h2>Ritual of Annihilation</h2><p>${FACTIONS[r.f].name}${r.twice ? ' · Dragon Descending: every Gate twice' : ''}</p></div>
+    <ol class="slots">${r.gates.map((a) => `<li>${medal('gate')}<span>${a ? h.area(a) : 'Off the map'}</span><b></b></li>`).join('') || '<li class="none"><span>No Gates to score</span></li>'}</ol>
+    <div class="bowl"><strong>${held.doom[r.f] ?? 0}</strong><em>+0</em></div>`, c), num = card.querySelector('em')!, sum = card.querySelector('strong')!, slots = [...card.querySelectorAll<HTMLElement>('.slots li')], bowl = card.querySelector<HTMLElement>('.bowl')!;
+  document.body.dataset.show = 'rite';
   await sleep(LEAD * 1000);
   for (let i = 0; i < hits.length && me === run; i++) {
     num.textContent = `+${i + 1}`; if (!still) num.animate([{ transform: 'scale(1.9)', filter: 'brightness(2.2)' }, { transform: 'scale(1)', filter: 'none' }], { duration: 340, easing: 'cubic-bezier(.2,.9,.3,1)' });
-    if (!quick) { play('slam', .55, undefined, .8 + .05 * i); play('doom', .75, undefined, .85 + .085 * i); }
-    const score = () => { if (me !== run) return; held.doom[r.f] = (held.doom[r.f] ?? 0) + 1; land(h, r.f, 'doom', c); }, to = h.counter(r.f, 'doom'), from = hits[i] ? h.screenOf(hits[i]!) : h.middle();
-    if (to && !still && !quick) flights.push(fly(el('soul', medal('doom'), c), { x: from.x, y: from.y - 70 }, centre(to), 900, [1, .5], c, i % 2 ? 1 : -1).then(score)); else score();
+    const slot = slots[i % r.gates.length]; slot.classList.add('lit'); slot.querySelector('b')!.textContent = `+${Math.floor(i / r.gates.length) + 1}`;
+    if (!quick) { play('crack'); play('flame', .7); }
+    const score = () => { if (me !== run) return; held.doom[r.f] = (held.doom[r.f] ?? 0) + 1; sum.textContent = String(held.doom[r.f]); if (!still) bowl.animate([{ transform: 'scale(1.16)', filter: `brightness(1.7) drop-shadow(0 0 20px ${c})` }, { transform: 'scale(1)', filter: 'none' }], { duration: 480, easing: 'cubic-bezier(.2,.9,.3,1)' }); if (!quick) play('gong', .9); land(h, r.f, 'doom', c); }, to = bowl, from = hits[i] ? h.screenOf(hits[i]!) : h.middle();
+    if (to && !still && !quick) flights.push(fly(el('soul', medal('doom'), c), { x: from.x, y: from.y - 70 }, centre(to), 900, [1, .7], c, i % 2 ? 1 : -1).then(score)); else score();
     await sleep(each * 1000);
   }
-  await Promise.all(flights); await sleep(1500); if (quick) h.calm(); delete held.doom[r.f];
+  await Promise.all(flights); if (!quick && me === run) play('toll', .7); await sleep(1500); if (quick) h.calm(); delete held.doom[r.f];
   card.classList.add('gone'); setTimeout(() => card.remove(), 320);
 }
 
 async function sign(g: Gain, h: Hooks, me: number) {
   while (h.blocked() && me === run && !quick) await sleep(140); if (me !== run) return;
   const c = h.C(g.f), gold = '#ffd27a', still = reduced.matches, start = g.gods ? h.gods(g.f) : [], mid = { x: innerWidth * .5, y: innerHeight * .4 }, wide = Math.min(190, innerWidth * .6 / g.n);
-  if (g.gods) h.glint(g.f); play('whisper', .7); play('chorus', .55, undefined, 1.12);
+  if (g.gods) h.glint(g.f); play('whisper', .7);
   const text = el('signWords notice plain', `<div class="words"><small>${FACTIONS[g.f].name}</small><h1>${g.n > 1 ? `${g.n} Elder Signs` : 'An Elder Sign'}</h1><p>${g.n > 1 ? 'Each is' : ''} worth 1 to 3 secret Doom</p></div>`.replace('<p> worth', '<p>Worth'), c), size = g.n > 3 ? 130 : 190;
   const all = Array.from({ length: g.n }, (_, i) => { const x = mid.x + (i - (g.n - 1) / 2) * wide, from = start[i % Math.max(1, start.length)] ?? mid, e = el('signBig', `<i class="aura"></i><i class="ghost">${medal('sign')}</i>${medal('sign')}`, c); e.style.setProperty('--size', `${size}px`);
     e.style.transform = `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`; if (!still) e.animate([{ transform: `translate(${from.x}px, ${from.y}px) translate(-50%, -50%) scale(.1) rotate(-150deg)`, opacity: 0 }, { opacity: 1, offset: .25 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%) scale(1.14) rotate(8deg)`, offset: .78 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`, opacity: 1 }], { duration: 760, delay: i * 90, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }); return { e, x }; });
-  await sleep(760 + g.n * 90); if (!quick && me === run) play('arcane', .9);
+  await sleep(760 + g.n * 90); if (!quick && me === run) play('handbell');
   await sleep(1050); text.classList.add('gone'); setTimeout(() => text.remove(), 320);
   await Promise.all(all.map(async ({ e, x }, i) => { await sleep(i * 170); const to = me === run ? h.counter(g.f, 'sign') : null; e.classList.add('off'); if (to && !still && !quick) await fly(e, { x, y: mid.y }, centre(to), 560, [1, .16], gold, i % 2 ? .6 : -.6); else e.remove();
-    if (me === run) { held.sign[g.f] = (held.sign[g.f] ?? 0) + 1; land(h, g.f, 'sign', gold); if (!quick) play('select', .8); } }));
+    if (me === run) { held.sign[g.f] = (held.sign[g.f] ?? 0) + 1; land(h, g.f, 'sign', gold); if (!quick) play('coin', 1.2); } }));
   await sleep(260); delete held.sign[g.f];
 }
 
@@ -99,6 +105,7 @@ async function sign(g: Gain, h: Hooks, me: number) {
 export async function perform(p: Plan, h: Hooks) {
   const me = ++run; quick = false; startedAt = performance.now(); layer.innerHTML = ''; document.body.dataset.show = '1'; h.hold(p.ms);
   for (const r of p.rites) if (me === run) await ritual(r, h, me);
+  if (me === run) document.body.dataset.show = '1';
   for (const g of p.gains) if (me === run) await sign(g, h, me);
   if (me !== run) return false;
   startedAt = 0; held.doom = {}; held.sign = {}; delete document.body.dataset.show; h.hold(0); h.repaint(); return true;

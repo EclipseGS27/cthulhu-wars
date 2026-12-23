@@ -6,7 +6,7 @@ Open https://cthulhu-wars.georgesowidan013.workers.dev and choose Online Play. P
 - **Your seat is kept in this browser.** Close the tab and come back through Your Tables in Online Play. Clearing site data loses the seat. Anyone with the link can take an open seat.
 - **Players and Chat** (T, or the last round button at the top right) shows who is connected. If somebody is gone, the host can let a bot play for them. They get the seat back when they return.
 - **Undo** takes back your own last move while your turn is open, but never dice or a drawn Elder Sign. Once your turn is over, **Ask to undo** asks the next player to hand it back. It works until they move, and a bot always agrees.
-- **End my turn when nothing is left** (Options, or the pause menu) ends a finished turn by itself after a couple of seconds.
+- **End my turn when nothing is left** (Options, or the pause menu) ends a finished turn by itself after a couple of seconds. It is on until you turn it off.
 - **Again** on the last screen returns everyone to the same table. It keeps count of the wins.
 - A table nobody touches for 60 days is cleared.
 

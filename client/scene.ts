@@ -15,6 +15,8 @@ import { withProps, prop, frame, relics } from './props';
 import { portal } from './gate';
 import { desecration, GOLD } from './desecration';
 import { Candles, MOODS, type Mood } from './candles';
+import { Light, motes, room } from './light';
+import type { Air, Glow } from './post';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 
@@ -207,10 +209,10 @@ export class BoardScene {
     const tableTex = loader.load('./hud/ui/table.webp'); tableTex.colorSpace = THREE.SRGBColorSpace; tableTex.anisotropy = 8;
     const table = new THREE.Mesh(new THREE.PlaneGeometry(W * 1.7, W * 1.7 * 1152 / 2048), new THREE.MeshStandardMaterial({ map: tableTex, roughness: 0.85 }));
     table.rotation.x = -Math.PI / 2; table.position.y = -0.07; table.receiveShadow = true; this.scene.add(table);
-    this.scene.add(this.candles.group);
+    this.scene.add(this.candles.group, this.dust); this.scene.environmentIntensity = .55;
     withProps(() => this.scene.add(frame(W, H), relics()));
     // drifting mist over the board
-    const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.RepeatWrapping; fogTex.repeat.set(2, 1);
+    const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.MirroredRepeatWrapping; // mirrored, or the edge of the picture slides over the map as a line fogTex.repeat.set(2, 1);
     this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
     this.mist.rotation.x = -Math.PI / 2; this.mist.position.y = 0.35; this.scene.add(this.mist);
 
@@ -238,19 +240,26 @@ export class BoardScene {
   // Great Old Ones light the ground around them. The lamps are always there and only move, because adding a light makes the card rebuild every shader.
   private glows: THREE.PointLight[] = []; private frame = 0; private seat = new THREE.Vector3();
   private regrade(l: Level) {
-    this.lens.on = l.lens && !new URLSearchParams(location.search).has('plain'); this.lens.samples(l.samples); this.v.lean(l.bits, l.lamps);
+    this.lens.on = l.lens && !new URLSearchParams(location.search).has('plain'); this.lens.samples(l.samples); this.v.lean(l.bits, l.lamps); this.dust.visible = l.lens;
     for (const g of this.glows) g.visible = l.lamps; Creature.loose = l.loose;
     if (this.key.shadow.mapSize.x !== l.shadow) { this.key.shadow.mapSize.setScalar(l.shadow); this.key.shadow.map?.dispose(); this.key.shadow.map = null; } this.resize();
   }
-  candles = new Candles();
+  candles = new Candles(); private light = new Light(); private dust = motes(420, W * 1.35, H * 1.5); private reflections: THREE.WebGLRenderTarget | null = null;
+  private air: Air = { glows: [], focus: this.light.focus, smoke: 0, dusk: 0, shade: this.light.rim, time: 0, half: new THREE.Vector2(W / 2, H / 2), table: 1 };
+  /** Gates and Great Old Ones, as lights on the ground. */
+  private shine(t: number) {
+    const out: Glow[] = this.air.glows; out.length = 0; const put = (x: number, z: number, reach: number, power: number, c: THREE.ColorRepresentation) => { power *= 1 - .75 * this.candles.blaze; if (power > .01) out.push({ at: new THREE.Vector4(x, z, reach, power), hue: new THREE.Color(c) }); };
+    if (this.cata) return; let i = 0;
+    for (const g of this.gates.values()) { const c = g.userData.color as THREE.ColorRepresentation | null, born = g.scale.x; put(g.position.x, g.position.z, 3.5 * born, (c ? 3.4 : 1.2) * (1 + .16 * Math.sin(t * .9 + i++ * 1.7)) * Math.min(1, born), c ?? '#b9c6d8'); }
+    for (const f of this.figs.values()) if (f.kind === 'goo' && !f.dying) { const g = f.obj.userData.glow as { color: string } | undefined; if (g) put(f.obj.position.x, f.obj.position.z, 3.6, 1.9 * (1 + .2 * Math.sin(t * .6 + f.target.x)), g.color); }
+  }
   private sky = new THREE.HemisphereLight('#8aa0c0', '#1a1208', 0.7);
   private key = new THREE.DirectionalLight('#ffe2b8', 2.2);
   private rim = new THREE.DirectionalLight('#57aeae', 0.8);
   /** Light the table: every mood sets the key, rim and sky light, the flames and the mist. */
   setMood(m: Mood) {
     const p = MOODS[m]; this.candles.mood = m;
-    this.key.color.set(p.key[0]); this.rim.color.set(p.rim[0]);
-    this.sky.color.set(p.sky[0]); this.sky.groundColor.set(p.sky[1]);
+    const was = this.reflections; this.reflections = room(this.renderer, m); this.scene.environment = this.reflections.texture; was?.dispose();
     (this.mist.material as THREE.MeshBasicMaterial).color.set(p.mist);
     figureTint.value.set(p.figures);
   }
@@ -587,6 +596,7 @@ export class BoardScene {
       const m = r.material as THREE.MeshBasicMaterial;
       m.opacity = c ? 0.75 : 0; if (c) m.color.set(c);
     }
+    this.light.aim(s, s.battle ? this.toWorld(s.battle.area) : null);
     this.war = s.battle ? { area: s.battle.area, attacker: s.battle.attacker, defender: s.battle.defender } : null;
     const arrivals = this.figs.size > 0 && !this.reduced.matches;
     if (!this.figs.size) setTimeout(() => preload(s.seats.flatMap((f) => FACTIONS[f].units.filter((u) => UNIT_DEFS[u].kind === 'goo'))), 2500); // ready before they are summoned
@@ -603,7 +613,7 @@ export class BoardScene {
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       o.userData.portal.uniforms.tint.value.set(col);
-      o.userData.color = g.controller ? col : null;
+      o.userData.color = g.controller ? col : null; o.userData.keeper = !!g.controller; if (s.gates.length && !arrivals) o.userData.raise(g.controller ? 1 : 0, 0);
     }
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.free(); this.gates.delete(a); }
     // desecration markers
@@ -649,7 +659,7 @@ export class BoardScene {
       const gate=s.gates.find(g=>g.area===area);
       ids.forEach(id=>{
         live.add(id);
-        const at=place.get(id)!, pos=point(at.x,at.y);
+        const at=place.get(id)!, pos=point(at.x,at.y); if (gate?.controller===id) pos.y=.075; // on the slab
         let f = this.figs.get(id);
         if (f?.dying) { const body = `${id}\u2020${++this.graves}`; this.kinds.set(body, s.units[id].type); this.figs.set(body, f); this.figs.delete(id); f = undefined; } // it came back while its fallen body still lay there: that body burns away, and a fresh model stands up
         if (!f) {
@@ -765,12 +775,14 @@ export class BoardScene {
       if (beat === 'roar') { this.v.ripple(up, tall * 2.2, 1, .7); this.v.dust(spot, tall * .5, '#4a4642', 12, h.c); this.v.sparks(up, { n: 140, color: h.c, speed: 8, life: 1, size: .05 }); this.v.quake(.7); } });
     this.scene.add(this.rite.group);
   }
-  /** Anyone standing between the camera and the rising god steps out of the picture. */
-  private inShot(f: Fig) {
-    const r = this.rite; if (!r || f.rite === r || r.closeness < .12) return false;
-    const god = r.group.position, eye = this.shotFrom, dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz), px = f.obj.position.x - eye.x, pz = f.obj.position.z - eye.z;
-    const along = (px * dx + pz * dz) / len, off = Math.abs(px * dz - pz * dx) / len, wide = f.kind === 'goo' ? 1.5 : .45;
-    return along > -1.5 && along < len - .5 && off < wide + .35 + r.tall * .27 * Math.max(.35, along / len);
+  /** Where a figure stands right now. While a god rises, whoever is over it or between it and the camera is shoved aside, and walks back when it is done. */
+  private footing(f: Fig) {
+    const r = this.rite; if (!r || f.rite === r || r.closeness < .12 || f.dying) return f.target;
+    const god = r.group.position, eye = this.shotFrom, wide = f.kind === 'goo' ? 1.4 : .4, out = f.target.clone(), dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz) || 1;
+    const px = out.x - god.x, pz = out.z - god.z, far = Math.hypot(px, pz), clear = wide + .3 + r.tall * .24; if (far < clear) { const k = clear / Math.max(far, .05); out.x = god.x + (far < .05 ? clear : px * k); out.z = god.z + (far < .05 ? 0 : pz * k); }
+    const qx = out.x - eye.x, qz = out.z - eye.z, along = (qx * dx + qz * dz) / len, side = (qx * dz - qz * dx) / len, need = wide + .3 + r.tall * .27 * Math.max(.35, along / len);
+    if (along > -1.5 && along < len && Math.abs(side) < need) { const push = (need - Math.abs(side)) * (side < 0 ? -1 : 1); out.x += dz / len * push; out.z -= dx / len * push; }
+    return out;
   }
   private shotFrom = new THREE.Vector3();
   get summoning() { return !!this.rite; }
@@ -918,7 +930,7 @@ export class BoardScene {
         o.position.y+=arc*1.2;
         if(step===1) f.flight=undefined;
       } else {
-        o.position.lerp(f.target,Math.min(1,dt*12));
+        o.position.lerp(this.footing(f),Math.min(1,dt*(this.rite?5:12)));
       }
       const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
@@ -938,7 +950,7 @@ export class BoardScene {
         o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * (f.flight ? 11 : 5));
       } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
-      const want = this.inShot(f) ? .001 : FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
+      const want = FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     // every selected Unit stands in a turning gold ring of its own; an Area is only ever outlined
@@ -958,6 +970,7 @@ export class BoardScene {
     }
     for (const [area, g] of this.gates) {
       if (!calm) g.userData.portal.uniforms.time.value = t;
+      { const want = g.userData.keeper ? 1 : 0, now = g.userData.raised() as number; g.userData.raise(calm ? want : now + Math.sign(want - now) * Math.min(Math.abs(want - now), dt * 1.5), calm ? 0 : t); }
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
       else if (g.userData.pay !== undefined && g.userData.pay < .5) { g.userData.pay += dt; g.scale.setScalar(1 + .38 * Math.sin(Math.PI * Math.sqrt(Math.min(1, g.userData.pay / .5)))); }
       else g.scale.setScalar(1);
@@ -969,9 +982,14 @@ export class BoardScene {
       if (was === 0) { v.gather(p.clone().setY(.3), GOLD, 2.2, .45, 90, 5); v.after(.42, () => { v.debris(p, { n: 26, kind: 'rock', color: '#3a342c', speed: 2.8, up: 5, size: .1 }); v.dust(p, 1.4, '#5a4a26', 9, GOLD); v.sparks(p, { n: 90, color: GOLD, speed: 5.5, up: 1.6, life: 1, size: .04 }); v.debris(p.clone().setY(.6), { n: 14, kind: 'rag', color: '#c98f1c', speed: 2.4, up: 2.2, size: .16, life: 2.4 }); v.ripple(p.clone().setY(.4), 3, 1.2, .5); v.light(p.clone().setY(1), GOLD, 70, .9); v.quake(.5); }); }
       u.tick(t, u.born); if (u.born > 1 && Math.random() < dt * 4) { const a = Math.random() * 6.28, r = .2 + Math.random() * 1; v.sparks(new THREE.Vector3(p.x + Math.cos(a) * r, .06, p.z + Math.sin(a) * r), { n: 1, color: GOLD, dir: new THREE.Vector3(.35, 1, .1), spread: .5, speed: .8, drag: .7, fall: -.3, life: 2, size: .028, power: 2, stretch: 1.3 }); }
     }
+    const L = this.light; L.tick(dt, this.candles.mood); this.candles.high = L.flame; if (this.v.trauma > .22) this.candles.gust = Math.max(this.candles.gust, Math.min(1, this.v.trauma));
     this.candles.tick(dt, t, calm); if (!calm) writhe(t);
-    const mood = MOODS[this.candles.mood], room = 1 - (this.cata ? .42 : .68) * this.candles.blaze;
-    this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
+    const hush = 1 - (this.cata ? .42 : .68) * this.candles.blaze;
+    this.key.color.copy(L.key); this.rim.color.copy(L.rim); this.sky.color.copy(L.sky); this.sky.groundColor.copy(L.ground);
+    this.key.intensity = L.keyPower * hush; this.rim.intensity = L.rimPower * hush; this.sky.intensity = L.skyPower * hush; this.scene.environmentIntensity = .55 * hush;
+    if (!calm) this.key.position.set(-11 + 1.1 * Math.sin(t * .13), 18, 8 + .9 * Math.cos(t * .097)); // shadows lean, very slowly
+    this.shine(calm ? 0 : t); Object.assign(this.air, { smoke: L.smoke, dusk: L.dusk, time: calm ? 0 : t, table: this.cata ? 0 : 1 });
+    { const u = (this.dust.material as THREE.ShaderMaterial).uniforms; if (!calm) u.time.value = t; u.tint.value.copy(this.candles.tint); u.tall.value = this.renderer.domElement.height; u.power.value = 1.1 * MOODS[this.candles.mood].life; }
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
     this.panCamera(dt);
     if (this.tween) {
@@ -1000,7 +1018,7 @@ export class BoardScene {
     for (; slot < 3; slot++) this.glows[slot].intensity = 0;
     if (++this.frame % 2 || this.strikes.length || this.rite) this.renderer.shadowMap.needsUpdate = true; // still shadows need only every other frame
     this.quality.drew(real, !!this.rite || !!this.cata || this.frame < 120);
-    if (!this.lens.draw(dt, this.v, this.camera)) this.renderer.render(this.scene, this.camera);
+    if (!this.lens.draw(dt, this.v, this.camera, this.air)) this.renderer.render(this.scene, this.camera);
     this.camera.position.copy(still); this.camera.rotation.z = roll; this.paintRoutes();
     this.onFrame?.();
   }

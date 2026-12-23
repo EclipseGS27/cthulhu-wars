@@ -26,9 +26,9 @@ export interface Look {
   /** These Units hop and light up, one after another. Seconds between them. */
   cheer: (ids: string[], c: string, step: number) => void;
 }
-const NOTE: Record<string, string> = { 'Abandoned Gates': 'for everyone', Captives: 'they go home now', 'Minimum Power': 'half of the highest total', Hibernate: 'kept from last turn', 'Unspeakable Oath': 'High Priest sacrificed', Feast: 'your Desecrated Areas', 'Red Sign': 'your Dark Young', "Y'ha Nthlei": 'enemy ocean Gates' };
+const NOTE: Record<string, string> = { 'Abandoned Gates': 'for everyone', Captives: 'sacrificed for Power', 'Minimum Power': 'half of the highest total', Hibernate: 'kept from last turn', 'Unspeakable Oath': 'High Priest sacrificed', Feast: 'your Desecrated Areas', 'Red Sign': 'your Dark Young', "Y'ha Nthlei": 'enemy ocean Gates' };
 
-const column = (f: FactionId, C: Look['C'], from: number, kind: 'power' | 'doom') => `<section data-f="${f}" style="--c:${C(f)}"><img class="god" alt="" src="./units/${patron[f]}.webp"><div class="sum ${kind}"><strong>${from}</strong>${glyph(kind)}</div><div class="won"><header>${seal(f)}<b>${FACTIONS[f].name}</b></header><ul></ul></div></section>`;
+const column = (f: FactionId, C: Look['C'], from: number, kind: 'power' | 'doom') => `<section data-f="${f}" style="--c:${C(f)}"><img class="god" alt="" src="./units/${patron[f]}.webp"><div class="sum ${kind}"><strong>${from}</strong>${kind === 'doom' ? glyph(kind) : ''}</div><div class="won"><header>${seal(f)}<b>${FACTIONS[f].name}</b></header><ul></ul></div></section>`;
 const shell = (now: string, title: string, text: string, cols: string) => `<div class="phaseCard"><div class="phTop"><h2>${title}</h2>${rail(now)}</div><div class="cols">${cols}</div><div class="phEnd"><p class="verdict">${text}</p><p class="goOn">Click to skip the count</p></div></div>`;
 
 /** One thing that pays: what it is, where on the map, and how it shows. */
@@ -47,7 +47,7 @@ function count(d: HTMLElement, look: Look, kind: 'power' | 'doom', seats: Factio
     set(f, (sum[f] ?? from(f)) + n); const orb = box(f).querySelector<HTMLElement>('.sum')!, c = look.C(f); if (still) return;
     orb.animate([{ transform: `scale(${big ? 1.24 : 1.1})`, filter: `brightness(${big ? 2 : 1.5}) drop-shadow(0 0 ${big ? 22 : 12}px ${c})` }, { transform: 'scale(1)', filter: 'none' }], { duration: big ? 380 : 240, easing: 'cubic-bezier(.2,.9,.3,1)' });
     if (big) { const r = document.createElement('i'); r.className = 'wave'; orb.append(r); setTimeout(() => r.remove(), 600); }
-    if (kind === 'doom') { play('doom', .6, undefined, .85 + .09 * k); play('slam', .3, undefined, .9 + .05 * k); } else play(big ? 'select' : 'click', big ? .6 : .35, undefined, .85 + .07 * k);
+    play(kind === 'doom' ? 'gong' : 'coin', kind === 'doom' ? .9 : big ? 1.1 : .6);
   };
   /** A piece of Power or Doom leaves the map with its worth written over it. */
   const send = (f: FactionId, at: Point, n: number, big: boolean, k: number) => {
@@ -68,7 +68,7 @@ function count(d: HTMLElement, look: Look, kind: 'power' | 'doom', seats: Factio
     const c = look.C(f); let k = 0; after(at, () => { d.querySelectorAll('section.live').forEach((x) => x.classList.remove('live')); box(f).classList.add('live'); });
     for (const q of rows(f)) {
       after(at, () => line(f, q)); const from = k; k += q.kind === 'gate' ? q.areas.length : 1;
-      if (q.kind === 'gate' && q.areas.length) q.areas.forEach((a, i) => after(at + 60 + i * GATE, () => { look.bless(a, c, from + i, q.what === 'Abandoned Gates' ? 'faint' : kind); const p = look.spot(a); send(f, { x: p.x, y: p.y - 30 }, share(q.n, q.areas.length, i), true, from + i); }));
+      if (q.kind === 'gate' && q.areas.length) q.areas.forEach((a, i) => after(at + 60 + i * GATE, () => { look.bless(a, c, from + i, q.what === 'Abandoned Gates' ? 'faint' : kind); play(kind === 'doom' ? 'crack' : 'flame', q.what === 'Abandoned Gates' ? .35 : .75); const p = look.spot(a); send(f, { x: p.x, y: p.y - 30 }, share(q.n, q.areas.length, i), true, from + i); }));
       else if (q.kind === 'unit' && q.ids.length) { after(at + 60, () => { look.cheer(q.ids, c, HOP / 1000); play('whoosh', .3); }); q.ids.forEach((id, i) => after(at + 170 + i * HOP, () => { const p = look.heads([id])[0] ?? look.spot(q.areas[i]), n = share(q.n, q.ids.length, i); if (n) send(f, p, n, false, from + i); })); }
       else after(at + 200, () => hit(f, q.n, true, from));
       at += last(q);
@@ -106,7 +106,7 @@ export function phaseCards(prev: GameState, cur: GameState, look: Look): PhaseCa
       hold: () => { for (const f of seats) held.power[f] = 0; },
       run: (d) => count(d, look, 'power', seats, () => 0, rows, () => {
         say(d, top.length === 1 ? `${name(top[0])} has the most Power and becomes First Player.` : `${top.map(name).join(top.length > 2 ? ', ' : ' and ')} are tied. The last First Player decides who goes first.`);
-        d.querySelectorAll('.rail li').forEach((x, i) => x.classList.toggle('now', i === 1)); for (const f of top) d.querySelector(`[data-f="${f}"]`)!.classList.add('top'); play('turn', .4);
+        d.querySelectorAll('.rail li').forEach((x, i) => x.classList.toggle('now', i === 1)); for (const f of top) d.querySelector(`[data-f="${f}"]`)!.classList.add('top'); play('toll', .7);
       }),
     });
   }
@@ -116,7 +116,7 @@ export function phaseCards(prev: GameState, cur: GameState, look: Look): PhaseCa
     out.push({
       ms: length(seats, rows) + 4500, html: shell('doom', `Turn ${cur.turn}: Doom Phase`, duel ? 'With two players, Gates score no Doom by themselves. A Ritual still does.' : 'Every Gate scores 1 Doom for whoever controls it.', seats.map((f) => column(f, C, base(f), 'doom')).join('')),
       hold: () => { for (const f of seats) held.doom[f] = base(f); },
-      run: (d) => { play('doom', .7); count(d, look, 'doom', seats, base, rows, () => { say(d, `${duel ? 'With two players, Gates score no Doom by themselves. ' : ''}Next, in turn order, each player may pay for a Ritual of Annihilation.`); }); },
+      run: (d) => { play('toll'); count(d, look, 'doom', seats, base, rows, () => { say(d, `${duel ? 'With two players, Gates score no Doom by themselves. ' : ''}Next, in turn order, each player may pay for a Ritual of Annihilation.`); }); },
     });
   }
   return out;

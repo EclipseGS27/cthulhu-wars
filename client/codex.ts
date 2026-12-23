@@ -19,7 +19,7 @@ const RULES: Entry[] = [
     <p>You can only win with <b>all 6 Spellbooks</b>. The faction with the most Doom that has 6 Spellbooks wins. If nobody has 6, everyone loses and humanity survives.</p>
     <p><b>Elder Signs</b> are hidden Doom (worth 1, 2 or 3). Reveal them at any time; if that takes you to 30 during the Action phase, the game ends when the current turn is over.</p>` },
   { id: 'turn', title: 'The turn', tags: 'phases order gather first player doom action round', body: `
-    <ol><li><b>Gather Power.</b> 1 per Cultist on the map, 2 per Gate you control, 1 per abandoned Gate on the map (everyone gets this), 1 per enemy Cultist you captured (they go home). Faction bonuses apply. Anyone below half the top total is raised to half (rounded up).</li>
+    <ol><li><b>Gather Power.</b> 1 per Cultist on the map, 2 per Gate you control, 1 per abandoned Gate on the map (everyone gets this), 1 per enemy Cultist you captured (sacrificed: each returns to its owner's Pool). Faction bonuses apply. Anyone below half the top total is raised to half (rounded up).</li>
     <li><b>First Player.</b> Most Power goes first (Great Cthulhu on turn 1). The previous First Player breaks ties. The First Player picks the direction of play.</li>
     <li><b>Doom phase</b> (not on turn 1). Each faction gains 1 Doom per Gate it controls. Then, in order, each may perform one Ritual of Annihilation. Then special Doom effects. Then check for the end.</li>
     <li><b>Action phase.</b> In order, each faction takes one Action, round and round, until everyone is out of Power. With 0 Power you are skipped.</li></ol>` },

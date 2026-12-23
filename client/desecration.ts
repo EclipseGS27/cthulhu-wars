@@ -28,7 +28,7 @@ const SIGN = `float seg_(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, d = b - a; ret
 
 export function desecration(area: string) {
   const n = [...area].reduce((a, c) => a + c.charCodeAt(0), 0), g = new THREE.Group(), body = new THREE.Group(), u = { tint: { value: new THREE.Color(GOLD) }, time: { value: n % 20 }, grain: { value: noise() }, seed: { value: (n % 13) * .41 }, grow: { value: 1 } };
-  const stoneMat = rock({ ...u, tint: { value: new THREE.Color('#ffb000').multiplyScalar(.6) } }, { key: 'altar', color: '#34302f', helper: SIGN, cut: 'vUp.y < .4 || length(vAt.xz) > .54 ? .6 : mark_(vAt.xz/.6)*2.3' }), wood = new THREE.MeshStandardMaterial({ color: '#33271a', roughness: .9 });
+  const stoneMat = rock({ ...u, tint: { value: new THREE.Color('#ffb000').multiplyScalar(.6) } }, { key: 'altar', color: '#34302f', helper: SIGN, cut: 'vUp.y < .4 || length(vAt.xz) > .54 ? .6 : mark_(vAt.xz/.6)*2.3', glow: '' }), wood = new THREE.MeshStandardMaterial({ color: '#33271a', roughness: .9 });
   const altar = new THREE.Mesh(slabShape(), stoneMat), posts = new THREE.Mesh(stakeShape(), wood); for (const m of [altar, posts]) { m.castShadow = m.receiveShadow = true; body.add(m); }
   // rags: eaten away from below, always in a wind nobody else feels
   const cloth = new THREE.MeshStandardMaterial({ color: '#e0a526', roughness: .85, side: THREE.DoubleSide, emissive: '#6b4300', emissiveIntensity: .5 });

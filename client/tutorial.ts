@@ -301,9 +301,9 @@ const PRIESTS: Step[] = [
   {
     say: 'A Nightgaunt, on your new Gate! They think you are finished. Now for his secret: <b>sacrifice him for 2 Power</b>, even in the middle of their turn.', goal: 'Swear the Unspeakable Oath', hold: true, show: true,
     when: (v) => at(v.s, NEXT, 'CC').length > 0,
-    todo: () => 'Press the glowing <b>Oath seal</b>, then Confirm.',
-    spot: () => [{ sel: '.oathSeal' }],
-    allow: only(['oath'], 'Swear the Oath: press the glowing seal.'),
+    todo: () => 'Press the red <b>Sacrifice High Priest</b> button, then Confirm.',
+    spot: () => [{ sel: '.oathBtn' }],
+    allow: only(['oath'], 'Sacrifice him first: the red button.'),
     done: (v) => priest(v).loc === 'pool' && at(v.s, NEXT, 'GC').length > 0,
     ask: [['When else can I do this?', 'After <b>any</b> player\'s Action, while Power is gathered, and in the Doom Phase. He goes back to your Pool, not to them.']],
   },
