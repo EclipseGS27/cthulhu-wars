@@ -46,7 +46,7 @@ export class Lens {
           gl_FragColor = vec4(c, 1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
-        }` })); this.composer.addPass(this.last);
+        }` })); this.last.needsSwap = false; this.composer.addPass(this.last); // nothing is drawn after it, so the second full-size buffer is never made
   }
   samples(n: number) { for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) if (t.samples !== n) { t.samples = n; t.dispose(); } }
   size(w: number, h: number) { this.composer.setPixelRatio(this.r.getPixelRatio()); this.composer.setSize(w, h); this.last.uniforms.wide.value = w / Math.max(1, h); const r = this.r.getPixelRatio(); this.last.uniforms.px.value.set(1 / Math.max(1, w * r), 1 / Math.max(1, h * r)); this.last.uniforms.crisp.value = .8 + .6 * Math.max(0, 1 - r / Math.min(2, devicePixelRatio)); }

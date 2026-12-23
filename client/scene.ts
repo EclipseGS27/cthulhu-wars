@@ -84,9 +84,7 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   const goo = UNIT_DEFS[type].kind === 'goo';
   const g = new THREE.Group();
   const baseScale = goo ? .8 + height[type] * .55 : Math.min(1.78,.52+height[type]*.4);
-  const plinth = part(geo.base, mat('#141217', 0, 0.8), 0, 0.02, 0, baseScale); g.add(plinth);
-  if (!ghost) withProps(() => { g.remove(plinth); g.add(prop('Unit_base', .37 * baseScale, .95)); });
-  const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.045, 0, baseScale, Math.PI / 2); rim.castShadow = false; g.add(rim);
+  const rim = part(new THREE.TorusGeometry(0.17, 0.018, 8, 32), mat(c, 0.8), 0, 0.02, 0, baseScale, Math.PI / 2); rim.scale.z *= .6; rim.castShadow = false; g.add(rim); // whose it is: a thin ring on the ground
   const name = face(f, type);
   const t = tex(name);
   const h = height[type];
@@ -96,10 +94,9 @@ function sculpt(type: UnitType, f: FactionId, ghost = false): THREE.Group {
   card.castShadow = true;
   const fit = () => { const img = t.image as { width: number; height: number } | undefined; if (img?.width) card.scale.set(h * img.width / img.height, h, 1); };
   card.scale.set(h * 0.65, h, 1); fit(); if (!t.userData.ready) card.onBeforeRender=()=>{ if(t.image){fit();card.onBeforeRender=()=>{};} };
-  card.position.y = 0.04;
   g.add(card); g.userData.body = card;
   withModel(name, h, c, (model) => {
-    g.remove(card); model.root.position.y = 0.04; g.add(model.root); g.userData.model = model; g.userData.body = model.root;
+    g.remove(card); g.add(model.root); g.userData.model = model; g.userData.body = model.root;
     // pointer hits use a simple column, not thousands of skinned triangles
     const hit = new THREE.Mesh(hitShape, hitMaterial); hit.scale.set(h * .5, h, h * .5); g.add(hit);
   }, ghost);
