@@ -374,7 +374,7 @@ function startAction(s: GameState) {
 }
 
 function nextActor(s: GameState) {
-  if (s.current && s.seats.some((x) => F(s, x).doom >= 30)) return endGame(s); // Doom revealed during the turn that just ended
+  if (s.current && s.seats.some((x) => F(s, x).doom >= 30)) { if (callIn(s)) return; return endGame(s); } // Doom revealed during the turn that just ended
   const ord = order(s), n = ord.length;
   const idx = s.current ? ord.indexOf(s.current) : -1;
   s.turnState = { mainDone: false, battled: [], acted: false, ended: false, chained: false, passion: false };
@@ -388,9 +388,10 @@ function nextActor(s: GameState) {
         log(s, `Decay ${s.decay}: ${FACTIONS[cand].name} pays ${f.power ? s.decay : 'the last of its'} Power`);
         if (!f.power) continue;
       }
-      return;
+      callIn(s, cand); return;
     }
   }
+  if (callIn(s)) return; // the Action Phase is over: everyone chooses now
   // the last Action has been taken: a High Priest can still be sacrificed to act again
   if (!s.oathAsked) {
     s.oathAsked = true;
@@ -491,6 +492,34 @@ function turnShouldEnd(s: GameState): boolean {
   if (f.hibernating || f.power <= 0) return true;
   return ts.mainDone && !moreToDo(s, fid);
 }
+
+/** What somebody may do while another player is still choosing a Spellbook: nothing here fights, captures or eliminates, so no Spellbook could have changed it. */
+const QUIET = new Set<Command['type']>(['move', 'buildGate', 'recruit', 'summon', 'awaken', 'controlGate', 'abandonGate', 'pass', 'endTurn', 'payForSpellbook', 'submerge', 'unsubmerge', 'hibernate', 'lethargy', 'cursedSlumber', 'wakeSlumber', 'iceAge', 'shriek', 'beyondOne']);
+/** Set Spellbook choices aside so that the player whose turn it is can go on. */
+function setAside(s: GameState) {
+  if (!s.opts?.openPicks || s.phase !== 'action' || !s.current || s.battle || s.nexus || s.curse || s.pledges || s.ghroth || s.ending || s.settingUp) return;
+  const waits = (p: Prompt): p is Extract<Prompt, { kind: 'chooseSpellbook' }> => p.kind === 'chooseSpellbook' && p.faction !== s.current && !p.due, rest = s.queue.filter((p) => !waits(p));
+  if (rest.length === s.queue.length || rest.some((p) => p.kind !== 'action')) return;
+  for (const p of s.queue) if (waits(p)) (s.picks ??= []).push({ faction: p.faction, req: p.req });
+  s.queue = rest;
+}
+/** The choice can wait no longer: before that player's own turn, and before the Phase or the game ends. */
+function callIn(s: GameState, fid?: FactionId): boolean {
+  const due = (s.picks ?? []).filter((x) => !fid || x.faction === fid); if (!due.length) return false;
+  s.picks = s.picks!.filter((x) => !due.includes(x)); if (!s.picks.length) delete s.picks;
+  s.queue.unshift(...due.map((x) => ({ kind: 'chooseSpellbook', ...x, due: true }) as Prompt)); return true;
+}
+/** Everybody still choosing has to choose now. */
+export function hurryPicks(state: GameState): GameState { const s = structuredClone(state); callIn(s); return s; }
+function takeBook(s: GameState, fid: FactionId, sb: SpellbookId) {
+  need(FACTIONS[fid].spellbooks.includes(sb) && !F(s, fid).spellbooks.includes(sb), 'invalid Spellbook');
+  F(s, fid).spellbooks.push(sb); log(s, `${FACTIONS[fid].name} takes Spellbook: ${bookName(sb)}`);
+}
+/** Put back a Spellbook that was chosen while someone else was playing. Nothing has happened since that it could have changed. */
+export function putBack(state: GameState, fid: FactionId, sb: SpellbookId, req: ReqId): GameState {
+  const s = structuredClone(state), f = F(s, fid); if (!f.spellbooks.includes(sb)) return s;
+  f.spellbooks = f.spellbooks.filter((x) => x !== sb); (s.picks ??= []).unshift({ faction: fid, req }); log(s, `${FACTIONS[fid].name} puts ${bookName(sb)} back`); return s;
+}
 /** The player whose turn it is has acted and can do nothing more with it, not even for free. */
 export function spentTurn(s: GameState, fid: FactionId): boolean {
   const p = top(s), ts = s.turnState; if (p?.kind !== 'action' || p.faction !== fid || !(ts.acted || ts.mainDone)) return false;
@@ -510,7 +539,7 @@ function advance(s: GameState) {
   for (let guard = 0; guard < 10000; guard++) {
     if (s.phase === 'over') return;
     if (!s.battle && !s.settingUp && (!s.queue.length || top(s)!.kind === 'action')) checkReqs(s);
-    if (s.queue.length) return;
+    setAside(s); if (s.queue.length) return;
     if (s.settingUp) { delete s.settingUp; gatherPower(s); continue; }
     if (s.ending) { endGame(s); return; }
     if (s.battle) { stepBattle(s); continue; }
@@ -588,9 +617,17 @@ export function apply(state: GameState, fid: FactionId, cmd: Command): Result {
     } else if (cmd.type === 'devolve') {
       need(top(s)?.kind === 'action', 'Devolve only between Actions');
       doDevolve(s, fid, cmd.units);
+    } else if (cmd.type === 'chooseSpellbook' && s.picks?.some((x) => x.faction === fid)) { // earlier than need be, while someone else plays
+      takeBook(s, fid, cmd.spellbook); const i = s.picks.findIndex((x) => x.faction === fid); s.picks.splice(i, 1); if (!s.picks.length) delete s.picks;
     } else {
+      if (cmd.type === 'endTurn' && s.opts?.openPicks && s.phase === 'action' && s.current === fid && top(s)?.kind === 'chooseSpellbook' && top(s)!.faction === fid && s.queue.every((x) => x.kind === 'action' || x.kind === 'chooseSpellbook')) {
+        for (const x of s.queue) if (x.kind === 'chooseSpellbook') (s.picks ??= []).push({ faction: x.faction, req: x.req }); // hand the turn over and choose while the others play
+        s.queue = [{ kind: 'action', faction: fid }];
+      }
       const p = top(s);
       need(p && p.faction === fid, 'not your decision');
+      const slow = p!.kind === 'action' && s.picks?.find((x) => x.faction !== fid);
+      if (slow && !QUIET.has(cmd.type)) fail(`${FACTIONS[slow.faction].name} is still choosing a Spellbook. Wait for that first, or do something without a fight`);
       const ysCultists = s.seats.includes('YS') ? mapUnits(s, 'YS').filter((u) => kind(u) === 'cultist').length : 0;
       handle(s, fid, p!, cmd);
       // Passion: Yellow Sign gains 1 Power when its Cultists are eliminated by an enemy Action (once per Action)
@@ -678,10 +715,7 @@ function handle(s: GameState, fid: FactionId, p: Prompt, cmd: Command) {
     }
     case 'chooseSpellbook': {
       need(cmd.type === 'chooseSpellbook', 'choose a Spellbook');
-      const sb = (cmd as { spellbook: SpellbookId }).spellbook;
-      need(FACTIONS[fid].spellbooks.includes(sb) && !f.spellbooks.includes(sb), 'invalid Spellbook');
-      f.spellbooks.push(sb); s.queue.shift();
-      log(s, `${FACTIONS[fid].name} takes Spellbook: ${bookName(sb)}`);
+      takeBook(s, fid, (cmd as { spellbook: SpellbookId }).spellbook); s.queue.shift();
       return;
     }
     case 'oath': {

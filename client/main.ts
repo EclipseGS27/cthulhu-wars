@@ -62,6 +62,7 @@ const ui = {
   aim: null as Aim | null,
   /** A power aimed at an Area with several victims: only the choice between them is shown. */
   whom: '' as Command['type'] | '',
+  /** which kind of Battle result the next click on a Unit gives; empty: whatever is still missing */ loss: '' as '' | 'kill' | 'pain', /** results that had only one place to go */ sure: new Set<string>(), /** the Spellbook choice is tucked away to look at the map */ bookAside: false,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
   handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click', autoEnd: localStorage.getItem('cw-auto-end') !== 'off',
@@ -70,7 +71,7 @@ let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in
 let tutor: Tutorial | null = null;
 function save() { if (tutor) return; try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { const d = saved(); if (d) { s = d.s; bots = d.bots ?? {}; history = Array.isArray(d.history) ? d.history : []; } }
-const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null, gateAsk: null, whom: '' }); ui.picked.clear(); };
+const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null, gateAsk: null, whom: '', loss: '' }); ui.picked.clear(); ui.sure.clear(); };
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
@@ -185,9 +186,11 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
       if (data.stage !== 'lobby') { leaveRoom(); menu.joinError = 'That game has already begun. If you were playing, open it in the browser you joined with.'; render(); return true; }
       game = data.game; if (s) toMenu(); menu.page = 'room'; render(); return true;
     }
-    const next = data.was === game && !!s && !!data.event, same = data.game === game && !!s; game = data.game;
+    const next = data.was === game && !!s && !!data.event, quiet = next && !!data.event.pick, same = data.game === game && !!s; game = data.game;
     if (same) render();
-    else if (next) {
+    else if (quiet) { // somebody chose a Spellbook while you were planning: nothing of yours is disturbed
+      const prev = s!; s = data.state; if (ripe?.s === prev) ripe = { s: s!, f: ripe.f }; if (data.event.f === me) ui.bookAside = false; render(); afterChange(prev, s!);
+    } else if (next) {
       if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog.folio[open]:has(section .wax)')?.close(); // an order sheet is about the old position; rulebook and ledgers stay open
       const from = s!.log; if (data.event.f !== me) for (const l of fresh(from, data.state.log).slice(0, 3)) tellFeed(data.event.f, esc(l), 5200, l);
       acceptState(data.state,data.event.f,data.event.cmd);
@@ -562,6 +565,9 @@ function promptAreas(p: Prompt | undefined): AreaId[] {
   if (p?.kind === 'howl') return M(s!).adj[s!.battle!.area];
   return [];
 }
+/** Whether a click on this Unit would pick it (or put it back). Those are the ones a near miss still hits. */
+const movable = (id: string) => { const p = s && activePrompt(s), u = s?.units[id]; return !!p && !!u && !waitingOn(p) && !ui.aim && acting(p) && u.faction === p.faction && isArea(u.loc) && (p.kind === 'action' || u.loc === p.area) && !s!.turnState.mainDone && s!.f[p.faction].power > 0 && !(ui.picked.size && targets().has(u.loc)); };
+scene.eager = movable;
 // Clicking a standee: pick it to move, mark it for losses, or select its Area.
 scene.onUnit = (id) => {
   if (!s) return false;
@@ -754,7 +760,7 @@ function render() {
   paint('folio', () => s!.battle ? '' : waiting ? folioHead(seat()!, 'Your faction') + (ui.sel ? roster(ui.sel,seat()!,false) : armies(seat()!)) : folio(p));
   paint('orders', () => s!.battle ? '' : waiting ? waitingOrders(waiting,p!) : orders(p));
   paint('seal', () => s!.battle ? '' : waiting ? (room ? waitSeal(waiting) : '') : sealZone(p));
-  paint('overlay', () => waiting && !s!.battle ? '' : overlay(p));
+  paint('overlay', () => waiting && !s!.battle && !(room && s!.picks?.some((x) => x.faction === me)) ? '' : overlay(p));
   paint('menu', pauseMenu);
   paint('drawer', drawer);
   if (room) {
@@ -915,7 +921,7 @@ function tellFeed(f: FactionId, html: string, ms: number, line = '') {
   while (feed.children.length > 4) feed.firstChild!.remove();
 }
 /** Online, while someone else decides: who the table is waiting for. */
-const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="wRing">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em>${askBack()}</div></div>`;
+const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="wRing">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em>${room && canUndo > 0 ? backBtn('ask') : askBack()}</div></div>`;
 
 // ---------------------------------------------------------------- cartouches and the Doom Altar
 
@@ -970,7 +976,7 @@ function boards(p: Prompt | undefined) {
   const active = p?.kind === 'action' ? p.faction : null, deciding = p && 'faction' in p && p.kind !== 'action' ? p.faction : null;
   return `<div class="bHead">${order.length > 2 ? `Turn order ${S.direction === 1 ? '↻' : '↺'}` : 'Turn order'}</div>` + order.map((f, i) => {
     const st = S.f[f], six = st.spellbooks.length === 6, free = unlimitedBattle(S, f), caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length, sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length;
-    const notes = [room ? `<span class="who">${dot(f)}${f === me ? 'You' : whoIs(f)}</span>` : '', f === deciding ? 'deciding…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
+    const notes = [room ? `<span class="who">${dot(f)}${f === me ? 'You' : whoIs(f)}</span>` : '', f === deciding ? 'deciding…' : S.picks?.some((x) => x.faction === f) ? 'choosing a Spellbook…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
     const mine = signOwner(), passed = !room && humans().length > 1;
     const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${key === 'sg' ? `data-signs="${f}"` : ''} ${tipOf(`<h4>${title}: ${n}</h4>${text.startsWith('<') ? text : `<p>${text}</p>`}`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
     const about = `<h4>${FACTIONS[f].name}</h4><p>${fmt(FACTION_TEXT[f].ability)}</p><p class="mini"><b>Spellbooks ${st.spellbooks.length}/6:</b> ${st.spellbooks.map(bookName).join(', ') || 'none yet'}</p><ul class="mini">${FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('')}</ul>`;
@@ -1593,7 +1599,10 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 /** A choice with a single answer plays itself, so Undo must go back past it. */
 const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && alike(captives(p)).length === 1;
-function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if ((!tutor || tutor.open) && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
+function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (canBack()) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
+/** What Undo does right now, or nothing when there is nothing to take back. */
+const canBack = () => (tutor && !tutor.open ? false : room ? canUndo > 0 : history.length > 0 && !(s?.battle && history.at(-1)!.lastRoll?.sequence !== s.lastRoll?.sequence)); // inside a Battle the dice stay on the table
+const backBtn = (cls = '') => (canBack() ? `<button class="undoPl ${cls}" ${on(undo)} title="${room ? 'Take back your last decision. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}">${medal('undo')}<span>Undo</span></button>` : '');
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1636,7 +1645,7 @@ function sealZone(p: Prompt | undefined): string {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
-  const back = room ? canUndo > 0 : history.length > 0, undoBtn = tutor && !tutor.open ? '' : `<button class="undoPl" title="${room ? 'Take back your last move this turn. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}" ${back ? on(undo) : 'disabled'}>${medal('undo')}<span>Undo</span></button>`;
+  const back = canBack(), undoBtn = tutor && !tutor.open ? '' : `<button class="undoPl" title="${room ? 'Take back your last decision. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}" ${back ? on(undo) : 'disabled'}>${medal('undo')}<span>Undo</span></button>`;
   let main = '', side = '';
   if (p.kind === 'nexus') main = sealButton('<b>Fight</b>', 'Space', () => send(f, { type: 'skip' }), C(f));
   else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
@@ -1660,11 +1669,20 @@ function sealZone(p: Prompt | undefined): string {
 // ---------------------------------------------------------------- overlay: decree cards, battle plates, results
 
 function decree(f: FactionId | null, title: string, body: string, inner: string, wide = false) {
-  return `<div class="decreeVeil"></div><div class="decree ${wide ? 'wide' : ''}" style="--c:${f ? C(f) : '#f0d590'};--p:${f ? P(f) : '#b89a5e'}">${f ? `<img class="who" src="./units/${patron[f]}.webp" alt=""><div class="dhd">${seal(f)}<span>${FACTIONS[f].name}</span></div>` : ''}<h2>${title}</h2>${body ? `<p class="db">${body}</p>` : ''}${inner}${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}</div>`;
+  return `<div class="decreeVeil"></div><div class="decree ${wide ? 'wide' : ''}" style="--c:${f ? C(f) : '#f0d590'};--p:${f ? P(f) : '#b89a5e'}">${f ? `<img class="who" src="./units/${patron[f]}.webp" alt=""><div class="dhd">${seal(f)}<span>${FACTIONS[f].name}</span></div>` : ''}<h2>${title}</h2>${body ? `<p class="db">${body}</p>` : ''}${inner}${backBtn('low')}${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}</div>`;
+}
+/** The Spellbooks still on offer. aside: others are playing on, so the card can be tucked away. */
+function bookChoice(f: FactionId, req: string, aside: boolean, hand: boolean) {
+  const S = s!;
+  if (aside && ui.bookAside) return `<button class="plaque bookBack" ${on(() => { ui.bookAside = false; play('book', .5); render(); })}>${medal('archive')}<span><b>Choose your Spellbook</b>before your next turn</span></button>`;
+  return decree(null, 'A Spellbook is earned', `${esc(FACTIONS[f].reqs.find((r) => r.id === req)!.text)}${aside ? '<br><b>The others play on.</b> Choose any time before your next turn.' : ''}`,
+    `<div class="books">${FACTIONS[f].spellbooks.filter((b) => !S.f[f].spellbooks.includes(b)).map((b) => `<button class="bookCard" ${on(() => pickBook(f, b))}><img src="./hud/${b}.png" alt=""><span><h3>${BOOK_TEXT[b].slice(0, BOOK_TEXT[b].indexOf(' ('))}</h3><p>${fmt(BOOK_TEXT[b])}</p></span></button>`).join('')}</div>${aside ? B('Look at the map', () => { ui.bookAside = true; play('click', .5); render(); }, 'plaque') : ''}${hand ? B('End my turn and choose while the others play', () => send(f, { type: 'endTurn' }), 'plaque') : ''}`, true);
 }
 function overlay(p: Prompt | undefined): string {
   if (!p) return '';
-  const S = s!;
+  const S = s!, mine = room && me ? S.picks?.find((x) => x.faction === me) : undefined;
+  if (mine && !S.battle) return bookChoice(me!, mine.req, true, false);
+  if (room && waitingOn(p) && !S.battle) return '';
   if (ui.gateAsk && p.kind === 'action' && !waitingOn(p)) {
     const f = p.faction, free = openGates(f), cmd = ui.gateAsk;
     if (free.length) return decree(f, free.length > 1 ? 'Empty Gates are waiting' : 'An empty Gate is waiting', `Your Cultist stands beside it. Taking a Gate is <b>free</b>, does not use your Action, and gives you 2 Power and 1 Doom every turn.`,
@@ -1674,8 +1692,7 @@ function overlay(p: Prompt | undefined): string {
   if (S.battle) return warOverlay(p);
   const f = p.faction as FactionId;
   switch (p.kind) {
-    case 'chooseSpellbook': return decree(null, 'A Spellbook is earned', `${esc(FACTIONS[f].reqs.find((r) => r.id === p.req)!.text)}`,
-      `<div class="books">${FACTIONS[f].spellbooks.filter((b) => !S.f[f].spellbooks.includes(b)).map((b) => `<button class="bookCard" ${on(() => pickBook(f, b))}><img src="./hud/${b}.png" alt=""><span><h3>${BOOK_TEXT[b].slice(0, BOOK_TEXT[b].indexOf(' ('))}</h3><p>${fmt(BOOK_TEXT[b])}</p></span></button>`).join('')}</div>`, true);
+    case 'chooseSpellbook': return bookChoice(f, p.req, false, !!room && legal(f, { type: 'endTurn' }));
     case 'direction': return decree(f, 'You are First Player', 'Choose the direction of play for this turn.', `<div class="dchoices ways">${([1, -1] as const).map((dir) => `<button class="wax" ${on(() => send(f, { type: 'direction', dir }))}><b>${dir === 1 ? '↻ Clockwise' : '↺ Counter-clockwise'}</b><span>${playOrder(dir).map((x) => `<i style="--c:${C(x)}">${seal(x)}</i>${x === f ? 'You' : FACTIONS[x].name}`).join('<em>›</em>')}</span></button>`).join('')}</div>`);
     case 'firstPlayerTie': return decree(f, 'Tie for First Player', 'You held the token: choose who goes first.', `<div class="dchoices">${p.tied.map((x) => B(FACTIONS[x].name, () => send(f, { type: 'chooseFirst', faction: x }), 'wax')).join('')}</div>`);
     case 'ritual': {
@@ -1698,10 +1715,10 @@ function overlay(p: Prompt | undefined): string {
     }
     case 'curseSuffer': {
       const c = S.curse!, us = unitsAt(c.area, f), cnt = (k: string) => us.filter((u) => ui.assign[u.id] === k).length;
-      if (!Object.keys(ui.assign).length) { const by = [...us].sort((x, y) => UNIT_DEFS[x.type].cost - UNIT_DEFS[y.type].cost); by.slice(0, p.kills).forEach((u) => { ui.assign[u.id] = 'kill'; }); by.slice(p.kills, p.kills + p.pains).forEach((u) => { ui.assign[u.id] = 'pain'; }); }
+      const tally = () => ({ kNeed: p.kills, pNeed: p.pains, k: cnt('kill'), p: cnt('pain'), cap: () => 1 as 1 | 2, n: (u: Unit, k: string) => Number(ui.assign[u.id] === k) }); placeSure(us, tally); const l = tally(), kind = lossKind(l);
       const ok = cnt('kill') === p.kills && cnt('pain') === p.pains;
-      return decree(f, 'Dread Curse of Azathoth', `${curseDice(c.dice)}Your Units in ${AREAS[c.area].name} suffer <b>${pl(p.kills, 'Kill')}</b> and <b>${pl(p.pains, 'Pain')}</b>. A suggestion is marked. Opener of the Way chooses where the Pained flee.`,
-        `<div class="wus mid curse">${us.map((u) => { const k = ui.assign[u.id] ?? ''; return `<div class="wu ${k === 'kill' ? 'killed' : k === 'pain' ? 'pained' : ''}"><span class="wart" ${tipOf(unitTip(u))}><img src="${art(u)}" alt="" decoding="sync"></span><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span><span class="lossRow">${(['kill', 'pain'] as const).filter((x) => p[x === 'kill' ? 'kills' : 'pains']).map((x) => `<button class="lossBtn ${x} ${k === x ? 'on' : ''}" ${on(() => setLoss(u, x, 1, p[x === 'kill' ? 'kills' : 'pains']))}>${medal(x)}</button>`).join('')}</span></div>`; }).join('')}</div>
+      return decree(f, 'Dread Curse of Azathoth', `${curseDice(c.dice)}Your Units in ${AREAS[c.area].name} suffer <b>${pl(p.kills, 'Kill')}</b> and <b>${pl(p.pains, 'Pain')}</b>. Opener of the Way chooses where the Pained flee.<br><b>${ok ? 'Is this right? Click a marked Unit to change it.' : kind === 'kill' ? `Click ${pl(l.kNeed - l.k, 'Unit')} to die.` : `Click ${pl(l.pNeed - l.p, 'Unit')} that must run.`}</b>`,
+        `<div class="wus mid curse">${us.map((u) => { const k = ui.assign[u.id] ?? ''; return `<div class="wu pickLoss aim-${kind} ${k === 'kill' ? 'killed' : k === 'pain' ? 'pained' : ok ? 'spared' : 'can'}"><button class="wart" ${on(() => markLoss(u, l))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt="" decoding="sync"></button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span><span class="fate ${k === 'kill' ? 'die' : k === 'pain' ? 'run' : ''}">${k === 'kill' ? 'Dies' : k === 'pain' ? 'Must run' : ok ? 'Stays' : '&nbsp;'}</span></div>`; }).join('')}</div>
         <div class="dchoices"><button class="wax" ${ok ? on(() => send(f, { type: 'suffer', kills: us.filter((u) => ui.assign[u.id] === 'kill').map((u) => u.id), pains: us.filter((u) => ui.assign[u.id] === 'pain').map((u) => u.id) })) : 'disabled'}>Confirm · ${cnt('kill')}/${p.kills} Kills, ${cnt('pain')}/${p.pains} Pains</button></div>`, true);
     }
     case 'pledge': return decree(f, 'The Thousand Forms', `${fmt(BOOK_TEXT.ThousandForms)}<br><br>Crawling Chaos rolled <b>${p.roll}</b>. ${Object.keys(S.pledges?.offers ?? {}).length ? `Offered so far: ${Object.entries(S.pledges!.offers).map(([x, n]) => `${FACTIONS[x as FactionId].name} ${n}`).join(', ')}. Still needed: <b>${p.roll - Object.values(S.pledges!.offers).reduce((a: number, b) => a + (b ?? 0), 0)}</b>.` : ''} How much Power do you give? If you cannot agree within the minute, Crawling Chaos gains ${p.roll} Power.<br><b class="clock" data-clock>1:00</b>`,
@@ -1787,20 +1804,33 @@ function lossCount(side: 'A' | 'D') {
   return { kNeed, pNeed: Math.min(r.pains, left), k: sum('kill'), p: sum('pain'), cap, n };
 }
 /** Put a Kill or a Pain on a unit; press again to take it off. */
-function setLoss(u: Unit, kind: 'kill' | 'pain', cap: number, need = 99) {
-  const cur = (ui.assign[u.id] ?? '').split(',').filter(Boolean);
-  const next = cap === 1 ? (cur[0] === kind ? [] : [kind]) : cur.length < cap ? [...cur, kind] : cur.includes(kind) && cur.every((x) => x === kind) ? [] : [kind];
-  ui.assign[u.id] = next.sort().join(','); ui.err = '';
-  // one result too many of this kind: it moves here from another Unit instead of asking you to clear that one first
-  const count = () => Object.values(ui.assign).join(',').split(',').filter((x) => x === kind).length;
-  for (const id of Object.keys(ui.assign)) if (id !== u.id && count() > need) { const have = ui.assign[id].split(','), i = have.indexOf(kind); if (i >= 0) { have.splice(i, 1); ui.assign[id] = have.join(','); } }
-  play('click', 0.6); render();
+/** Give a Unit the result that is still missing, or clear it if it has its share. */
+function markLoss(u: Unit, l: { kNeed: number; pNeed: number; k: number; p: number; cap: (u: Unit) => number; n: (u: Unit, k: string) => number }) {
+  const have = l.n(u, 'kill') + l.n(u, 'pain'), kind = lossKind(l);
+  if (have >= l.cap(u) || (have && l.n(u, kind) === 0)) { ui.assign[u.id] = ''; for (const id of ui.sure) ui.assign[id] = ''; ui.sure.clear(); ui.loss = ''; ui.err = ''; play('click', 0.5); return render(); }
+  if ((kind === 'kill' ? l.k : l.p) >= (kind === 'kill' ? l.kNeed : l.pNeed)) { ui.err = `Every ${kind === 'kill' ? 'Kill' : 'Pain'} is placed. Click a marked Unit to clear it first.`; play('error', .6); return render(); }
+  ui.assign[u.id] = [...(ui.assign[u.id] ?? '').split(',').filter(Boolean), kind].sort().join(','); ui.err = ''; ui.loss = ''; play(kind === 'kill' ? 'stab' : 'click', kind === 'kill' ? .35 : .6); render();
+}
+const lossKind = (l: { kNeed: number; k: number; pNeed: number }): 'kill' | 'pain' => ui.loss || (l.k < l.kNeed || !l.pNeed ? 'kill' : 'pain');
+/** Results with only one place left to go are placed by themselves: everybody dies, or everybody left has to run. */
+function placeSure(us: Unit[], count: () => ReturnType<typeof lossCount>) {
+  let l = count(); const free = (u: Unit) => l.cap(u) - l.n(u, 'kill') - l.n(u, 'pain'), add = (u: Unit, kind: string) => { ui.assign[u.id] = [...(ui.assign[u.id] ?? '').split(',').filter(Boolean), kind].sort().join(','); ui.sure.add(u.id); };
+  if (!l.k && !l.p && l.kNeed && l.kNeed >= us.reduce((a, u) => a + l.cap(u), 0)) for (const u of us) while (free(u) > 0) { add(u, 'kill'); l = count(); }
+  if (l.k < l.kNeed || l.p) return; const open = us.filter((u) => free(u) > 0), room_ = open.reduce((a, u) => a + free(u), 0);
+  if (room_ && l.pNeed >= room_) for (const u of open) while (free(u) > 0) { add(u, 'pain'); l = count(); }
+}
+/** "2 Acolytes and a Ghoul" */
+function nameAll(us: Unit[]) {
+  const n = new Map<string, number>(); for (const u of us) { const x = UNIT_DEFS[u.type].name.replace(' Cultist', ''); n.set(x, (n.get(x) ?? 0) + 1); }
+  const parts = [...n].map(([x, k]) => (k > 1 ? pl(k, x) : x)); return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
 }
 /** Who the next click on an Area sends: the Units picked by hand, or everyone who has nowhere to go yet. */
 const runners = (p: { side: 'A' | 'D' }) => { const all = painedNow(p.side), hand = all.filter((id) => ui.picked.has(id)); return hand.length ? hand : all.filter((id) => !ui.retreat[id]); };
 function fleeTo(side: 'A' | 'D', a: AreaId) {
   const some = runners({ side });
-  for (const id of some.length ? some : painedNow(side)) ui.retreat[id] = a;
+  const all = painedNow(side), spots = new Set(all.map((id) => ui.retreat[id]));
+  if (!some.length && spots.size > 1) { ui.err = 'Click the Unit you want to send somewhere else first.'; play('error', .6); return render(); } // never move a split group by accident
+  ui.err = ''; for (const id of some.length ? some : all) ui.retreat[id] = a;
   ui.picked.clear(); play('click', 0.6); render();
 }
 
@@ -1814,10 +1844,9 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
     let click = '', cls = '', tag = '', foot = '';
     if (assigning) {
       const nk = assigning.n(u, 'kill'), np = assigning.n(u, 'pain'), cap = assigning.cap(u);
-      cls = nk >= cap ? 'killed' : nk || np ? 'pained' : '';
-      const mark = (kind: 'kill' | 'pain', n: number, label: string) => `<button class="lossBtn ${kind} ${n ? 'on' : ''}" ${on(() => setLoss(u, kind, cap, kind === 'kill' ? assigning.kNeed : assigning.pNeed))} title="${label}">${medal(kind)}<em>${kind === 'kill' ? 'Kill' : 'Pain'}</em>${n > 1 ? `<b>${n}</b>` : ''}</button>`;
-      const b2 = b!.results[k]!;
-      foot = `<span class="lossRow">${b2.kills ? mark('kill', nk, 'Kill this Unit') : ''}${b2.pains ? mark('pain', np, 'Pain: this Unit retreats') : ''}</span>`;
+      const doomed = nk >= cap, full = assigning.k === assigning.kNeed && assigning.p === assigning.pNeed;
+      cls = `pickLoss ${doomed ? 'killed' : nk || np ? 'pained' : full ? 'spared' : 'can'} aim-${lossKind(assigning)}`; click = on(() => markLoss(u, assigning));
+      foot = `<span class="fate ${doomed ? 'die' : nk || np ? 'run' : ''}">${doomed ? 'Dies' : nk || np ? cap > 1 && nk + np < cap ? 'Hurt' : 'Must run' : full ? 'Stays' : '&nbsp;'}</span>`;
     } else if (live && p) {
       const mine = f === act;
       let can = false, max = 99;
@@ -1834,7 +1863,7 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
       const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat', 'howl', 'berserk'].includes(p.kind);
       if (can) { click = on(() => toggle(u.id, max)); cls = ui.picked.has(u.id) ? 'picked' : 'can'; } else if (choosing) cls = 'dim';
     }
-    if (fleeing.includes(u.id)) { tag = ui.retreat[u.id] ? `<span class="to">${AREAS[ui.retreat[u.id]].name}</span>` : '<span class="to ask">must run</span>'; cls = runners(p as Extract<Prompt, { kind: 'retreat' }>).includes(u.id) ? 'picked runs' : 'can runs'; }
+    if (fleeing.includes(u.id)) { const on_ = runners(p as Extract<Prompt, { kind: 'retreat' }>).includes(u.id); tag = `<span class="fate ${on_ ? 'run' : 'gone'}">${on_ ? ui.retreat[u.id] ? 'Send where?' : 'Must run' : ui.retreat[u.id] ? `→ ${AREAS[ui.retreat[u.id]].name}` : 'Waits'}</span>`; cls = on_ ? 'picked runs' : ui.retreat[u.id] ? 'runs sent' : 'can runs'; }
     return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt="" decoding="sync">${S.gates.some((g) => g.controller === u.id) ? '<i class="onGate" title="Controls the Gate here"></i>' : ''}</button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
   }).join('');
   const dice = roll ? (k === 'A' ? roll.attack : roll.defense) : null;
@@ -1853,7 +1882,7 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
 function warBar(p: Prompt, w: War): string {
   const S = s!, b = S.battle!, f = p.faction as FactionId, enemy = f === b.attacker ? b.defender : b.attacker;
   const go = (label: string, cmd: Command | null) => { const ok = cmd && legal(f, cmd); return `<button id="sealBtn" class="wax ${ok ? 'lit' : ''}" ${ok ? on(() => send(f, cmd!)) : 'disabled'}>${label}</button>`; };
-  const bar = (title: string, text: string, buttons: string, extra = '') => `<footer style="--c:${C(f)};--p:${P(f)}">${seal(f)}<div class="say"><b>${title}</b><p>${text}</p>${extra}</div><div class="acts">${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}${buttons}</div></footer>`;
+  const bar = (title: string, text: string, buttons: string, extra = '') => `<footer style="--c:${C(f)};--p:${P(f)}">${seal(f)}<div class="say"><b>${title}</b><p>${text}</p>${extra}</div><div class="acts">${ui.err ? `<p class="err">${esc(ui.err)}</p>` : ''}${backBtn('inBar')}${buttons}</div></footer>`;
   const ids = [...ui.picked], fName = FACTIONS[f].name;
   switch (p.kind) {
     case 'preBattle': {
@@ -1887,9 +1916,13 @@ function warBar(p: Prompt, w: War): string {
       const owner = p.side === 'A' ? b.attacker : b.defender, l = lossCount(p.side);
       const results: Record<string, ('kill' | 'pain')[]> = {};
       for (const [k, v] of Object.entries(ui.assign)) if (v) results[k] = v.split(',') as ('kill' | 'pain')[];
-      const tally = (kind: string, n: number, need: number, w1: string) => need || n ? `<span class="need ${n === need ? 'ok' : 'bad'}">${medal(kind)}<b>${n}/${need}</b> ${w1}</span>` : '';
-      return bar(owner === f ? `${fName}: choose your losses` : `${fName}: choose the losses of ${FACTIONS[owner].name} (Vengeance)`, 'A suggestion is marked. Press <b>Kill</b> or <b>Pain</b> under a Unit to give it that result instead. Killed Units die, Pained Units retreat.',
-        tally('kill', l.k, l.kNeed, 'Kills') + tally('pain', l.p, l.pNeed, 'Pains') + go('Confirm losses', { type: 'assign', results }));
+      const us = inBattle(owner), done = l.k === l.kNeed && l.p === l.pNeed, now = lossKind(l), of = (k: string) => us.filter((u) => (k === 'kill' ? l.n(u, 'kill') >= l.cap(u) : l.n(u, 'kill') < l.cap(u) && l.n(u, 'kill') + l.n(u, 'pain') > 0));
+      const step = (kind: 'kill' | 'pain', n: number, need: number) => need ? `<button class="lossStep ${kind} ${done || now !== kind ? '' : 'now'} ${n === need ? 'ok' : ''}" ${on(() => { ui.loss = kind; ui.err = ''; play('click', .5); render(); })}>${medal(kind)}<span><b>${n} of ${need}</b>${kind === 'kill' ? 'must die' : 'must run'}</span></button>` : '';
+      const dead = of('kill'), hurt = of('pain'), gate = [...dead, ...hurt].some((u) => S.gates.some((g) => g.controller === u.id)), left = now === 'kill' ? l.kNeed - l.k : l.pNeed - l.p, whose = owner === f ? '' : ` of ${FACTIONS[owner].name} (Vengeance)`;
+      return bar(done ? `Is this right?` : now === 'kill' ? `Click ${left === 1 ? 'the Unit that dies' : `${left} Units to die`}${whose}` : `Click ${left === 1 ? 'the Unit that must run' : `${left} Units that must run`}${whose}`,
+        done ? [dead.length ? `<b class="fDie">Dies:</b> ${nameAll(dead)}.` : '', hurt.length ? `<b class="fRun">Must run:</b> ${nameAll(hurt)}.` : '', dead.length || hurt.length ? '' : 'Nobody is hurt.', gate ? `<b class="fDie">Your Gate loses its keeper.</b>` : ''].filter(Boolean).join(' ') + (dead.length || hurt.length ? ' <span class="muted">Click a marked Unit to change it.</span>' : '')
+          : now === 'kill' ? 'A Kill removes a Unit from the map. Click it again to change your mind.' : 'A Pain leaves it alive, but it has to leave this Area. Click it again to change your mind.',
+        step('kill', l.k, l.kNeed) + step('pain', l.p, l.pNeed) + (done ? '' : B('Choose for me', () => { const r = b.results[p.side]!; ui.sure.clear(); ui.loss = ''; ui.assign = autoAssign(owner, r.kills, r.pains); play('click', .6); render(); }, 'wax ghost')) + go('Confirm losses', done ? { type: 'assign', results } : null));
     }
     case 'necrophagy': {
       const ghouls = mapUnits(f).filter((u) => u.type === 'Ghoul' && (u.loc !== b.area || ![b.attacker, b.defender].includes(f) || b.exempt.includes(u.id)));
@@ -1901,15 +1934,15 @@ function warBar(p: Prompt, w: War): string {
     case 'retreatOrder': return bar(`${fName}: who retreats first?`, fmt(BOOK_TEXT.Madness), B(FACTIONS[b.attacker].name, () => send(f, { type: 'retreatOrder', first: 'A' }), 'wax') + B(FACTIONS[b.defender].name, () => send(f, { type: 'retreatOrder', first: 'D' }), 'wax'));
     case 'retreat': {
       const owner = p.side === 'A' ? b.attacker : b.defender, foe = p.side === 'A' ? b.defender : b.attacker, all = painedNow(p.side), now = runners(p), free = retreatDests(p.side), placed = all.filter((id) => ui.retreat[id]).length;
-      const who = now.length === 1 ? `the ${UNIT_DEFS[S.units[now[0]].type].name.replace(' Cultist', '')}` : now.length === all.length ? `all ${all.length} Units` : `these ${now.length} Units`;
-      const step = now.length ? `<b>Click an Area below to send ${who} there.</b>${all.length > 1 && !ui.picked.size ? ' To split them up, click one Unit above first.' : ''}` : '<b>Everyone has somewhere to run.</b> Confirm, or click a Unit to change its Area.';
+      const who = nameAll(now.map((id) => S.units[id])), done = placed === all.length && !now.length, by = [...new Set(all.map((id) => ui.retreat[id]))].filter(Boolean);
+      const step = done ? by.map((d) => `<b class="fRun">${AREAS[d].name}:</b> ${nameAll(all.filter((id) => ui.retreat[id] === d).map((id) => S.units[id]))}.`).join(' ') + ' <span class="muted">Click a Unit to send it somewhere else.</span>' : all.length > 1 && !ui.picked.size ? 'Click one Unit above first if they should split up.' : 'Pick one of the bright Areas.';
       const spot = (d: AreaId) => {
         const ok = free.includes(d), here = all.filter((id) => ui.retreat[id] === d), g = S.gates.find((x) => x.area === d), mates = unitsAt(d, owner).length;
-        const note = ok ? [mates ? `${mates} of ${owner === f ? 'yours' : 'theirs'} here` : '', g ? (g.controller ? `${S.units[g.controller].faction === owner ? 'own' : FACTIONS[S.units[g.controller].faction].name} Gate` : 'empty Gate') : ''].filter(Boolean).join(' · ') || 'nobody here' : `${FACTIONS[foe].name} is here`;
+        const note = ok ? [now.length && here.length < all.length ? `send ${now.length === 1 ? 'it' : now.length === 2 ? 'both' : `all ${now.length}`} here` : '', mates ? `${mates} of ${owner === f ? 'yours' : 'theirs'} here` : '', g ? (g.controller ? `${S.units[g.controller].faction === owner ? 'own' : FACTIONS[S.units[g.controller].faction].name} Gate` : 'empty Gate') : ''].filter(Boolean).join(' · ') || 'nobody here' : `${FACTIONS[foe].name} is here`;
         return `<button class="${ok ? '' : 'no'} ${here.length ? 'on' : ''}" ${ok ? on(() => fleeTo(p.side, d)) : 'disabled'}><b>${AREAS[d].name}</b><small>${note}</small><span>${here.map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></button>`;
       };
-      return bar(`${fName}: ${owner === f ? 'your Units in Pain must run' : `choose where ${FACTIONS[owner].name} runs (Madness)`}`, step,
-        `<span class="need ${placed === all.length ? 'ok' : 'bad'}">${medal('pain')}<b>${placed}/${all.length}</b> placed</span>${go('Confirm retreat', { type: 'retreat', dest: { ...ui.retreat } })}`,
+      return bar(done ? 'Is this right?' : `Where ${now.length === 1 ? 'does' : 'do'} ${who} run?${owner === f ? '' : ` (${FACTIONS[owner].name}, by your Madness)`}`, step,
+        `<span class="need ${placed === all.length ? 'ok' : 'bad'}">${medal('pain')}<b>${placed}/${all.length}</b> placed</span>${go('Confirm retreat', done ? { type: 'retreat', dest: { ...ui.retreat } } : null)}`,
         `<div class="dests runTo">${[...M(S).adj[b.area]].sort((x, y) => Number(free.includes(y)) - Number(free.includes(x))).map(spot).join('')}</div>`);
     }
     case 'demand': return bar(`${fName}: Tsathoggua demands a sacrifice`, fmt(BOOK_TEXT.DemandSacrifice), B(`${glyph('sign')} Sleeper gains an Elder Sign`, () => send(f, { type: 'demand', choice: 'elder' }), 'wax') + B(`${medal('pain')} Our Kills count as Pains`, () => send(f, { type: 'demand', choice: 'mercy' }), 'wax'));
@@ -1920,8 +1953,9 @@ function warBar(p: Prompt, w: War): string {
     case 'berserk': return bar(`${fName}: Berserkergang`, `Gnoph-Keh fell in rage: eliminate ${pl(p.count, 'Monster')} or Cultist${p.count > 1 ? 's' : ''} of yours, from anywhere on the map.`, go(`Eliminate ${ids.length}/${p.count}`, { type: 'berserk', units: ids }),
       `<div class="wus tiny">${mapUnits(f).filter((u) => !isGoo(u) && u.loc !== b.area).map((u) => `<div class="wu ${ui.picked.has(u.id) ? 'picked' : 'can'}"><button class="wart" ${on(() => toggle(u.id, p.count))}><img src="${art(u)}" alt="" decoding="sync"></button><span class="wn">${AREAS[u.loc as AreaId].name}</span></div>`).join('')}</div>`);
     case 'promote': {
-      const into: Partial<Record<UnitType, string>> = { Acolyte: 'Mutant', Mutant: 'Abomination', Abomination: 'Spawn of Yog-Sothoth', SpawnOfYog: 'Mutants' };
-      return bar(`${fName}: promote your survivors`, fmt(BOOK_TEXT.MillionFavoredOnes), go('Done', { type: 'promote', unit: null }),
+      const into: Partial<Record<UnitType, string>> = { Acolyte: 'Mutant', Mutant: 'Abomination', Abomination: 'Spawn of Yog-Sothoth', SpawnOfYog: pl(Object.values(S.units).filter((u) => u.type === 'Mutant' && u.loc === 'pool').length, 'Mutant') };
+      const muts = Object.values(S.units).filter((u) => u.type === 'Mutant' && u.loc === 'pool').length, list = promotable(S), clash = list.some((u) => u.type === 'SpawnOfYog') && list.some((u) => u.type === 'Acolyte');
+      return bar(`${fName}: promote your survivors`, `<b>${pl(muts, 'Mutant')} left in your Pool.</b>${clash ? ' A Spawn of Yog-Sothoth turns into all of them at once. An Acolyte uses up one, so promote the Spawn first if you want them all.' : ' Click a Unit to promote it, or press Done.'}`, go('Done', { type: 'promote', unit: null }),
         `<div class="wus tiny promo">${promotable(S).map((u) => `<div class="wu can"><button class="wart" ${on(() => send(f, { type: 'promote', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt="" decoding="sync"></button><span class="wn">to ${into[u.type]}</span></div>`).join('')}</div>`);
     }
     case 'cannibalism': return bar(`${fName}: Cannibalism`, fmt(BOOK_TEXT.Cannibalism), (['Wendigo', 'Acolyte'] as const).filter((t) => legal(f, { type: 'cannibalism', unit: t })).map((t) => B(`<img class="pcw" src="./units/${face(f, t)}.webp" alt="">${UNIT_DEFS[t].name}`, () => send(f, { type: 'cannibalism', unit: t }), 'wax')).join('') + B('Neither', () => send(f, { type: 'cannibalism', unit: null }), 'wax ghost'));
@@ -1933,13 +1967,13 @@ function warBar(p: Prompt, w: War): string {
 function warTable(p: Prompt | null, w: War, roll: Roll | null, waiting: FactionId | null = null) {
   const step = warStep(p), live = !!p && !waiting;
   const bar = !p ? `<footer class="quiet"><p>1 to 3 Miss · 4 or 5 Pain · 6 Kill</p></footer>`
-    : waiting ? `<footer style="--c:${C(waiting)};--p:${P(waiting)}">${seal(waiting)}<div class="say"><b>Waiting for ${FACTIONS[waiting].name}</b><p>${WAR_STEPS[step]}</p></div></footer>` : warBar(p, w);
+    : waiting ? `<footer style="--c:${C(waiting)};--p:${P(waiting)}">${seal(waiting)}<div class="say"><b>Waiting for ${FACTIONS[waiting].name}</b><p>${WAR_STEPS[step]}</p></div>${backBtn('inBar')}</footer>` : warBar(p, w);
   return `<div class="war"><div class="warTop"><h2>Battle for ${AREAS[w.area].name}</h2><ol>${WAR_STEPS.map((x, i) => `<li class="${i === step ? 'now' : i < step ? 'done' : ''}">${x}</li>`).join('')}</ol></div>
     <div class="warRow">${warSide(p, w, 'A', roll, live)}<div class="vs">${medal('battle')}</div>${warSide(p, w, 'D', roll, live)}</div>${bar}</div>`;
 }
 function warOverlay(p: Prompt) {
   const S = s!, b = S.battle!, waiting = waitingOn(p);
-  if (!waiting && p.kind === 'assign' && !Object.keys(ui.assign).length) { const owner = p.side === 'A' ? b.attacker : b.defender, r = b.results[p.side]!; ui.assign = autoAssign(owner, r.kills, r.pains); }
+  if (!waiting && p.kind === 'assign') placeSure(inBattle(p.side === 'A' ? b.attacker : b.defender), () => lossCount(p.side));
   if (p.kind === 'retreat' && retreatDests(p.side).length === 1) for (const id of painedNow(p.side)) ui.retreat[id] ??= retreatDests(p.side)[0];
   const roll = b.rolls.A || b.rolls.D ? S.lastRoll ?? null : null;
   return warTable(p, { S, area: b.area, A: b.attacker, D: b.defender, exempt: b.exempt }, roll, waiting);

@@ -840,6 +840,21 @@ export class BoardScene {
   get hoverArea() { return this.hovered; }
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
+  /** Units that are worth a generous click: set by the game. */
+  eager: ((id: string) => boolean) | null = null;
+  /** The Unit nearest the pointer, counting a band around each model as part of it. A miss by a few pixels is still meant for the Unit, not for the land behind it. */
+  private near(x: number, y: number): { id: string; area: AreaId } | null {
+    const r = this.renderer.domElement.getBoundingClientRect(), a = new THREE.Vector3(), b = new THREE.Vector3(); let best = 1, found: { id: string; area: AreaId } | null = null;
+    const px = (v: THREE.Vector3) => { v.project(this.camera); v.x = ((v.x + 1) / 2) * r.width + r.left; v.y = ((1 - v.y) / 2) * r.height + r.top; };
+    for (const [id, f] of this.figs) {
+      if (f.dying || !this.kinds.has(id) || !this.eager?.(id)) continue;
+      const tall = height[this.kinds.get(id)!] * f.size; a.copy(f.obj.position); b.copy(a).setY(a.y + tall * .85); px(a); px(b); if (a.z > 1) continue;
+      const long = Math.hypot(b.x - a.x, b.y - a.y) || 1, k = THREE.MathUtils.clamp(((x - a.x) * (b.x - a.x) + (y - a.y) * (b.y - a.y)) / (long * long), 0, 1), d = Math.hypot(x - a.x - (b.x - a.x) * k, y - a.y - (b.y - a.y) * k) / Math.max(20, long * .34 + 9);
+      if (d < best) { best = d; found = { id, area: f.area as AreaId }; }
+    }
+    return found;
+  }
+
   private pointer(e: PointerEvent, click: boolean) {
     if (this.rite || this.cata) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -865,6 +880,7 @@ export class BoardScene {
     });
     let unit: string | null = null;
     if (hit) { let o: THREE.Object3D | null = hit.object; while (o && !o.userData.area) o = o.parent; area = (o?.userData.area as AreaId) ?? null; unit = (o?.userData.id as string) ?? null; }
+    if (!unit || !this.eager?.(unit)) { const n = this.near(e.clientX, e.clientY); if (n) { unit = n.id; area = n.area; } }
     if (click && unit && this.onUnit?.(unit)) return;
     this.hoverUnit = unit;
     if (!area && this.board && this.mapId) {
@@ -929,7 +945,7 @@ export class BoardScene {
       } else {
         o.position.lerp(this.footing(f),Math.min(1,dt*(this.rite?5:12)));
       }
-      const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
+      const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.16 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
       if (f.hop !== undefined) {
         const was = f.hop, k = (f.hop += dt) / .42;
@@ -947,7 +963,7 @@ export class BoardScene {
         o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * (f.flight ? 11 : 5));
       } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
-      const want = FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
+      const want = FIG * f.size * (this.hoverUnit === id ? 1.12 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     // every selected Unit stands in a turning gold ring of its own; an Area is only ever outlined

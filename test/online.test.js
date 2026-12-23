@@ -25,7 +25,7 @@ it('separates seat authority and resumes a redacted game',async()=>{
  expect(first.room).toMatch(/^[A-HJ-NP-Z2-9]{6}$/); expect(first.names).toEqual({GC:'Ann'});
  expect((await ask(c,'poll',{revision:-1})).state).toBeUndefined();
  const start=payload(db).state, rev=(await ask(a,'poll',{revision:-1})).revision;
- expect(start.opts).toEqual({highPriests:false,duel:true,manual:true});
+ expect(start.opts).toEqual({highPriests:false,duel:true,manual:true,openPicks:true});
  const u=start.units['GC-Acolyte-2'], march={type:'move',moves:[{unit:u.id,to:MAPS[start.map].adj[u.loc][0]}]};
  expect((await ask(b,'play',{cmd:march})).ok).toBe(false);
  expect((await ask(c,'play',{cmd:march})).status).toBe(403);
@@ -130,4 +130,33 @@ it('a bot that is up next hands the turn back at once',async()=>{
  if(s.queue[0].kind==='direction') s=(await ask(a,'play',{cmd:{type:'direction',dir:1}})).state;
  const power=s.f.GC.power; await ask(a,'play',{cmd:{type:'summon',unit:'DeepOne',area:'SouthPacific'}}); await ask(a,'play',{cmd:{type:'endTurn'}});
  const back=await ask(a,'ask'); expect(back.ok).toBe(true); expect(back.state.queue[0].faction).toBe('GC'); expect(back.state.f.GC.power).toBe(power);
+});
+/** Two armies side by side, with Great Cthulhu to act and the dice known. */
+async function war(dice){
+ const t=await open(['GC','CC']), d=payload(t.db), s=d.state, at='SouthPacific', bring=(f,type,n)=>Object.values(s.units).filter(u=>u.faction===f&&u.type===type).slice(0,n).forEach(u=>{u.loc=at});
+ bring('GC','Shoggoth',1); bring('CC','FlyingPolyp',2); s.phase='action'; s.current='GC'; s.queue=[{kind:'action',faction:'GC'}]; s.f.GC.power=9; s.diceQueue=dice; d.back=[];
+ t.db.sql.prepare('UPDATE tables_v1 SET payload=?').run(JSON.stringify(d)); return {...t,at};
+}
+it('takes back steps inside a Battle, but never the dice',async()=>{
+ const {db,ask,at}=await war([5,5,5,5]);
+ const start=await ask(a,'play',{cmd:{type:'battle',area:at,enemy:'CC'}}); expect(start.ok).toBe(true); expect(start.undo).toBe(0); // the dice are down
+ let s=payload(db).state; const p=activePrompt(s); expect(p.kind).toBe('assign');
+ const who=f=>f==='GC'?a:b, own=(f,n)=>Object.fromEntries(Object.values(payload(db).state.units).filter(u=>u.faction===f&&u.loc===at).slice(0,n).map(u=>[u.id,['pain']]));
+ const n=k=>payload(db).state.battle.results[k].pains, first=p.faction, second=first==='GC'?'CC':'GC';
+ const one=await ask(who(first),'play',{cmd:{type:'assign',results:own(first,n(p.side))}}); expect(one.ok).toBe(true); expect(one.undo).toBe(1);
+ expect((await ask(who(second),'undo')).ok).toBe(false);
+ const back=await ask(who(first),'undo'); expect(back.ok).toBe(true); expect(activePrompt(back.state)).toMatchObject({kind:'assign',faction:first}); expect(back.state.battle.rolls.A).toEqual(start.state.battle.rolls.A); expect(back.undo).toBe(0);
+ await ask(who(first),'play',{cmd:{type:'assign',results:own(first,n(p.side))}});
+ const q=activePrompt(payload(db).state), two=await ask(who(second),'play',{cmd:{type:'assign',results:own(second,n(q.side))}}); expect(two.ok).toBe(true);
+ expect((await ask(who(first),'undo')).ok).toBe(false); // the other side has answered
+});
+it('lets the others play on while someone chooses a Spellbook, and the choice does not disturb them',async()=>{
+ const {db,ask}=await open(['GC','CC','BG']), d=payload(db); let s=d.state; s.phase='action'; s.current='GC'; s.queue=[{kind:'action',faction:'GC'}]; s.f.GC.power=9; s.events.push({faction:'CC',req:'CC_Capture'}); s.f.CC.reqsMet=['CC_Pay4'];
+ db.sql.prepare('UPDATE tables_v1 SET payload=?').run(JSON.stringify(d));
+ const deep={cmd:{type:'summon',unit:'DeepOne',area:'SouthPacific'}}, one=await ask(a,'play',deep); expect(one.state.picks).toHaveLength(1); expect(one.waiting).toBe('GC'); expect(one.undo).toBe(1);
+ const took=await ask(b,'play',{cmd:{type:'chooseSpellbook',spellbook:'Madness'}}); expect(took.ok).toBe(true); expect(took.event.pick).toBe(true); expect(took.undo).toBe(1);
+ const again=await ask(b,'undo'); expect(again.state.f.CC.spellbooks).toEqual([]); expect(again.state.picks).toHaveLength(1);
+ const last=await ask(b,'play',{cmd:{type:'chooseSpellbook',spellbook:'Abduct'}});
+ const end=await ask(a,'play',{revision:one.revision,cmd:{type:'endTurn'}}); expect(end.ok).toBe(true); expect(end.state.f.CC.spellbooks).toEqual(['Abduct']); // sent before the choice arrived
+ expect(last.ok).toBe(true); expect((await ask(b,'undo')).ok).toBe(false);
 });

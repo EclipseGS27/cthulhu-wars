@@ -54,7 +54,7 @@ export interface BattleState {
 
 export type Prompt =
   | { kind: 'action'; faction: FactionId }
-  | { kind: 'chooseSpellbook'; faction: FactionId; req: ReqId }
+  | { kind: 'chooseSpellbook'; faction: FactionId; req: ReqId; due?: boolean } // due: it was set aside before and can wait no longer
   | { kind: 'firstPlayerTie'; faction: FactionId; tied: FactionId[] }
   | { kind: 'direction'; faction: FactionId }
   | { kind: 'ritual'; faction: FactionId }
@@ -93,7 +93,7 @@ export type Prompt =
   | { kind: 'gameOver'; faction: null };
 
 /** Optional rules chosen at the start. */
-export interface Options { highPriests?: boolean; duel?: boolean; manual?: boolean } // duel: the rulebook's Two-Player Rules; manual: a turn ends only when its player says so
+export interface Options { highPriests?: boolean; duel?: boolean; manual?: boolean; openPicks?: boolean } // duel: the rulebook's Two-Player Rules; manual: a turn ends only when its player says so; openPicks: others may play on while someone chooses a Spellbook
 
 export interface GameState {
   opts?: Options;
@@ -134,6 +134,7 @@ export interface GameState {
   deciding?: boolean; // Power is settled, the First Player is not
   ending?: boolean; // the game is over once the last Spellbook has been picked
   queue: Prompt[];
+  picks?: { faction: FactionId; req: ReqId }[]; // Spellbooks earned but not chosen yet, while others play on
   doomRitualQueue: FactionId[];
   doomSpecialsDone: boolean;
   events: { faction: FactionId; req: ReqId }[];
