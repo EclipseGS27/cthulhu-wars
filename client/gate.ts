@@ -4,12 +4,12 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { noise } from './vfx';
 
-const hash = (x: number, y = 0) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
+export const hash = (x: number, y = 0) => { const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return n - Math.floor(n); };
 const bump = (x: number, y: number, z: number) => Math.sin(x * 7.1 + 1.7 * Math.sin(y * 5.3 + z * 3.1)) * Math.sin(z * 6.3 + 1.3 * Math.sin(x * 4.7 - y * 6.1)) * .6 + Math.sin(x * 17 + z * 13 + y * 9) * Math.sin(y * 19 - x * 11) * .4;
 const STONES = 13, WELL = .6;
 
 /** A stone with worn corners. `place` puts a point of the cube (-1 to 1 each way) where it belongs. */
-function stone(nx: number, ny: number, nz: number, worn: number, rough: number, seed: number, place: (x: number, y: number, z: number) => THREE.Vector3) {
+export function stone(nx: number, ny: number, nz: number, worn: number, rough: number, seed: number, place: (x: number, y: number, z: number) => THREE.Vector3) {
   let g: THREE.BufferGeometry = new THREE.BoxGeometry(2, 2, 2, nx, ny, nz); g.deleteAttribute('uv'); g.deleteAttribute('normal'); g = mergeVertices(g, 1e-4);
   const p = g.attributes.position, shade = new Float32Array(p.count), q = new THREE.Vector3(), inner = new THREE.Vector3(), lim = 1 - worn, tight = (v: number) => Math.sign(v) * Math.abs(v) ** .62; // more points near the corners
   for (let i = 0; i < p.count; i++) {
@@ -36,22 +36,24 @@ const SHARED = `uniform vec3 tint; uniform float time; uniform sampler2D grain;`
 /** The signs cut into the kerb, one to a stone. */
 const SIGNS = `float h1(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1)))*43758.5); }
   float sign_(vec2 p, vec2 id){ float d = 9.; for (int i = 0; i < 4; i++) { float q = float(i)*7.; vec2 A = vec2(floor(h1(id + q)*3.), floor(h1(id + q + 1.)*3.))*.5, B = vec2(floor(h1(id + q + 2.)*3.), floor(h1(id + q + 3.)*3.))*.5; if (distance(A, B) < .1) B = vec2(A.y, 1. - A.x); vec2 pa = p - A, ba = B - A; d = min(d, length(pa - ba*clamp(dot(pa, ba)/max(dot(ba, ba), .001), 0., 1.))); } return d; }`;
-function rock(u: Record<string, THREE.IUniform>) {
-  const m = new THREE.MeshStandardMaterial({ color: '#7d7a74', roughness: .82, metalness: 0 });
+const KERB = `cutAt_()`;
+/** Weathered stone that may carry a glowing cut: `cut` is the distance to it, below .1 inside. */
+export function rock(u: Record<string, THREE.IUniform>, o = { key: 'gate-rock', color: '#7d7a74', helper: '', cut: KERB }) {
+  const m = new THREE.MeshStandardMaterial({ color: o.color, roughness: .82, metalness: 0 });
   m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade; varying float vShade; varying vec3 vAt, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvShade = shade; vAt = position; vUp = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vShade; varying vec3 vAt, vUp; ${SHARED} ${SIGNS}
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vShade; varying vec3 vAt, vUp; ${SHARED} ${SIGNS} ${o.helper}
         vec4 rough3(vec3 p, vec3 n){ vec3 w = pow(abs(n), vec3(4.)); w /= w.x + w.y + w.z; return texture2D(grain, p.yz)*w.x + texture2D(grain, p.xz)*w.y + texture2D(grain, p.xy)*w.z; }
-        float cutAt(){ float r = length(vAt.xz), a = atan(vAt.z, vAt.x)/6.28318*${STONES}.; vec2 id = vec2(floor(a + .5), seed), p = vec2((a - floor(a + .5))*.36*r/.7 + .06, (r - .645)*1.) / .12; return vUp.y < .4 || r > .8 || vAt.y > .2 ? .6 : sign_(p, id); }`.replace('uniform vec3 tint;', 'uniform vec3 tint; uniform float seed;'))
+        float cutAt_(){ float r = length(vAt.xz), a = atan(vAt.z, vAt.x)/6.28318*${STONES}.; vec2 id = vec2(floor(a + .5), seed), p = vec2((a - floor(a + .5))*.36*r/.7 + .06, (r - .645)*1.) / .12; return vUp.y < .4 || r > .8 || vAt.y > .2 ? .6 : sign_(p, id); }`.replace('uniform vec3 tint;', 'uniform vec3 tint; uniform float seed;'))
       .replace('#include <color_fragment>', `#include <color_fragment>
-        vec4 g0 = rough3(vAt*.9 + seed, vUp), g1 = rough3(vAt*2.7 - seed, vUp); float crackle = smoothstep(.07, .0, abs(g0.b - .52))*smoothstep(.35, .7, g1.r), ao = vShade*vShade*(.55 + .45*smoothstep(-.02, .1, vAt.y)); float cutD = cutAt(), px = min(fwidth(cutD), .05) + .001, cut = smoothstep(.1 + px, .1 - px, cutD), lip = smoothstep(.2, .1, cutD)*(1. - cut);
+        vec4 g0 = rough3(vAt*.9 + seed, vUp), g1 = rough3(vAt*2.7 - seed, vUp); float crackle = smoothstep(.07, .0, abs(g0.b - .52))*smoothstep(.35, .7, g1.r), ao = vShade*vShade*(.55 + .45*smoothstep(-.02, .1, vAt.y)); float cutD = ${o.cut}, px = min(fwidth(cutD), .05) + .001, cut = smoothstep(.1 + px, .1 - px, cutD), lip = smoothstep(.2, .1, cutD)*(1. - cut);
         diffuseColor.rgb *= mix(vec3(.62, .66, .7), vec3(1.18, 1.1, .98), g0.r)*(.55 + .75*g1.r)*(.35 + .75*ao)*(1. - .75*crackle); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .16, .1)*(.5 + g1.r), smoothstep(.52, .68, g0.g*.5 + g1.b*.45)*.55*vUp.y*step(0., vUp.y)); diffuseColor.rgb *= 1. - .85*cut; diffuseColor.rgb += .1*lip;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { float hgt = (rough3(vAt*2.7 - seed, vUp).r*.6 + rough3(vAt*6.5, vUp).b*.4)*.022 - .02*cut; vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition), R1 = cross(sy, normal), R2 = cross(normal, sx); float det = dot(sx, R1); vec3 gr = sign(det)*(dFdx(hgt)*R1 + dFdy(hgt)*R2); normal = normalize(abs(det)*normal - gr); }`)
       .replace('#include <opaque_fragment>', `{ float r = length(vAt.xz), in_ = clamp(dot(normalize(vUp.xz + 1e-4), -vAt.xz/max(r, .01)), 0., 1.); float beat = .8 + .2*sin(time*2. + atan(vAt.z, vAt.x)*2.);
         outgoingLight += diffuseColor.rgb*tint*in_*(3.2*exp(-7.*max(0., r - ${WELL.toFixed(2)}))*exp(-2.2*vAt.y) + .5*exp(-3.*vAt.y)); outgoingLight += (tint*2.1 + .12)*cut*beat; outgoingLight += tint*.16*smoothstep(.42, .1, cutD); }
         #include <opaque_fragment>`); };
-  m.customProgramCacheKey = () => 'gate-rock'; return m;
+  m.customProgramCacheKey = () => o.key; return m;
 }
 const mouth = new THREE.CircleGeometry(WELL + .03, 48);
 /** The well: each pixel follows its line of sight down until it meets the turning wall. */

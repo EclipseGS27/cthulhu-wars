@@ -13,6 +13,7 @@ import type { GameState } from '../src/engine/types';
 import { withModel, writhe, preload, Creature } from './models';
 import { withProps, prop, frame, relics } from './props';
 import { portal } from './gate';
+import { desecration, GOLD } from './desecration';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
@@ -418,7 +419,7 @@ export class BoardScene {
   setMap(id: MapId) {
     if (this.mapId === id) return;
     this.mapId = id;
-    for(const mark of this.marks.values()) this.scene.remove(mark);
+    for (const mark of this.marks.values()) { this.scene.remove(mark); mark.userData.free(); }
     this.marks.clear();
     if (this.board) this.scene.remove(this.board);
     const tex = mapPicture(id);
@@ -595,11 +596,10 @@ export class BoardScene {
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.free(); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
-      const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);
-      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', 1.35, 1.1); p.rotation.y = .5; p.position.y = 0; m.add(p); }); m.position.set(0, -99, 0);
+      const m = desecration(a); m.userData.born = arrivals ? 0 : 9; m.position.set(0, -99, 0);
       this.scene.add(m); this.marks.set(a, m);
     }
-    for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
+    for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); m.userData.free(); this.marks.delete(a); }
     // Ice Age: a crown of ice stands over the frozen Area
     if (this.ice?.userData.area !== (s.iceAge ?? undefined)) {
       this.ice?.removeFromParent(); this.ice = undefined;
@@ -894,6 +894,11 @@ export class BoardScene {
       else g.scale.setScalar(1);
       // controlled Gates breathe sparks in the controller's colour
       if (!calm && g.userData.color && Math.random() < dt * 9) { const a = Math.random() * 6.28, r = .2 + Math.random() * .5; this.v.sparks(new THREE.Vector3(g.position.x + Math.cos(a) * r, .08, g.position.z + Math.sin(a) * r), { n: 1, color: g.userData.color, dir: new THREE.Vector3(Math.cos(a + 1.6) * .5, 1, Math.sin(a + 1.6) * .5), spread: .3, speed: 1.1, drag: .9, fall: -.25, life: 1.5, size: .03, power: 2.2, stretch: 1.6 }); }
+    }
+    for (const m of this.marks.values()) {
+      const u = m.userData as { born: number; tick: (t: number, born: number) => void }, p = m.position, v = this.v; if (p.y < -1) continue; const was = u.born; if (calm) { if (was < 9) { u.born = 9; u.tick(0, 9); } continue; } if (was < 9) u.born = Math.min(9, was + dt);
+      if (was === 0) { v.gather(p.clone().setY(.3), GOLD, 2.2, .45, 90, 5); v.after(.42, () => { v.debris(p, { n: 26, kind: 'rock', color: '#3a342c', speed: 2.8, up: 5, size: .1 }); v.dust(p, 1.4, '#5a4a26', 9, GOLD); v.sparks(p, { n: 90, color: GOLD, speed: 5.5, up: 1.6, life: 1, size: .04 }); v.debris(p.clone().setY(.6), { n: 14, kind: 'rag', color: '#c98f1c', speed: 2.4, up: 2.2, size: .16, life: 2.4 }); v.ripple(p.clone().setY(.4), 3, 1.2, .5); v.light(p.clone().setY(1), GOLD, 70, .9); v.quake(.5); }); }
+      u.tick(t, u.born); if (u.born > 1 && Math.random() < dt * 4) { const a = Math.random() * 6.28, r = .2 + Math.random() * 1; v.sparks(new THREE.Vector3(p.x + Math.cos(a) * r, .06, p.z + Math.sin(a) * r), { n: 1, color: GOLD, dir: new THREE.Vector3(.35, 1, .1), spread: .5, speed: .8, drag: .7, fall: -.3, life: 2, size: .028, power: 2, stretch: 1.3 }); }
     }
     this.candles.tick(dt, t, calm); if (!calm) writhe(t);
     const mood = MOODS[this.candles.mood], room = 1 - (this.cata ? .42 : .68) * this.candles.blaze;
