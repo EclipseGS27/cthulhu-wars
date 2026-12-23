@@ -24,7 +24,7 @@ export function added(was: string[], now: string[]) {
   let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
   return now.slice(from);
 }
-const beat = (n: number) => Math.min(.46, 2.6 / Math.max(1, n)), LEAD = .75;
+const beat = (n: number) => Math.min(1, 6 / Math.max(1, n)), LEAD = 1.3; // about one Gate a second, so each Doom lands before the next is torn out
 /** What this change of state deserves. Holds the counters back, so call it before painting. */
 export function plan(prev: GameState, cur: GameState): Plan | null {
   const rites: Rite[] = [], gains: Gain[] = [];
@@ -37,7 +37,7 @@ export function plan(prev: GameState, cur: GameState): Plan | null {
   if (cur.phase !== 'over') for (const f of cur.seats) { const n = cur.f[f].elderSigns.length - prev.f[f].elderSigns.length; if (n > 0) gains.push({ f, n, gods: rites.some((r) => r.f === f) }); }
   if (!rites.length && !gains.length) return null;
   for (const r of rites) held.doom[r.f] = prev.f[r.f].doom; for (const g of gains) held.sign[g.f] = prev.f[g.f].elderSigns.length;
-  return { rites, gains, ms: 1000 * rites.reduce((a, r) => a + LEAD + beat(r.n) * r.n + 1.5, 0) + gains.length * 2500 };
+  return { rites, gains, ms: 1000 * rites.reduce((a, r) => a + LEAD + beat(r.n) * r.n + 2.8, 0) + gains.length * 2900 };
 }
 
 let run = 0, quick = false, startedAt = 0; const naps = new Set<() => void>();
@@ -62,22 +62,22 @@ function fly(what: HTMLElement, from: Point, to: Point, ms: number, scale: [numb
     if (k < 1) requestAnimationFrame(frame); else { what.remove(); ok(); } }; requestAnimationFrame(frame); });
 }
 /** A counter takes the hit. */
-function land(h: Hooks, f: FactionId, what: 'doom' | 'sign', c: string) { h.repaint(); const at = h.counter(f, what); if (!at) return; burst(at, 22, c); at.animate([{ transform: 'scale(2.1)', filter: `brightness(2.4) drop-shadow(0 0 16px ${c})` }, { transform: 'scale(1)', filter: 'none' }], { duration: 520, easing: 'cubic-bezier(.2,.9,.3,1)' }); }
+function land(h: Hooks, f: FactionId, what: 'doom' | 'sign', c: string) { h.repaint(); const at = h.counter(f, what); if (!at) return; burst(at, 22, c); at.animate([{ transform: 'scale(2.1)', filter: `brightness(2.4) drop-shadow(0 0 16px ${c})` }, { transform: 'scale(1)', filter: 'none' }], { duration: 750, easing: 'cubic-bezier(.2,.9,.3,1)' }); }
 
 async function ritual(r: Rite, h: Hooks, me: number) {
   const c = h.C(r.f), each = beat(r.n), hits = r.twice ? [...r.gates, ...r.gates] : r.gates, still = reduced.matches, at = hits.map((_, i) => LEAD + i * each), flights: Promise<void>[] = [];
-  play('ritual'); sting(r.f, .6); duck(-7, 3000 + hits.length * each * 1000);
-  h.annihilate(r.f, hits, at, LEAD + hits.length * each + 1.6);
+  play('ritual'); sting(r.f, .6); duck(-7, 4500 + hits.length * each * 1000);
+  h.annihilate(r.f, hits, at, LEAD + hits.length * each + 2.4);
   const card = el('tally', `<span class="orb">${medal('doom')}</span><div><h2>Ritual of Annihilation</h2><p>${FACTIONS[r.f].name}${r.twice ? ' · Dragon Descending' : ''}</p></div><strong>+0</strong>`, c), num = card.querySelector('strong')!;
   await sleep(LEAD * 1000);
   for (let i = 0; i < hits.length && me === run; i++) {
     num.textContent = `+${i + 1}`; if (!still) num.animate([{ transform: 'scale(1.9)', filter: 'brightness(2.2)' }, { transform: 'scale(1)', filter: 'none' }], { duration: 340, easing: 'cubic-bezier(.2,.9,.3,1)' });
     if (!quick) { play('slam', .55, undefined, .8 + .05 * i); play('doom', .75, undefined, .85 + .085 * i); }
     const score = () => { if (me !== run) return; held.doom[r.f] = (held.doom[r.f] ?? 0) + 1; land(h, r.f, 'doom', c); }, to = h.counter(r.f, 'doom'), from = hits[i] ? h.screenOf(hits[i]!) : h.middle();
-    if (to && !still && !quick) flights.push(fly(el('soul', medal('doom'), c), { x: from.x, y: from.y - 70 }, centre(to), 720, [1, .5], c, i % 2 ? 1 : -1).then(score)); else score();
+    if (to && !still && !quick) flights.push(fly(el('soul', medal('doom'), c), { x: from.x, y: from.y - 70 }, centre(to), 900, [1, .5], c, i % 2 ? 1 : -1).then(score)); else score();
     await sleep(each * 1000);
   }
-  await Promise.all(flights); await sleep(700); if (quick) h.calm(); delete held.doom[r.f];
+  await Promise.all(flights); await sleep(1500); if (quick) h.calm(); delete held.doom[r.f];
   card.classList.add('gone'); setTimeout(() => card.remove(), 320);
 }
 
@@ -89,7 +89,7 @@ async function sign(g: Gain, h: Hooks, me: number) {
   const all = Array.from({ length: g.n }, (_, i) => { const x = mid.x + (i - (g.n - 1) / 2) * wide, from = start[i % Math.max(1, start.length)] ?? mid, e = el('signBig', `<i class="aura"></i><i class="ghost">${medal('sign')}</i>${medal('sign')}`, c); e.style.setProperty('--size', `${size}px`);
     e.style.transform = `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`; if (!still) e.animate([{ transform: `translate(${from.x}px, ${from.y}px) translate(-50%, -50%) scale(.1) rotate(-150deg)`, opacity: 0 }, { opacity: 1, offset: .25 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%) scale(1.14) rotate(8deg)`, offset: .78 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`, opacity: 1 }], { duration: 760, delay: i * 90, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }); return { e, x }; });
   await sleep(760 + g.n * 90); if (!quick && me === run) play('arcane', .9);
-  await sleep(720); text.classList.add('gone'); setTimeout(() => text.remove(), 320);
+  await sleep(1050); text.classList.add('gone'); setTimeout(() => text.remove(), 320);
   await Promise.all(all.map(async ({ e, x }, i) => { await sleep(i * 170); const to = me === run ? h.counter(g.f, 'sign') : null; e.classList.add('off'); if (to && !still && !quick) await fly(e, { x, y: mid.y }, centre(to), 560, [1, .16], gold, i % 2 ? .6 : -.6); else e.remove();
     if (me === run) { held.sign[g.f] = (held.sign[g.f] ?? 0) + 1; land(h, g.f, 'sign', gold); if (!quick) play('select', .8); } }));
   await sleep(260); delete held.sign[g.f];
