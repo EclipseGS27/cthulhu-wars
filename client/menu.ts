@@ -11,9 +11,11 @@ import { patron } from './ledger';
 import { seal } from './seals';
 import type { Quality } from './quality';
 import { ONLINE, VIDEO } from './links';
+import { learnPage, learned, upNext } from './learn';
+import type { Course } from './tutorial';
 import { onlineHub, onlineRoom, type OnlineCtx } from './online';
 
-export type Page = 'main' | 'solo' | 'online' | 'room' | 'factions' | 'options';
+export type Page = 'main' | 'solo' | 'online' | 'room' | 'learn' | 'factions' | 'options';
 export type Seat = 'you' | 'bot' | 'human' | 'out';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
 export const ALL: FactionId[] = ['GC', 'CC', 'BG', 'YS', 'OW', 'SL', 'WW'];
@@ -32,7 +34,7 @@ export interface MenuCtx {
   tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; online: OnlineCtx;
   side: boolean; setSide: (on: boolean) => void; facing: 'action' | 'camera'; setFacing: (v: 'action' | 'camera') => void; models: (f?: FactionId) => void;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
-  resume: () => void; tutorial: () => void; priestLesson: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
+  resume: () => void; learn: (lesson: Course) => void; priestLesson: () => void; rulebook: () => void;
   begin: () => void;
 }
 
@@ -50,6 +52,7 @@ export function menuPage(x: MenuCtx): string {
     case 'solo': return solo(x);
     case 'online': return online(x);
     case 'room': return onlineRoom(x);
+    case 'learn': return learnPage(x);
     case 'factions': return factions(x);
     case 'options': return options(x);
     default: return main(x);
@@ -57,20 +60,18 @@ export function menuPage(x: MenuCtx): string {
 }
 
 function main(x: MenuCtx) {
-  const taught = !!flag('cw-tutorial-done');
+  const taught = !!flag('cw-tutorial-done') || !upNext(), begun = learned().length > 0;
   const item = (label: string, desc: string, fn: () => void, cls = '') => `<button class="mi2 ${cls}" data-desc="${desc}" ${x.on(fn)}><span>${label}</span></button>`;
-  const lesson = item('Tutorial', taught ? 'Play the guided first game again. About 12 minutes.' : 'New here? Learn by playing a short guided game. About 12 minutes.', x.tutorial, taught ? '' : 'fresh');
-  const rows = 6.8 + (x.hasSave ? 1 : 0) + (x.lesson ? 1 : 0); // the list shrinks a little rather than spill out of the ring
+  const lesson = item('Learn to Play', taught ? 'Play any of the five lessons again, or learn the High Priest.' : begun ? `Next lesson: ${upNext()?.title}.` : 'New here? Five short games teach you everything. The first takes 3 minutes.', () => go('learn', x.render), taught ? '' : 'fresh');
+  const rows = 6 + (x.hasSave ? 1 : 0); // the list shrinks a little rather than spill out of the ring
   return `<div class="mm">
     <nav class="mmNav" style="--k:${Math.min(1, 6.7 / rows).toFixed(3)}" aria-label="Main menu">
       ${x.hasSave ? item('Continue', 'Return to your saved game.', x.resume) : ''}
-      ${x.lesson ? item('Continue Tutorial', `Go on from step ${x.lesson.at} of the guided game.`, x.lesson.go, 'fresh') : ''}
       ${taught ? '' : lesson}
       ${item('Versus Bots', 'Play against one to three computer factions, or share this screen with friends.', () => go('solo', x.render))}
       ${item('Online Play', 'Host a table for your friends, or return to one you are playing.', () => go('online', x.render))}
       ${item('Factions', 'Meet the seven factions, and look at every model up close.', () => go('factions', x.render))}
       ${taught ? lesson : ''}
-      ${item('High Priest Lesson', 'Know the game already? Learn the optional High Priest in about 2 minutes.', x.priestLesson, 'sub')}
       ${item('Rulebook', 'Every rule, Spellbook and common question, searchable.', x.rulebook)}
       ${item('Options', 'Sound, bot speed and display.', () => go('options', x.render))}
     </nav><div class="mmTitle"><h1>Cthulhu Wars</h1><p class="mmDesc" aria-live="polite"></p></div>

@@ -34,6 +34,7 @@ import { PHASES, phaseCards, rail } from './phases';
 import { openViewer } from './viewer';
 import { SHORT } from './short';
 import { type Course, Tutorial, type View } from './tutorial';
+import { finish, finishedCard } from './learn';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
@@ -63,9 +64,7 @@ const ui = {
 };
 let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in this local game
 let tutor: Tutorial | null = null;
-const LESSON = 'cw-lesson-v1';
-const lesson = () => { try { const d = JSON.parse(localStorage.getItem(LESSON) ?? 'null'); return d?.s?.units && Number.isInteger(d.i) ? d as { i: number; s: GameState } : null; } catch { return null; } };
-function save() { if (tutor) { if (tutor.course === 'main') try { localStorage.setItem(LESSON, JSON.stringify({ i: tutor.index, s })); } catch { /* no storage */ } return; } try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
+function save() { if (tutor) return; try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { const d = saved(); if (d) { s = d.s; bots = d.bots ?? {}; history = Array.isArray(d.history) ? d.history : []; } }
 const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null }); ui.picked.clear(); };
 
@@ -232,7 +231,7 @@ function ascendSheet() {
 function waitingOrders(f: FactionId, p: Prompt) {
   return `<p class="ctx">Waiting for ${FACTIONS[f].name}</p>` +
     (seat() === 'GC' && !tutor && p.kind === 'action' && s!.f.GC.spellbooks.includes('Devolve')
-      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (seat() && !tutor ? anytime([seat()!], null) : '') + (seat() && tutor?.course !== 'main' ? oaths([seat()!]) : '');
+      ? B('Devolve', () => chooseAction('GC', { type:'devolve',units:[] },'Devolve',0),'plaque') : '') + (seat() && !tutor ? anytime([seat()!], null) : '') + (seat() && (!tutor || tutor.course === 'priests') ? oaths([seat()!]) : '');
 }
 
 function send(f: FactionId, cmd: Command) {
@@ -703,7 +702,7 @@ function menuCtx(): MenuCtx {
     get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
     resume: () => { load(); tutor = null; Object.assign(ui, { handed: null, turnShown: 0, staged: null }); render(); scene.home_(); if (s) afterChange(null, s); },
-    tutorial: () => startTutorial(), priestLesson: () => startTutorial(false, 'priests'), lesson: (() => { const l = lesson(); return l && l.i > 0 ? { at: l.i + 1, go: () => startTutorial(true) } : null; })(), rulebook: () => openCodex(),
+    learn: (id) => startTutorial(id), priestLesson: () => startTutorial('priests'), rulebook: () => openCodex(),
     begin: () => {
       const who: Partial<Record<FactionId, BotLevel>> = {};
       for (const f of ALL) if (menu.seats[f] === 'bot') who[f] = menu.level;
@@ -727,31 +726,37 @@ const tutEl = document.createElement('aside'); tutEl.id = 'tutor'; tutEl.setAttr
 const ringLayer = document.createElement('div'); ringLayer.id = 'rings'; document.body.append(ringLayer);
 const dim = document.createElement('div'); dim.id = 'tutDim'; ringLayer.before(dim);
 let tutHtml = '';
-function startTutorial(resume = false, course: Course = 'main') {
-  const old = resume ? lesson() : null;
-  s = old?.s ?? Tutorial.start(course); bots = { CC: 'easy' }; tutor = new Tutorial(old?.i, course); history = [];   Object.assign(ui, { handed: null, turnShown: 1, sel: null, staged: null }); resetUi(); markerPos.clear();
-  play('book'); render(); scene.home_();
+function startTutorial(course: Course) {
+  s = Tutorial.start(course); bots = { CC: 'easy' }; tutor = new Tutorial(course); history = []; Object.assign(ui, { handed: null, turnShown: s.turn, sel: null, staged: null, menu: false, chron: false }); resetUi(); markerPos.clear(); said = '';
+  endCeremony(); scene.unstage(); play('book'); render(); scene.home_();
 }
+let said = '', told = false, at = -1;
+/** The panel your Acolyte speaks from: what he says, what to do, and how, if you need it. */
 function syncTutor() {
-  document.body.classList.toggle('tutoring', !!tutor && !!s);
-  if (!tutor || !s) { if (tutHtml) { tutEl.innerHTML = tutHtml = ''; ringLayer.innerHTML = ''; dim.classList.remove('on'); } return; }
-  const t = tutor, v = view(), st = t.card(v);
-  const html = `<div class="tHead"><span>${t.index + 1} of ${t.total}</span><button data-t="quit">Leave</button></div><div class="tBar"><i style="width:${(t.index + 1) / t.total * 100}%"></i></div>
-    ${st ? `<h2>${st.title}</h2>${st.text}` : ''}
-    ${st?.next ? `<button class="wax" data-t="next">${st.next}</button>${t.last && !t.why ? '<button class="plaque" data-t="done">Main menu</button>' : ''}${t.last && !t.why && hasSave() ? '<p class="tNote">Playing on replaces your saved game.</p>' : ''}` : `<p class="tTodo">${t.todo(v)}</p>`}
-    ${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}`;
-  if (html !== tutHtml) {
-    const fresh = !!st && !tutHtml.includes(`<h2>${st.title}</h2>`);
-    tutEl.innerHTML = tutHtml = html; markTerms(tutEl);
-    if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
-    if (t.last && t.course === 'main') try { localStorage.removeItem(LESSON); localStorage.setItem('cw-tutorial-done', '1'); } catch { /* ignore */ }
-  }
+  const body = document.body; body.classList.toggle('tutoring', !!tutor && !!s);
+  if (!tutor || !s) { if (tutHtml) { tutEl.innerHTML = tutHtml = ''; ringLayer.innerHTML = ''; dim.classList.remove('on'); } document.documentElement.removeAttribute('data-see'); return; }
+  const t = tutor, c = t.card(view());
+  document.documentElement.dataset.see = t.see().join(' '); body.classList.toggle('tclear', t.clear); body.classList.toggle('ttasks', t.tasks(view()));
+  if (t.index !== at) { if (t.index > at && at >= 0 && !t.over) play('select', .7); at = t.index; }
+  if (c && c.say !== said) { said = c.say; told = false; }
+  const html = !c ? finishedCard(t.lesson) : `${c.say ? `<div class="tTalk"><span class="tFace"></span><div class="tPage"><p class="tLine">${c.say}</p>${c.more && told ? `<div class="tMore">${c.more}</div>` : ''}<div class="tBtns">${c.next ? `<button class="wax" data-t="next">${c.next}</button>` : ''}${c.more ? `<button class="tAsk" data-t="more">${told ? 'Less' : 'Tell me more'}</button>` : ''}</div></div></div>` : ''}
+    ${c.goal ? `<div class="tGoal"><div><b>${c.goal}</b>${c.todo ? `<p>${c.todo}</p>` : ''}${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}</div>${c.todo ? '' : '<button class="plaque sm" data-t="help">Show me</button>'}</div>` : !c.say || !c.next ? '<p class="tWait">Crawling Chaos is taking its turn.</p>' : ''}
+    <div class="tFoot"><span class="tDots">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.index ? 'f' : i === t.index ? 'n' : ''}"></i>`).join('')}</span><button data-t="quit">Leave lesson</button></div>`;
+  if (html === tutHtml) return;
+  const fresh = !!c?.say && !tutHtml.includes(`<p class="tLine">${c.say}</p>`);
+  tutEl.innerHTML = tutHtml = html; tutEl.classList.toggle('fin', !c); if (c) markTerms(tutEl);
+  if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
+  if (!c) { finish(t.course); play('victory', .5); }
 }
+setInterval(() => { if (tutor && s) syncTutor(); }, 1000); // help arrives after a while without any click
 tutEl.addEventListener('click', (e) => {
   const what = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t; if (!what || !tutor) return;
-  if (what === 'quit' || what === 'done') return toMenu();
-  if (!tutor.last || tutor.why) { tutor.next(); save(); return render(); }
-  tutor = null; save(); render(); // the lesson becomes an ordinary game against an easy bot
+  play('click', .5);
+  if (what === 'quit') { toMenu(); return go('learn', render, false); }
+  if (what === 'real') { toMenu(); return go('solo', render, false); }
+  if (what.startsWith('lesson:')) return startTutorial(what.slice(7) as Course);
+  if (what === 'more') told = !told; else if (what === 'help') tutor.help(); else tutor.next();
+  render();
 });
 /** Gold rings follow whatever the current step points at, on the HUD or on the board. */
 function placeRings() {
@@ -811,7 +816,7 @@ function botTick() {
   const p = s ? activePrompt(s) : undefined, machine = room ? !!p?.faction && !!net.bots[p.faction] && !!me && !net.bots[me] : isBot(p?.faction);
   if (!p?.faction || !machine || ui.menu || scene.summoning || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
   const now = performance.now();
-  if (!botAt) { botAt = now + (tutor ? 1100 : PACE[ui.botSpeed]) + (room && net.here && net.taken.find((f) => net.here!.includes(f) && !net.bots[f]) !== me ? 4000 : 0); return; } // online, one browser sets the pace and the others stand by
+  if (!botAt) { botAt = now + (tutor ? tutor.pace : PACE[ui.botSpeed]) + (room && net.here && net.taken.find((f) => net.here!.includes(f) && !net.bots[f]) !== me ? 4000 : 0); return; } // online, one browser sets the pace and the others stand by
   if (now < botAt) return;
   botAt = 0;
   if (room) { void syncRoom('step'); return; }
@@ -952,7 +957,7 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${room ? item('Players and Chat', () => { ui.menu = false; ui.table = false; toggleTable(); }) : ''}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); startTutorial(); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
+    ${item('Resume', () => render())}${room ? item('Players and Chat', () => { ui.menu = false; ui.table = false; toggleTable(); }) : ''}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); toMenu(); go('learn', render, false); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label><label class="chk"><input type="checkbox" data-set="motion" ${reduced.matches ? 'checked' : ''}> Reduce animations</label>
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
@@ -1383,6 +1388,7 @@ function orders(p: Prompt | undefined): string {
   const guarded = off.find((o) => o.cmd.type === 'capture' && o.reason?.includes('protects'));
   const hint = guarded && !blocked ? `Capture blocked: ${guarded.reason!.charAt(0).toLowerCase() + guarded.reason!.slice(1)}. Only a Great Old One can capture past a Monster.` : blocked ? 'Battle needs 1 Combat die here.' + (here.some(o => o.cmd.type === 'capture') ? ' You can Capture instead.' : '') : ctx;
   const row = [...here.map((o) => medallion(o, o.reason ? 0 : n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
+  if (tutor) off.length = 0; // a lesson shows only what can be done
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
   return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} title="Actions you cannot take now. Hover one for the reason.">${ui.showOff ? 'Hide' : 'Show'} unavailable (${off.length})</button>` : ''}</div>`;
 }
@@ -1585,7 +1591,7 @@ function results() {
     <div class="rbody"><h1>${w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} rules the Earth` : 'Humanity survives'}</h1><p class="sub">${w.length ? 'The stars are right.' : 'No faction gathered all six Spellbooks. Everyone loses.'}</p>
     <table><tr><th>Faction</th><th>Doom</th><th>From Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
     ${room ? `<div class="after"><button class="plaque" ${on(leaveRoom)}>Leave the table</button><button class="sealBtn lit" style="--c:#f0d590" ${on(() => void syncRoom('again'))}><span class="in"><b>Again</b><small>same table</small></span></button></div>`
-      : `<button class="sealBtn lit" style="--c:#f0d590" ${on(() => toMenu(true))}><span class="in"><b>Return</b><small>to the title</small></span></button>`}</div></div>`;
+      : tutor ? '' : `<button class="sealBtn lit" style="--c:#f0d590" ${on(() => toMenu(true))}><span class="in"><b>Return</b><small>to the title</small></span></button>`}</div></div>`;
 }
 
 // ---------------------------------------------------------------- battle staging
