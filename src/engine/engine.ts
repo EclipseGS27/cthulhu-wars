@@ -489,13 +489,21 @@ function turnShouldEnd(s: GameState): boolean {
   if (ts.ended) return true;
   if (s.opts?.manual && ts.acted) return false; // the player looks it over and ends the turn, or takes it back
   if (f.hibernating || f.power <= 0) return true;
-  if (!ts.mainDone) return false;
-  // main action done: hold the turn open only if an Unlimited Action is meaningfully available
+  return ts.mainDone && !moreToDo(s, fid);
+}
+/** The player whose turn it is has acted and can do nothing more with it, not even for free. */
+export function spentTurn(s: GameState, fid: FactionId): boolean {
+  const p = top(s), ts = s.turnState; if (p?.kind !== 'action' || p.faction !== fid || !(ts.acted || ts.mainDone)) return false;
+  return (ts.mainDone || F(s, fid).power <= 0) && !moreToDo(s, fid);
+}
+/** After the main Action: is an Unlimited Action, or an empty Gate, still there for the taking? */
+function moreToDo(s: GameState, fid: FactionId): boolean {
+  const f = F(s, fid), ts = s.turnState;
   const canControl = s.gates.some((g) => !g.controller && unitsIn(s, g.area, fid).some((u) => canHoldGate(s, u)));
-  const canBattle = unlimitedBattle(s, fid) && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
+  const canBattle = f.power > 0 && unlimitedBattle(s, fid) && M(s).areas.some((a) => !ts.battled.includes(a) && battleTargets(s, fid, a).length > 0);
   // Fertility Cult: Black Goat may still Summon after her Action
   const canSummon = hasAbility(s, fid, 'BG') && controlledGates(s, fid).length > 0 && unitsOf(s, fid).some((u) => u.loc === 'pool' && kind(u) === 'monster' && summonCost(s, fid, u.type) <= f.power);
-  return !(canControl || canBattle || canSummon);
+  return canControl || canBattle || canSummon;
 }
 
 function advance(s: GameState) {

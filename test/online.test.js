@@ -112,3 +112,22 @@ it('takes back your own open move, never the end of a turn or somebody else\'s m
  await ask(a,'play',{cmd:{type:'summon',unit:'DeepOne',area:'SouthPacific'}}); const ended=await ask(a,'play',{cmd:{type:'endTurn'}});
  expect(ended.state.queue[0].faction).toBe('CC'); expect(ended.undo).toBe(0); expect((await ask(a,'undo')).ok).toBe(false);
 });
+it('hands a finished turn back only if the next player allows it, and only before they move',async()=>{
+ const {ask}=await open(['GC','CC']), summon={cmd:{type:'summon',unit:'DeepOne',area:'SouthPacific'}}, end={cmd:{type:'endTurn'}};
+ expect((await ask(a,'ask')).ok).toBe(false);
+ await ask(a,'play',summon); const ended=await ask(a,'play',end); expect(ended.appeal).toEqual({f:'GC',by:'CC',stage:'open'});
+ expect((await ask(b,'ask')).ok).toBe(false); expect((await ask(b,'answer',{on:true})).ok).toBe(false);
+ const game=ended.game, asked=await ask(a,'ask'); expect(asked.appeal.stage).toBe('asked'); expect(asked.game).toBe(game); // the next player's move is not cancelled by the question
+ expect((await ask(a,'answer',{on:true})).ok).toBe(false);
+ const given=await ask(b,'answer',{on:true}); expect(given.state.queue[0].faction).toBe('GC'); expect(given.state.f.GC.power).toBe(8); expect(given.rewound).toBe(true); expect(given.appeal).toBeUndefined();
+ await ask(a,'play',summon); await ask(a,'play',end); await ask(a,'ask'); const no=await ask(b,'answer',{on:false}); expect(no.appeal.stage).toBe('refused'); expect(no.state.queue[0].faction).toBe('CC'); expect((await ask(a,'ask')).ok).toBe(false);
+ const u=Object.values(no.state.units).find(x=>x.faction==='CC'&&x.type==='Acolyte'); await ask(b,'play',{cmd:{type:'summon',unit:'Nightgaunt',area:u.loc}});
+ expect((await ask(b,'poll',{revision:-1})).appeal).toBeUndefined(); expect((await ask(b,'answer',{on:true})).ok).toBe(false);
+});
+it('a bot that is up next hands the turn back at once',async()=>{
+ const {ask}=await open(['GC'],{size:2,start:false}); await ask(a,'bot',{seat:'CC',bot:'easy'}); await ask(a,'start');
+ let s=(await ask(a,'poll',{revision:-1})).state; for(let i=0;i<9&&s.queue[0].faction!=='GC';i++) s=(await ask(a,'step')).state;
+ if(s.queue[0].kind==='direction') s=(await ask(a,'play',{cmd:{type:'direction',dir:1}})).state;
+ const power=s.f.GC.power; await ask(a,'play',{cmd:{type:'summon',unit:'DeepOne',area:'SouthPacific'}}); await ask(a,'play',{cmd:{type:'endTurn'}});
+ const back=await ask(a,'ask'); expect(back.ok).toBe(true); expect(back.state.queue[0].faction).toBe('GC'); expect(back.state.f.GC.power).toBe(power);
+});

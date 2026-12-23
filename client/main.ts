@@ -19,7 +19,7 @@ import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
 import { seal } from './seals';
-import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, stranded, summonCost, unlimitedBattle, unspent, type Command } from '../src/engine/engine';
+import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, spentTurn, stranded, summonCost, unlimitedBattle, unspent, type Command } from '../src/engine/engine';
 import { bookName, FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
@@ -62,7 +62,7 @@ const ui = {
   aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
-  handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click',
+  handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click', autoEnd: localStorage.getItem('cw-auto-end') === 'on',
 };
 let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in this local game
 let tutor: Tutorial | null = null;
@@ -178,7 +178,7 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
     if (action === 'create' || room !== data.room) { room = data.room; window.history.replaceState(null, '', `${location.pathname}#table=${room}`); }
     if (action === 'create') play('select');
     revision = data.revision; canUndo = data.undo ?? 0; clockEnds = data.left !== undefined ? performance.now() + data.left : 0;
-    absorb(data); listen();
+    absorb(data); listen(); const asked = net.appeal?.stage; net.appeal = data.appeal; if (data.appeal && data.appeal.stage !== asked) { if (data.appeal.stage === 'asked' && data.appeal.by === me) play('turn', .8); if (data.appeal.stage === 'refused' && data.appeal.f === me) play('error', .7); }
     if (!data.state) {
       if (data.stage !== 'lobby') { leaveRoom(); menu.joinError = 'That game has already begun. If you were playing, open it in the browser you joined with.'; render(); return true; }
       game = data.game; if (s) toMenu(); menu.page = 'room'; render(); return true;
@@ -190,11 +190,11 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
       const from = s!.log; if (data.event.f !== me) for (const l of fresh(from, data.state.log).slice(0, 3)) tellFeed(data.event.f, esc(l), 5200, l);
       acceptState(data.state,data.event.f,data.event.cmd);
     } else {
-      const back = action === 'undo' && !!s; if (!s) { Object.assign(ui, { turnShown: 0, staged: null, handed: null }); markerPos.clear(); scene.home_(); }
+      const back = (action === 'undo' || data.rewound) && !!s; if (!s) { Object.assign(ui, { turnShown: 0, staged: null, handed: null }); markerPos.clear(); scene.home_(); }
       s = data.state; history = []; resetUi(); if (!back) ui.sel = null; scene.rites = !back; clearStage(); render(); scene.rites = true; afterChange(null,s!);
     }
     if (me && net.bots[me] && !document.hidden) setTimeout(() => { if (me && net.bots[me]) void syncRoom('sit'); }, 50); // welcome back: the bot gives your seat up
-    return true;
+    paintAppeal(); return true;
   } catch (err) {
     if (at !== room) return false;
     const msg = err instanceof Error && !/fetch|JSON|timed|abort/i.test(err.message) && !(err instanceof SyntaxError) ? err.message : '';
@@ -284,11 +284,30 @@ const showHooks: Hooks = {
 const doomNow = (f: FactionId) => held.doom[f] ?? s!.f[f].doom, signsNow = (f: FactionId) => held.sign[f] ?? s!.f[f].elderSigns.length, powerNow = (f: FactionId) => held.power[f] ?? s!.f[f].power;
 const skipShow = (e: Event) => { if (ending && scene.ending && performance.now() - endAt > 1500) { e.preventDefault(); e.stopPropagation(); scene.skipEnd(); } else if (hurry()) holdCards(0); };
 addEventListener('pointerdown', skipShow, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key) && (showing() || ending)) { e.preventDefault(); e.stopPropagation(); skipShow(e); } }, true);
+// ---------------------------------------------------------------- a turn with nothing left in it ends itself, after a moment to take it back
+const GRACE = 2200; let ripe: { s: GameState; f: FactionId } | null = null, waited = 0;
+/** 0 to 1 while the turn is about to end itself. Only a move of your own starts it, never an Undo. */
+const ending_ = (f: FactionId) => ui.autoEnd && !tutor && ripe?.s === s && ripe?.f === f;
+setInterval(() => {
+  if (!ripe) return; if (ripe.s !== s || !ui.autoEnd || tutor || !spentTurn(s, ripe.f)) { ripe = null; return; }
+  const busy = sending || ui.menu || ui.table || ui.chron || ui.moving || ui.aim || scene.summoning || showing() || cineLeft() > 0 || document.hidden || !!document.querySelector('dialog[open], #aid.show, .holding'); if (busy) return;
+  waited += 100; document.querySelector<HTMLElement>('#sealBtn.soon')?.style.setProperty('--soon', String(Math.min(1, waited / GRACE)));
+  if (waited < GRACE) return; const f = ripe.f; ripe = null; send(f, { type: 'endTurn' });
+}, 100);
+/** The next player is asked, on the table itself, to hand a finished turn back. */
+const appealEl = document.createElement('div'); appealEl.id = 'appeal'; appealEl.setAttribute('aria-live', 'polite'); document.body.append(appealEl);
+function paintAppeal() {
+  const q = room && s ? net.appeal : undefined, on_ = q?.stage === 'asked' && q.by === me; appealEl.classList.toggle('show', on_);
+  const html = on_ ? `<span style="--c:${C(q.f)}">${seal(q.f)}</span><p><b>${esc(whoIs(q.f))}</b> asks to take back their last move.</p><button class="wax" data-yes="1">Allow it</button><button class="wax ghost" data-yes="">Refuse</button>` : ''; if (appealEl.innerHTML !== html) appealEl.innerHTML = html;
+}
+appealEl.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-yes]'); if (b) void syncRoom('answer', { on: !!b.dataset.yes }).then(paintAppeal); });
+/** Your turn has just ended: the button that asks for it back. */
+const askBack = () => { const q = net.appeal; if (!room || !q || q.f !== me) return ''; return q.stage === 'open' ? `<button class="undoPl ask" ${on(() => void syncRoom('ask'))} title="Works until ${FACTIONS[q.by].name} moves. Dice and drawn Elder Signs stay.">${medal('undo')}<span>Ask to undo</span></button>` : `<p class="asked">${q.stage === 'asked' ? `Asked ${esc(whoIs(q.by))} for an Undo` : `${esc(whoIs(q.by))} said no`}</p>`; };
 function acceptState(state: GameState, f: FactionId, cmd: Command) {
   const next = activePrompt(state);
   if (!isBot(f) && (!next || !('faction' in next) || next.faction !== f)) ui.sel = null; // a bot's move keeps your selection
   if (!room) history.push(s!);
-  const prev = s!; s = state;
+  const prev = s!; s = state; waited = 0; ripe = (room ? f === me : !isBot(f)) && spentTurn(s, f) ? { s, f } : null;
   resetUi(); if (!room) save();
   const current = s;
   const finish = () => {
@@ -744,7 +763,7 @@ function startLocal(seats: FactionId[], who: Partial<Record<FactionId, BotLevel>
 function menuCtx(): MenuCtx {
   const x: MenuCtx = {
     on, render, C, P, hasSave: hasSave(), web: tables, tips: tips.on, setTips, side: ui.side, setSide, facing: scene.facing, setFacing, models: (f) => showModels(f), quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, online: onlineCtx(), handoff: ui.handoff,
-    get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
+    get autoEnd() { return ui.autoEnd; }, set autoEnd(v) { ui.autoEnd = v; }, get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
     resume: () => { load(); tutor = null; Object.assign(ui, { handed: null, turnShown: 0, staged: null }); render(); scene.home_(); if (s) afterChange(null, s); },
     learn: (id) => startTutorial(id), priestLesson: () => startTutorial('priests'), rulebook: () => openCodex(),
@@ -881,7 +900,7 @@ function tellFeed(f: FactionId, html: string, ms: number, line = '') {
   while (feed.children.length > 4) feed.firstChild!.remove();
 }
 /** Online, while someone else decides: who the table is waiting for. */
-const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="wRing">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em></div></div>`;
+const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="wRing">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em>${askBack()}</div></div>`;
 
 // ---------------------------------------------------------------- cartouches and the Doom Altar
 
@@ -1006,13 +1025,14 @@ function pauseMenu() {
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label><label class="chk"><input type="checkbox" data-set="motion" ${reduced.matches ? 'checked' : ''}> Reduce animations</label>
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
-      <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
+      <h3>Turns</h3><label class="chk"><input type="checkbox" data-set="autoEnd" ${ui.autoEnd ? 'checked' : ''}> End my turn when nothing is left to do</label><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
     ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave. Your seat is kept' : 'Hold to abandon this game'}</button>`}</div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
   if (k === 'side') setSide(el.checked); else if (k === 'motion') setReduced(el.checked); else if (k === 'facing') setFacing(el.checked ? 'camera' : 'action');
   else if (k === 'muted') setAudio({ muted: el.checked });
+  else if (k === 'autoEnd') { ui.autoEnd = el.checked; try { localStorage.setItem('cw-auto-end', el.checked ? 'on' : 'off'); } catch { /* ignore */ } }
   else if (k === 'handoff') { ui.handoff = el.checked ? 'click' : 'auto'; try { localStorage.setItem('cw-handoff', ui.handoff); } catch { /* ignore */ } }
   else setAudio({ [k]: Number(el.value) });
 });
@@ -1567,7 +1587,7 @@ function sealZone(p: Prompt | undefined): string {
   else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
   else if (p.kind === 'action') {
     main = !ui.moving && legal(f, { type: 'endTurn' })
-      ? sealButton('<b>End<br>Turn</b>', nextName(f), () => finishTurn(f, { type: 'endTurn' }), C(f))
+      ? ending_(f) ? sealButton('<b>Turn<br>ends</b>', 'Undo to stay', () => finishTurn(f, { type: 'endTurn' }), C(f)).replace('sealBtn lit', 'sealBtn lit soon') : sealButton('<b>End<br>Turn</b>', nextName(f), () => finishTurn(f, { type: 'endTurn' }), C(f))
       : sealButton('<b>End<br>Turn</b>', 'take an Action first', null, C(f));
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
       + (st.elderSigns.length ? B(`${glyph('sign')}Elder Signs (${st.elderSigns.length})`, () => privateSigns(f), 'plaque sm') : '')

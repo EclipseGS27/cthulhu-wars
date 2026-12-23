@@ -13,8 +13,10 @@ export interface Net {
   code: string; stage: '' | 'lobby' | 'play' | 'over'; size: number; seats: FactionId[]; taken: FactionId[]; me?: FactionId; host?: FactionId;
   names: Partial<Record<FactionId, string>>; wins: Partial<Record<FactionId, number>>; ready: FactionId[]; bots: Partial<Record<FactionId, BotLevel>>;
   here?: FactionId[]; priests: boolean; chat: Talk[];
+  /** A finished turn that the next player could still hand back. */
+  appeal?: { f: FactionId; by: FactionId; stage: 'open' | 'asked' | 'refused' };
 }
-const blank = (): Net => ({ code: '', stage: '', size: 0, seats: [], taken: [], names: {}, wins: {}, ready: [], bots: {}, priests: false, chat: [], me: undefined, host: undefined, here: undefined });
+const blank = (): Net => ({ code: '', stage: '', size: 0, seats: [], taken: [], names: {}, wins: {}, ready: [], bots: {}, priests: false, chat: [], me: undefined, host: undefined, here: undefined, appeal: undefined });
 export const net: Net = blank();
 export const clearNet = () => Object.assign(net, blank());
 

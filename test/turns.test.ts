@@ -37,3 +37,13 @@ it('bots finish whole games by hand, and every Power is accounted for', () => {
     expect(activePrompt(s)?.kind).toBe('gameOver'); expect(seen).toBeGreaterThan(1);
   }
 }, 40000);
+import { spentTurn } from '../src/engine/engine';
+import { act as act_, learn as learn_, put as put_, table as table_, us as us_ } from './rules-helpers';
+it('knows when a turn has nothing left in it', () => {
+  let s = table_(['GC', 'CC', 'BG'], 'GC', {}, { manual: true }); expect(spentTurn(s, 'GC')).toBe(false);
+  s = act_(s, 'GC', { type: 'summon', unit: 'DeepOne', area: 'SouthPacific' }); expect(spentTurn(s, 'GC')).toBe(true); expect(spentTurn(s, 'CC')).toBe(false);
+  const free = structuredClone(s); free.gates.find((g) => g.area === 'SouthPacific')!.controller = null; expect(spentTurn(free, 'GC')).toBe(false); // an empty Gate to take
+  const war = structuredClone(s); learn_(war, 'GC', 'Absorb', 'Dreams', 'Devolve', 'Regenerate', 'Submerge' as never, 'YhaNthlei'); put_(war, 'CC', 'Nightgaunt', 'SouthPacific'); expect(spentTurn(war, 'GC')).toBe(false); // Unlimited Battle
+  war.f.GC.power = 0; expect(spentTurn(war, 'GC')).toBe(true); expect(us_(war, 'GC').length).toBeGreaterThan(0);
+  let g = table_(['BG', 'CC', 'GC'], 'BG', {}, { manual: true }); g = act_(g, 'BG', { type: 'summon', unit: 'Ghoul', area: us_(g, 'BG', 'Acolyte')[0].loc as never }); expect(spentTurn(g, 'BG')).toBe(false); // she may go on Summoning
+});

@@ -47,7 +47,7 @@ export function desecration(area: string) {
         float beat = .55 + .45*sin(time*1.7 - r*9.), front = smoothstep(.06, 0., abs(r - reach + .08))*(1. - smoothstep(.85, 1., grow)); float rot = in_*(.62 + .36*n2);
         vec3 c = mix(vec3(.028, .02, .008), vec3(.1, .07, .015), n2)*rot; c += tint*vein*in_*(.28 + .75*beat*smoothstep(reach, .1, r)) + tint*front*.8*n2 + tint*.16*exp(-5.*r)*in_*(.7 + .5*beat); gl_FragColor = vec4(c, clamp(rot + vein*in_*.4, 0., .93));
         #include <colorspace_fragment>
-      }` })); stain.rotation.x = -Math.PI / 2; stain.position.y = .004; stain.renderOrder = 1; stain.raycast = () => {}; g.add(stain, body); body.rotation.y = ((n % 9) - 4) * .06; body.scale.setScalar(1.12);
+      }` })); stain.rotation.x = -Math.PI / 2; stain.position.y = .004; stain.renderOrder = 1; stain.raycast = () => {}; g.add(stain, body); body.rotation.y = ((n % 9) - 4) * .06; g.scale.setScalar(.72);
   /** born: seconds since the Area fell. */
   g.userData.tick = (t: number, born: number) => { u.time.value = t + n % 20; const e = (a: number, b: number) => { const k = Math.min(1, Math.max(0, (born - a) / (b - a))); return 1 - (1 - k) ** 3; }; u.grow.value = Math.max(.001, e(0, 2.2)); const up = e(.35, .8), over = born < 1.4 ? .12 * Math.sin(Math.min(1, Math.max(0, (born - .5) / .6)) * Math.PI) : 0; altar.position.y = -.4 * (1 - up) + over; altar.visible = posts.visible = up > 0; posts.position.y = -1.4 * (1 - e(.6, 1.1)); cloths.forEach((m, i) => { m.scale.y = Math.max(.001, e(.95 + i * .15, 1.6 + i * .15)); m.visible = m.scale.y > .01; }); };
   g.userData.free = () => { for (const m of [stoneMat, wood, cloth, stain.material as THREE.Material]) m.dispose(); for (const m of cloths) m.geometry.dispose(); stain.geometry.dispose(); };
