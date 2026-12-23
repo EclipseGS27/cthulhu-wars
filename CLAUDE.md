@@ -6,7 +6,8 @@ George's fan digital version of the board game, played in a browser. TypeScript 
 ## George's rules
 - PC browser first. Never lower quality or change the design for phones. Don't test or tune for mobile.
 - It must still run well on weaker graphics cards such as an RTX 3050. Use the Graphics levels in `client/quality.ts` instead of cutting quality for everyone.
-- Never generate sound effects. Find recorded ones through a connected sound library or online, check the licence, and list them in `tools/sfx.md`.
+- Never generate sound effects. Find recorded ones through a connected sound library or online, check the licence, and list them in `tools/sfx.md`. No spoken or whispered words in them.
+- A Gate is solid: only its keeper stands inside, all other units around it (`GATE` in `client/formation.ts`). Its hollows stay empty.
 - Don't use Tripo for animations. Animate by hand in code. Read `docs/animation-and-vfx.md` first.
 - "Incantation" by Scott Buckley must stay credited in the menu and the README.
 - Panels, buttons and frames use the painted art in `client/public/hud/ui` (frame, plaque, leather, socket, buttons). No plain coloured boxes. New art must match that style.

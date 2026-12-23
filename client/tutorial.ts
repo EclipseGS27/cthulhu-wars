@@ -112,7 +112,7 @@ const AWAKEN: Step[] = [
     goal: 'Choose any Spellbook',
     when: openPrompt, todo: () => 'Click one, then take it. None of them is wrong here.', spot: () => [{ sel: '#z-overlay .books' }],
     allow: only(['chooseSpellbook'], 'Choose a Spellbook first.'), done: (v) => books(v) >= 1,
-    ask: [['Which one is best?', 'Honestly, any of them. <b>Dreams</b> steals Cultists, <b>Absorb</b> makes Shoggoths terrifying, and <b>Submerge</b> lets you turn up anywhere.'], ['How did I earn it?', 'By reaching your first Doom Phase. Every faction has six tasks, and each finished task earns one book.']],
+    ask: [['Which one is best?', 'Honestly, any of them. <b>Dreams</b> steals Cultists, <b>Absorb</b> makes Shoggoths terrifying, and <b>Submerge</b> lets you turn up anywhere.'], ['How did I earn it?', 'By reaching your first Doom Phase. Every faction has six Spellbook Requirements, and each one you meet earns a book.']],
   },
   {
     say: 'You have 11 Power, and I know, you want to spread it around. Do not! Spend 10 of it on the best thing in the whole game. <b>You.</b>',
@@ -122,7 +122,7 @@ const AWAKEN: Step[] = [
     ask: [['Is he worth 10?', 'Yes. He fights, he guards everyone beside him, and he makes every Ritual better.'], ['Can he die?', 'One Kill sends him back to sleep. But waking Cthulhu again costs only 4.']],
   },
   {
-    say: 'Oh, that is good. That is <b>very</b> good. And waking up was one of your six tasks, so have another book.', goal: 'Choose your second Spellbook',
+    say: 'Oh, that is good. That is <b>very</b> good. And waking up was one of your six requirements, so have another book.', goal: 'Choose your second Spellbook',
     when: openPrompt, todo: () => 'Click one, then take it.', spot: () => [{ sel: '#z-overlay .books' }],
     allow: only(['chooseSpellbook'], 'Choose a Spellbook first.'), done: (v) => books(v) >= 2,
   },
@@ -161,7 +161,7 @@ const BATTLE: Step[] = [
     ask: [['What if there is nowhere to go?', 'Then one of the runners dies, and the rest may stay.']],
   },
   {
-    say: 'Three of theirs gone in one fight! That finishes <b>two</b> tasks at once. Two books, please.', goal: 'Choose two Spellbooks',
+    say: 'Three of theirs gone in one fight! That meets <b>two</b> requirements at once. Two books, please.', goal: 'Choose two Spellbooks',
     when: openPrompt, todo: (v) => (books(v) >= 3 ? 'One more.' : 'Click one, then take it.'), spot: () => [{ sel: '#z-overlay .books' }],
     allow: only(['chooseSpellbook'], 'Choose a Spellbook first.'), done: (v) => books(v) >= 4,
   },
@@ -181,7 +181,7 @@ const RITUAL: Step[] = [
     ask: [['When should I do one?', 'Early! Every Ritual, by anyone, makes the next one dearer. Right now it costs only 5.'], ['How often can I?', 'Once each turn, in the Doom Phase, if you can pay.'], ['What is the skull on the track?', 'The end. Once the marker gets there, the game ends after that Doom Phase.']],
   },
   {
-    say: 'Your turn to think. One task on your list is nearly done, and you know everything you need. I am right here if you want me.', tasks: true,
+    say: 'Your turn to think. One requirement on your list is nearly done, and you know everything you need. I am right here if you want me.', tasks: true,
     goal: 'Hold three ocean Gates. You have 5 Power',
     when: fresh,
     todo: (v) => (Object.values(v.s.units).some((u) => u.faction === 'GC' && UNIT_DEFS[u.type].kind === 'cultist' && isArea(u.loc) && oceanFree(v, u.loc)) ? 'Select the ocean your Cultist reached and <b>Build a Gate</b>.' : v.moves.length ? 'Confirm the march.' : v.picked.size ? 'Click an ocean with no Gate, such as the <b>North Pacific</b>.' : v.sel === HOME ? 'Click a spare Cultist.' : `${pickWords(HOME)} Then send a spare Cultist to an empty ocean.`),
@@ -320,7 +320,7 @@ export const LESSONS: Lesson[] = [
   { id: 'gate', title: 'The First Gate', line: 'Move, build and take a prisoner.', art: 'GC-Acolyte', minutes: 3, see: [], steps: GATE,
     learned: ['Everything costs <b>Power</b>, and you take one Action at a time.', '<b>Gates</b> and Cultists pay you every turn.', '<b>Monsters</b> guard your Cultists and Capture theirs.'] },
   { id: 'awaken', title: 'The Sleeper Wakes', line: 'Earn Spellbooks and call your god.', art: 'Cthulhu', minutes: 2, see: ['boards', 'turn'], steps: AWAKEN,
-    learned: ['Six tasks earn six <b>Spellbooks</b>. You cannot win without them all.', 'Your <b>Great Old One</b> is worth saving up for.', 'When in doubt, look at your list of tasks.'] },
+    learned: ['Six requirements earn six <b>Spellbooks</b>. You cannot win without them all.', 'Your <b>Great Old One</b> is worth saving up for.', 'When in doubt, look at your Spellbook Requirements.'] },
   { id: 'battle', title: 'Blood in the Water', line: 'Fight a Battle from first die to last.', art: 'Starspawn', minutes: 2, see: ['boards', 'turn', 'books'], steps: BATTLE,
     learned: ['A Battle costs 1 Power and one die is rolled for each point of <b>Combat</b>.', '<b>6</b> Kills. <b>4 and 5</b> cause Pain. The owner chooses who suffers.', 'Pained Units run to a neighbouring Area.'] },
   { id: 'ritual', title: 'Annihilation', line: 'Score Doom, then manage on your own.', art: 'Shoggoth', minutes: 3, see: ['boards', 'turn', 'books'], steps: RITUAL,
@@ -328,7 +328,7 @@ export const LESSONS: Lesson[] = [
   { id: 'end', title: 'The Last Night', line: 'You are behind. Win anyway.', art: 'Nyarlathotep', minutes: 3, see: ALLPARTS, steps: END,
     learned: ['The game ends when somebody has <b>30 Doom</b>. The most Doom wins, with all six Spellbooks.', 'An empty Gate belongs to whoever steps onto it.', '<b>Elder Signs</b> stay secret until the end.'] },
   { id: 'free', title: 'The Test Round', line: 'One turn that does not count. Try anything.', art: 'DeepOne', minutes: 3, see: ALLPARTS, steps: FREE,
-    learned: ['You can always <b>Undo</b> an Action before your turn ends.', 'Click a rival\'s board to read <b>their</b> tasks.', 'Right-click and drag turns the map. <b>F1</b> opens the Rulebook.'] },
+    learned: ['You can always <b>Undo</b> an Action before your turn ends.', 'Click a rival\'s board to read <b>their</b> requirements.', 'Right-click and drag turns the map. <b>F1</b> opens the Rulebook.'] },
 ];
 export const PRIEST_LESSON: Lesson = { id: 'priests', title: 'The High Priest', line: 'An optional rule, for players who know the game.', art: 'GC-HighPriest', minutes: 2, see: ALLPARTS, steps: PRIESTS,
   learned: ['Swear the Oath when he is <b>about to be taken</b>. Otherwise you get nothing for him.', 'Swear it when <b>everyone else is out of Power</b>: nobody can answer.', 'Or when you are 1 or 2 short of a Great Old One or a Ritual.'] };

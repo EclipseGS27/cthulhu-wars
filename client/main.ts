@@ -270,7 +270,7 @@ let riseTimer = 0;
 let ending = false, endAt = 0;
 function endWorld(S: GameState, atOnce = false) {
   const w = S.winners ?? []; ending = !atOnce; endAt = performance.now(); setBattleMusic(false);
-  if (!atOnce) { document.body.dataset.ending = '1'; setTimeout(() => { if (document.body.dataset.ending) document.body.dataset.ending = 'late'; }, 1500); holdCards(16000); duck(w.length ? -10 : -5, 11500); play('horn', .8, undefined, .8); play('whisper', 1, undefined, .7); }
+  if (!atOnce) { document.body.dataset.ending = '1'; setTimeout(() => { if (document.body.dataset.ending) document.body.dataset.ending = 'late'; }, 1500); holdCards(16000); duck(w.length ? -10 : -5, 11500); play('horn', .8, undefined, .8); play('dread', 1, undefined, .7); }
   scene.ruin(S, w, atOnce);
 }
 /** Forget any show or ending: another position is about to be painted. */
@@ -471,7 +471,7 @@ document.addEventListener('pointerdown', (e) => {
   const el = (e.target as HTMLElement).closest('[data-hold]') as HTMLElement | null;
   if (!el) return;
   const { z, i } = zoneFor(el.dataset.hold!), ms = parseFloat(getComputedStyle(el).getPropertyValue('--hold')) || 800;
-  el.classList.add('holding'); play('whisper', 0.5);
+  el.classList.add('holding'); play('dread', 0.5);
   holdTimer = window.setTimeout(() => { el.classList.remove('holding'); z?.h[i]?.(); }, ms);
 });
 for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) document.addEventListener(ev, () => { clearTimeout(holdTimer); document.querySelectorAll('.holding').forEach((x) => x.classList.remove('holding')); }, true);
@@ -586,7 +586,7 @@ scene.onUnit = (id) => {
 };
 const skipHint = document.createElement('div'); skipHint.id = 'skipRite'; skipHint.textContent = 'Click to skip'; document.body.append(skipHint);
 let riteAt = 0;
-const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['whisper', .8]], Nyarlathotep: [['whisper', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['whisper', 1], ['gate', .8]], YogSothoth: [['portal', .8], ['chorus', .8]], Tsathoggua: [['snore', .85], ['ritual', .6]], RhanTegoth: [['freeze', .75], ['troll', .7]], Ithaqua: [['gale', .9], ['freeze', 1]], KingInYellow: [['ritual', 1.1], ['whisper', 1.15]] };
+const riteSounds: Partial<Record<UnitType, [Parameters<typeof play>[0], number][]>> = { Cthulhu: [['submerge', .7], ['dread', .8]], Nyarlathotep: [['dread', .75], ['gate', .6]], ShubNiggurath: [['ritual', .8], ['gate', .55]], Hastur: [['dread', 1], ['gate', .8]], YogSothoth: [['portal', .8], ['chorus', .8]], Tsathoggua: [['snore', .85], ['ritual', .6]], RhanTegoth: [['freeze', .75], ['troll', .7]], Ithaqua: [['gale', .9], ['freeze', 1]], KingInYellow: [['ritual', 1.1], ['dread', 1.15]] };
 /** Each new god has a voice of its own. */
 const roars: Partial<Record<UnitType, [Parameters<typeof play>[0], number]>> = { KingInYellow: ['roar', 1.15], Cthulhu: ['roar', .8], YogSothoth: ['curse', .6], Tsathoggua: ['growl', .55], RhanTegoth: ['troll', .7], Ithaqua: ['screech', .5] };
 scene.onRite = (beat, type, f, a) => {

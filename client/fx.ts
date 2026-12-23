@@ -51,7 +51,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   }
   const god = risen as { f: FactionId; area: AreaId } | null; // the water carries its own sounds, timed to scene.ts
   if (god) { play('submerge', .9); duck(-5, 3000); setTimeout(() => { play('wave', 1.2, undefined, .85); play('slam', .7, undefined, .75); titleCard('Cthulhu Rises', `in ${AREAS[god.area].name}, with everyone he took below`, FACTIONS[god.f].color, 'big', { over: 'Out of the deep', god: 'Cthulhu' }); }, reduced.matches ? 0 : 850); return; }
-  if (submerged) { play('submerge'); play('whisper', .5); duck(-4, 3000); if (!reduced.matches) setTimeout(() => play('wave', .9, undefined, .9), 2500); }
+  if (submerged) { play('submerge'); play('dread', .5); duck(-4, 3000); if (!reduced.matches) setTimeout(() => play('wave', .9, undefined, .9), 2500); }
   const newBooks = cur.seats.flatMap((f) => cur.f[f].spellbooks.filter((x) => !prev.f[f].spellbooks.includes(x)).map((x) => ({ f, x })));
   const ritual = added(prev.log, cur.log).some((l) => l.includes(' performs a Ritual of Annihilation'));
 
@@ -84,7 +84,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   if (said.some((l) => /howl/i.test(l))) play('wendigo');
   if (cur.battle && !prev.battle) { sound = 'battle'; duck(-8, 6000); }
   else if (removed && (cur.battle || prev.battle)) sound = 'kill';
-  else if (captured) sound = 'whisper';
+  else if (captured) sound = 'dread';
   else if (cur.gates.length > prev.gates.length) sound = 'gate';
   else if (summoned) sound = 'summon';
   else if (recruited) sound = 'recruit';

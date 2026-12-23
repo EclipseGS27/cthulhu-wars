@@ -83,7 +83,21 @@ const girth:Record<UnitType,number>={
  Wendigo:.28,GnophKeh:.33,RhanTegoth:.42,Ithaqua:.27
 };
 export interface Stand {id:string;type:UnitType;area:AreaId;x:number;y:number;pinned?:boolean;side?:-1|1}
-const GATE=17,UNIT=800/30; // grid units: the stones around a Gate, and one unit of the 3D board
+export const GATE=19.5,UNIT=800/30; // grid units: the rock of a Gate, which nobody but its keeper stands on, and one unit of the 3D board
+/** How close to the middle of a Gate a model of this reach may stand. */
+export const clearOf=(reach:number)=>GATE+reach*.85;
+/** A free place beside the Gate for each newcomer: near it, on its own land, clear of the others, and the tall ones behind. */
+function beside(map:MapId,a:AreaId,gx:number,gy:number,reach:number,tall:number,taken:{x:number;y:number;r:number}[]):[number,number]{
+ let best=Infinity,at:[number,number]=[gx,gy-clearOf(reach)];
+ for(let ring=0;ring<6;ring++)for(let i=0;i<36;i++){
+  const t=(i+ring*.5)/36*Math.PI*2,d=clearOf(reach)+.5+ring*7,x=gx+Math.cos(t)*d,y=gy+Math.sin(t)*d;
+  if(x<8||x>792||y<9||y>391)continue;
+  let cost=ring*5+Math.max(0,Math.sin(t))*tall*5+(areaAt(map,x,y)===a?0:70);
+  for(const o of taken){const gap=reach+o.r-Math.hypot(o.x-x,o.y-y);if(gap>0)cost+=gap*7}
+  if(cost<best){best=cost;at=[x,y]}
+ }
+ return at;
+}
 /** Push models apart until none stands inside another, wherever on the board they are. A packed Area also shrinks its models a little. */
 export function spread(map:MapId,list:Stand[],gates:AreaId[]):Map<string,{x:number;y:number;scale:number}>{
  const shrink=new Map<AreaId,number>(),at=list.map(s=>({...s}));
@@ -92,6 +106,8 @@ export function spread(map:MapId,list:Stand[],gates:AreaId[]):Map<string,{x:numb
  for(let round=0;round<7;round++){
   list.forEach((s,i)=>{at[i].x=s.x+((i*37)%7-3)*.2;at[i].y=s.y+((i*53)%7-3)*.2});
   const r=list.map(reach);
+  for(const g of stones){const taken:{x:number;y:number;r:number}[]=[];
+   list.forEach((s,i)=>{if(s.area!==g.a||s.pinned||s.side)return;const [x,y]=beside(map,g.a,g.x,g.y,r[i],height[s.type],taken);at[i].x=x;at[i].y=y;taken.push({x,y,r:r[i]})});}
   for(let step=0;step<90;step++){
    for(let i=0;i<at.length;i++){
     const a=at[i];
@@ -105,13 +121,15 @@ export function spread(map:MapId,list:Stand[],gates:AreaId[]):Map<string,{x:numb
      a.x-=dx*push*wa;a.y-=dy*push*wa;b.x+=dx*push*wb;b.y+=dy*push*wb;
     }
     if(a.pinned)continue;
-    for(const g of stones){const dx=a.x-g.x,dy=a.y-g.y,d=Math.hypot(dx,dy)||.01,need=GATE+r[i]*.55;if(d<need){a.x+=dx/d*(need-d)*.6;a.y+=dy/d*(need-d)*.6}}
-    const [cx,cy,w,h]=zone(map,a.area),roomy=a.side?2:1.35,mx=w*roomy+4,my=h*(a.side?1.3:1.2)+4;
+    const [cx,cy,w,h]=zone(map,a.area),roomy=a.side?2:1.35,by=stones.some(g=>g.a===a.area)?clearOf(r[i])+14:0,mx=Math.max(by,w*roomy+4),my=Math.max(by,h*(a.side?1.3:1.2)+4);
     a.x=Math.max(cx-mx,Math.min(cx+mx,a.x));a.y=Math.max(cy-my,Math.min(cy+my,a.y));
     if(a.side)a.x=a.side>0?Math.max(cx+3+r[i]*.6,a.x):Math.min(cx-3-r[i]*.6,a.x);
     a.x=Math.max(8,Math.min(792,a.x));a.y=Math.max(9,Math.min(391,a.y));
     // never drift onto a neighbour's land: that would misread as a move
     if(!a.side&&areaAt(map,a.x,a.y)!==a.area){a.x+=(cx-a.x)*.12;a.y+=(cy-a.y)*.22}
+    // last word: a Gate is solid rock
+    for(const g of stones){const dx=a.x-g.x,dy=a.y-g.y,d=Math.hypot(dx,dy)||.01,need=clearOf(r[i]);if(d<need){a.x=g.x+dx/d*need;a.y=g.y+dy/d*need}}
+    a.x=Math.max(8,Math.min(792,a.x));a.y=Math.max(9,Math.min(391,a.y));
    }
   }
   const tight=new Set<AreaId>();
