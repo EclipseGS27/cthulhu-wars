@@ -3,16 +3,13 @@ import {AREAS,isArea} from '../src/engine/map';
 import type {GameState} from '../src/engine/types';
 import {glyph,medal} from './insignia';
 import {FACTION_TEXT,OATH_TEXT,face} from './cards';
+import {SHORT} from './short';
 import {gateCount,hasAbility,unitTypes} from '../src/engine/engine';
-const fmt=(t:string)=>{const i=t.indexOf(': ');return i>0?`<b>${t.slice(0,i)}:</b> ${t.slice(i+2)}`:t;};
 
 export const portrait=(f:FactionId,t:UnitType)=>`<img class="portrait" alt="" src="./units/${face(f,t)}.webp">`;
 export const patron:Record<FactionId,UnitType>={GC:'Cthulhu',BG:'ShubNiggurath',CC:'Nyarlathotep',YS:'Hastur',OW:'YogSothoth',SL:'Tsathoggua',WW:'Ithaqua'};
 export const held=(s:GameState,f:FactionId)=>s.gates.filter(g=>g.controller&&s.units[g.controller].faction===f);
 const art:Record<FactionId,string>={GC:'wave',CC:'wing',BG:'claw',YS:'flower',OW:'BeyondOne',SL:'Lethargy',WW:'Hibernate'};
-// Full card text: faction ability, then each Great Old One's Awaken, Combat and abilities. Never shortened.
-const awaken=Object.fromEntries((Object.keys(FACTION_TEXT) as FactionId[]).map(f=>[f,[FACTION_TEXT[f].ability,...FACTION_TEXT[f].goos.flatMap(g=>[g.awaken,g.combat,...g.abilities])].map(fmt).join('<br>')])) as Record<FactionId,string>;
-
 function income(s:GameState,f:FactionId){
  const all=Object.values(s.units), field=all.filter(u=>u.faction===f&&isArea(u.loc));
  const books=s.f[f].spellbooks;
@@ -30,32 +27,27 @@ function income(s:GameState,f:FactionId){
  return {parts,total:Object.values(parts).reduce((a,b)=>a+b,0)};
 }
 
-export function ledger(s:GameState,f:FactionId,book:Record<SpellbookId,string>){
+export const TABS=['Overview','Spellbooks','Units','Powers'] as const;
+/** "Name (When): rule" split into its parts. */
+export const rule=(t:string)=>{const m=t.match(/^([^:(]+?)(?: \(([^)]*)\))?: ([\s\S]*)$/);return m?{name:m[1],when:m[2]??'',text:m[3]}:{name:'',when:'',text:t};};
+/** Everything about one faction, on four pages. combat: how a Unit fights, in words. */
+export function ledger(s:GameState,f:FactionId,book:Record<SpellbookId,string>,tab:string,combat:(t:UnitType)=>string,progress:(id:string)=>string,cost:(t:UnitType)=>number){
  const def=FACTIONS[f],st=s.f[f],units=Object.values(s.units).filter(u=>u.faction===f);
- const {parts,total}=income(s,f);
- const floor=Math.ceil(Math.max(...s.seats.map(x=>income(s,x).total))/2);
- const gates=held(s,f);
- const special=f==='OW'&&units.some(u=>u.type==='YogSothoth'&&isArea(u.loc))?['Yog-Sothoth himself']:f==='SL'&&s.slumber?['one asleep on the Faction Card']:[];
- const count=st.spellbooks.length;
- return `<div class="ledger">
- <div class="banner">${portrait(f,patron[f])}<div><h2>${def.name}</h2>
- <strong>${st.doom} Doom · ${count}/6 Spellbooks</strong>
- <p>${count===6?'Eligible to win · Unlimited Battle still costs 1 Power.':'Needs all six Spellbooks to win. Reaching 30 Doom can end the game.'}</p></div></div>
- <div class="columns"><section>
- <h3>${glyph('power')} Gather Power · ${Math.max(total,floor)}</h3>
- <small>Estimate if the board stays as it is</small>
- ${Object.entries(parts).map(([k,n])=>`<div class="entry">${k}<b>+${n}</b></div>`).join('')}
- <div class="entry">Minimum Power adjustment<b>+${Math.max(0,floor-total)}</b></div>
- <h3>${glyph('gate')} Gates · ${gateCount(s,f)}</h3>
- ${[...gates.map(g=>AREAS[g.area].name),...special].join(' · ')||'No controlled Gates'}
- <h3>${glyph('cult')} Pool · available pieces</h3>
- ${unitTypes(s,f).map(t=>`<div class="entry"><span>${portrait(f,t)}${UNIT_DEFS[t].name}</span><b>${units.filter(u=>u.type===t&&u.loc==='pool').length}</b></div>`).join('')}
- <h3>${medal(art[f])} Awakening</h3>${awaken[f]}${s.opts?.highPriests?`<h3>${glyph('cult')} High Priest</h3>${fmt(OATH_TEXT)}`:''}</section><section>
- <h3>${medal('archive')} Requirements · ${st.reqsMet.length}/6</h3>
- ${def.reqs.map(r=>`<div class="requirement ${st.reqsMet.includes(r.id)?'met':''}"><b>${st.reqsMet.includes(r.id)?'✓':'◇'}</b>${r.text}</div>`).join('')}
- <h3>${glyph('book')} Spellbooks</h3>
- ${def.spellbooks.map(b=>`<details open><summary>${medal(b)}${bookName(b)} ${st.spent?.includes(b)?' · Used':st.spellbooks.includes(b)?' · Learned':''}</summary>${book[b]}</details>`).join('')}
- </section></div></div>`;
+ const {parts,total}=income(s,f),floor=Math.ceil(Math.max(...s.seats.map(x=>income(s,x).total))/2),gather=Math.max(total,floor);
+ const gates=[...held(s,f).map(g=>AREAS[g.area].name),...(f==='OW'&&units.some(u=>u.type==='YogSothoth'&&isArea(u.loc))?['Yog-Sothoth himself']:f==='SL'&&s.slumber?['one asleep on the Faction Card']:[])];
+ const count=st.spellbooks.length, sect=(icon:string,h:string,side='')=>`<h3>${icon}<span>${h}</span>${side?`<em>${side}</em>`:''}</h3>`;
+ const row=(k:string,n:number)=>`<tr class="${n?'':'none'}"><td>${k}</td><td>${n?`+${n}`:'0'}</td></tr>`;
+ const body=tab==='Spellbooks'?`<div class="fpBooks">${def.spellbooks.map(b=>{const r=rule(book[b]),has=st.spellbooks.includes(b),used=st.spent?.includes(b);return `<article class="${has?'has':''}">${medal(b)}<div><h4>${bookName(b)}</h4><small>${r.when}${r.when?' · ':''}${used?'Used up':has?'Active':'Not taken yet'}</small><p>${r.text}</p></div></article>`;}).join('')}</div>`
+ :tab==='Units'?`<div class="fpUnits">${unitTypes(s,f).map(t=>{const all=units.filter(u=>u.type===t),n=(test:(u:typeof all[0])=>boolean)=>all.filter(test).length,d=UNIT_DEFS[t],r=rule(combat(t));return `<article><img alt="" src="./units/${face(f,t)}.webp"><div><h4>${d.name}</h4><small>${d.kind==='goo'?'Great Old One':d.kind==='monster'?'Monster':'Cultist'} · costs ${cost(t)} Power</small>
+   <p class="fpNums"><b>${n(u=>isArea(u.loc))}</b> on the map<b>${n(u=>u.loc==='pool')}</b> left to bring in${n(u=>u.loc==='captured')?`<b>${n(u=>u.loc==='captured')}</b> captured`:''}</p><p><b>Combat</b> ${r.text}</p></div></article>`;}).join('')}</div>`
+ :tab==='Powers'?`<div class="fpPowers">${[{h:'Faction power',icon:medal(art[f]),list:[FACTION_TEXT[f].ability]},...FACTION_TEXT[f].goos.map(g=>({h:g.name,icon:'',list:[g.awaken,g.combat,...g.abilities]})),...(s.opts?.highPriests?[{h:'High Priest',icon:glyph('cult'),list:[OATH_TEXT]}]:[])].map(x=>`<section>${sect(x.icon,x.h)}${x.list.map(l=>{const r=rule(l);return `<p>${r.name?`<b>${r.name}</b>${r.when?` <i>${r.when}</i>`:''}<br>`:''}${r.text}</p>`;}).join('')}</section>`).join('')}</div>`
+ :`<div class="fpOver"><section>${sect(medal('archive'),'Tasks',`${st.reqsMet.length} of 6 done`)}<p class="fpNote">Each finished task earns one Spellbook.</p><ol class="fpTasks">${[...def.reqs].sort((a,b)=>Number(st.reqsMet.includes(a.id))-Number(st.reqsMet.includes(b.id))).map(r=>{const done=st.reqsMet.includes(r.id),p=done?'':progress(r.id);return `<li class="${done?'done':''}"><i>${done?'✓':''}</i><div><b>${SHORT[r.id]??''}</b>${done?'':`<p>${r.text}</p>`}${p?`<small>${p}</small>`:''}</div></li>`;}).join('')}</ol></section>
+  <section>${sect(glyph('power'),'Gather Power',`+${gather}`)}<p class="fpNote">Next turn, if the board stays as it is.</p><table>${Object.entries(parts).map(([k,n])=>row(k,n)).join('')}${floor>total?row('Raised to half of the richest player',floor-total):''}</table>
+  ${sect(glyph('gate'),'Gates',String(gateCount(s,f)))}<p class="fpGates">${gates.map(g=>`<span>${g}</span>`).join('')||'None. Gates give 2 Power and 1 Doom every turn.'}</p></section></div>`;
+ return `<div class="fp"><nav class="fpSeats" aria-label="Factions">${s.seats.map(x=>`<button data-seat="${x}" class="${x===f?'on':''}" title="${FACTIONS[x].name}" aria-label="${FACTIONS[x].name}">${medal(x)}</button>`).join('')}</nav>
+ <aside><img class="fpGod" alt="" src="./units/${patron[f]}.webp"><h2>${def.name}</h2><dl>${[['power','Power',st.power],['doom','Doom',st.doom],['gate','Gates',gateCount(s,f)],['sign','Elder Signs',st.elderSigns.length]].map(([g,k,n])=>`<div>${glyph(g as string)}<dd>${n}</dd><dt>${k}</dt></div>`).join('')}</dl>
+ <p class="fpWin ${count===6?'ok':''}">${count===6?'<b>Can win.</b> All six Spellbooks, and any number of Battles in a turn.':`<b>${count} of 6 Spellbooks.</b> Cannot win before it has all six.`}</p></aside>
+ <main><div class="fpTabs" role="tablist">${TABS.map(x=>`<button role="tab" aria-selected="${x===tab}" data-tab="${x}" class="${x===tab?'on':''}">${x}</button>`).join('')}</div><div class="fpBody">${body}</div></main></div>`;
 }
 
 export function guide(s:GameState) {

@@ -11,7 +11,7 @@ import '@fontsource/alegreya/latin-700.css';
 import './game.css';
 import { die, result, showRoll } from './dice';
 import { glyph, medal, actionMark } from './insignia';
-import { ledger, patron, portrait } from './ledger';
+import { ledger, patron, portrait, rule } from './ledger';
 import { codex, fmt } from './codex';
 import { BOOK_TEXT, FACTION_TEXT, OATH_TEXT, UNIT_COMBAT_TEXT, UNIT_COST_TEXT, face } from './cards';
 import { setBattleMusic, setMenuMusic, rollSound, play, sting, audioSettings, setAudio, duck } from './audio';
@@ -55,7 +55,7 @@ let history: GameState[] = [];
 type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => void };
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
-  setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
+  setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, gateAsk: null as Command | null, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
   openReqs: new Set<string>(), menu: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
@@ -66,7 +66,7 @@ let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in
 let tutor: Tutorial | null = null;
 function save() { if (tutor) return; try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { const d = saved(); if (d) { s = d.s; bots = d.bots ?? {}; history = Array.isArray(d.history) ? d.history : []; } }
-const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null }); ui.picked.clear(); };
+const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null, gateAsk: null }); ui.picked.clear(); };
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
@@ -616,21 +616,28 @@ function clickArea(a: AreaId) {
 
 const labelLayer = document.createElement('div'); labelLayer.id = 'labels'; document.getElementById('stage')!.after(labelLayer);
 const labelEls = new Map<string, HTMLElement>();
+labelLayer.addEventListener('click', (e) => { const a = (e.target as HTMLElement).closest<HTMLElement>('[data-take]')?.dataset.take as AreaId | undefined, p = s && activePrompt(s); if (a && p?.kind === 'action' && !waitingOn(p)) takeGate(p.faction, a); });
 function syncLabels() {
   if (!s) { labelLayer.innerHTML = ''; labelEls.clear(); return; }
-  const S = s, tg = targets(), p = activePrompt(S);
+  const S = s, tg = targets(), p = activePrompt(S), mine = p?.kind === 'action' && !waitingOn(p) ? new Set(openGates(p.faction).map((g) => g.area)) : new Set<AreaId>();
+  const lit = highlights(); scene.wraps = S.battle ? [] : ['NorthPacific', 'IndianOcean'].filter((a) => ui.sel === a || lit.has(a) || scene.hoverArea === a) as AreaId[];
   const dests = ui.aim ? ui.aim.areas : p?.kind === 'retreat' && S.battle ? retreatDests(p.side) : promptAreas(p);
   for (const a of M(S).areas) {
     let el = labelEls.get(a);
     if (!el) { el = document.createElement('div'); el.dataset.area = a; labelLayer.append(el); labelEls.set(a, el); }
     const barred = p?.kind === 'retreat' && !!S.battle && M(S).adj[S.battle.area].includes(a) && !dests.includes(a);
     const show = barred || ui.sel === a || tg.has(a) || S.battle?.area === a || dests.includes(a as AreaId) || ui.moves.some((m) => m.to === a);
-    const cls = ['rl', show ? 'show' : '', S.iceAge === a ? 'frozen' : '', ui.sel === a ? 'sel' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : '', barred ? 'no' : ''].join(' ');
+    const cls = ['rl', show ? 'show' : '', S.iceAge === a ? 'frozen' : '', ui.sel === a ? 'sel' : '', S.gates.some((g) => g.area === a) ? 'gated' : '', S.battle?.area === a ? 'war' : '', tg.has(a) || dests.includes(a as AreaId) ? 'tgt' : '', barred ? 'no' : ''].join(' ');
     const holds = S.gates.find((g) => g.area === a), owner = holds?.controller ? S.units[holds.controller].faction : null;
-    const plates = S.battle ? '' : S.seats.filter((f) => unitsAt(a, f).length).map((f) => { const n = unitsAt(a, f).length, foe = S.seats.find((e) => e !== f && unitsAt(a, e).length) ?? S.seats.find((e) => e !== f)!, might = combatOf(S, f, a, foe); return `<i class="plate" style="--c:${C(f)};--p:${P(f)}">${seal(f)}<b>${n}</b>${might ? `<img src="./hud/battle.png" alt=""><b>${might}</b>` : ''}${owner === f ? '<img class="g" src="./hud/gate.png" alt="">' : ''}</i>`; }).join('') + (!S.battle && S.desecrated.includes(a) && S.seats.some((f) => unitsAt(a, f).length) ? '<i class="plate holy"><img class="g" src="./hud/YS.png" alt="">Desecrated</i>' : '') + (holds && !owner ? '<i class="plate open"><img class="g" src="./hud/gate.png" alt="">Unclaimed</i>' : '');
+    const plates = S.battle ? '' : S.seats.filter((f) => unitsAt(a, f).length).map((f) => { const n = unitsAt(a, f).length, foe = S.seats.find((e) => e !== f && unitsAt(a, e).length) ?? S.seats.find((e) => e !== f)!, might = combatOf(S, f, a, foe); return `<i class="plate" style="--c:${C(f)};--p:${P(f)}">${seal(f)}<b>${n}</b>${might ? `<img src="./hud/battle.png" alt=""><b>${might}</b>` : ''}${owner === f ? '<img class="g" src="./hud/gate.png" alt="">' : ''}</i>`; }).join('') + (!S.battle && S.desecrated.includes(a) && S.seats.some((f) => unitsAt(a, f).length) ? '<i class="plate holy"><img class="g" src="./hud/YS.png" alt="">Desecrated</i>' : '') + (holds && !owner ? mine.has(a) ? `<button class="plate take" data-take="${a}"><img class="g" src="./hud/gate.png" alt="">Take this Gate</button>` : '<i class="plate open"><img class="g" src="./hud/gate.png" alt="">Empty Gate</i>' : '');
     const html = `<span class="an">${AREAS[a].name}</span>${plates ? `<span class="plates">${plates}</span>` : ''}`;
     if (el.className !== cls) el.className = cls;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    if (scene.twinAt(a)) { // the piece of this ocean on the far side of the board
+      const k = `${a}~`; let far = labelEls.get(k); if (!far) { far = document.createElement('div'); far.dataset.area = a; labelLayer.append(far); labelEls.set(k, far); }
+      const fc = `${cls.replace(' gated', '')} far`, fh = `<span class="an">${AREAS[a].name}</span>${plates ? `<span class="plates">${plates.replace(/<button[^]*?<\/button>/g, '')}</span>` : ''}<span class="farTag">${a === 'IndianOcean' ? '← ' : ''}same Area as the far side${a === 'IndianOcean' ? '' : ' →'}</span>`;
+      if (far.className !== fc) far.className = fc; if (far.dataset.html !== fh) far.innerHTML = far.dataset.html = fh;
+    }
   }
   placeLabels();
 }
@@ -638,7 +645,7 @@ function placeLabels() {
   if (!s) return;
   const floor = innerHeight - 262 * (parseFloat(document.documentElement.style.getPropertyValue('--hud-scale')) || 1);
   for (const [a, el] of labelEls) {
-    const p = scene.labelAt(a as AreaId);
+    const p = a.endsWith('~') ? scene.twinAt(a.slice(0, -1) as AreaId)! : scene.labelAt(a as AreaId);
     el.style.display = p.visible ? '' : 'none';
     el.style.transform = `translate(${p.x}px, ${Math.min(p.y, floor - el.offsetHeight)}px) translate(-50%, 0)`; // never behind the console
   }
@@ -836,7 +843,7 @@ function tellFeed(f: FactionId, html: string, ms: number, line = '') {
   while (feed.children.length > 4) feed.firstChild!.remove();
 }
 /** Online, while someone else decides: who the table is waiting for. */
-const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="ws">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em></div></div>`;
+const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="wRing">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em></div></div>`;
 
 // ---------------------------------------------------------------- cartouches and the Doom Altar
 
@@ -1026,18 +1033,26 @@ function privateSigns(f: FactionId) {
   sheet('Elder Signs', `<section><h2>${FACTIONS[f].name}</h2>${!room && humans().length > 1 ? '<p>Only this player should see the values. Close before passing the screen back.</p>' : ''}<button class="main">View my Elder Signs</button></section>`, C(f));
   const d = document.querySelector<HTMLDialogElement>('dialog.folio[open]')!;
   const show = () => {
-    d.querySelector('section')!.innerHTML = `<h2>${FACTIONS[f].name}</h2><p>${s!.f[f].elderSigns.map((v) => glyph('sign') + ' ' + v).join(' &nbsp; ')} · ${s!.f[f].elderSigns.reduce((a, b) => a + b, 0)} hidden Doom</p>`;
+    d.querySelector('section')!.innerHTML = `<h2>${FACTIONS[f].name}</h2><p>${s!.f[f].elderSigns.map((v) => glyph('sign') + ' ' + v).join(' &nbsp; ')} · ${s!.f[f].elderSigns.reduce((a, b) => a + b, 0)} hidden Doom</p><p>Only you know these. Revealing adds them to your Doom at once. Otherwise they count when the game ends.</p><button class="plaque" data-show>Reveal them now</button>`;
+    d.querySelector('[data-show]')!.addEventListener('click', () => { d.close(); chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0); });
   };
   if (room || humans().length === 1) show(); else d.querySelector('section button')!.addEventListener('click', show);
   window.addEventListener('blur', () => d.close(), { once: true });
 }
+let fpTab = 'Overview';
 function inspect(f: FactionId) {
   const S = s!;
   const canReveal = (room ? me === f : !isBot(f)) && !tutor && S.phase !== 'over' && S.f[f].elderSigns.length > 0;
-  sheet('Faction · ' + FACTIONS[f].name, ledger(S, f, BOOK) + (canReveal ? '<footer class="responses"><button data-reveal>Reveal Elder Signs</button></footer>' : ''), C(f));
+  const page = () => ledger(s ?? S, f, BOOK, fpTab, (t) => traits(f, t).combat, (id) => reqProgress(f, id), (t) => summonCost(s ?? S, f, t)).replace('</aside>', `${canReveal ? '<button class="plaque" data-reveal>Reveal Elder Signs</button>' : ''}</aside>`);
+  sheet('Faction', page(), C(f));
   const d = document.querySelector<HTMLDialogElement>('dialog[open]')!;
-  d.classList.add('sheet'); d.style.setProperty('--art', `url(./units/${patron[f]}.webp)`); d.style.setProperty('--p', P(f));
-  d.querySelector('[data-reveal]')?.addEventListener('click', () => { d.close(); chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0); });
+  d.classList.add('sheet'); d.style.setProperty('--p', P(f));
+  d.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tab], [data-seat], [data-reveal]'); if (!b) return;
+    if (b.dataset.seat) { if (b.dataset.seat !== f) { d.close(); inspect(b.dataset.seat as FactionId); } return; }
+    if (b.dataset.tab) { fpTab = b.dataset.tab; play('book', .4); const box = document.createElement('div'); box.innerHTML = page(); d.querySelector('.fp')!.replaceWith(box.querySelector('.fp')!); markTerms(d); d.querySelector<HTMLElement>(`[data-tab="${fpTab}"]`)?.focus(); return; }
+    d.close(); chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0);
+  });
 }
 
 // ---------------------------------------------------------------- Spellbook requirements of the active faction (left edge, R hides it)
@@ -1118,19 +1133,19 @@ function scout(u: Unit, a: AreaId) {
   const { books, innate } = traits(f, t);
   const active = books.filter(b => S.f[f].spellbooks.includes(b))
     .filter(b => !['ThousandYoung', 'BloodSacrifice'].includes(b) || gooInPlay(f, 'ShubNiggurath'))
-    .filter(b => b !== 'ThirdEye' || gooInPlay(f, 'Hastur'))
-    .map(b => BOOK_TEXT[b]);
-  const abilities = [...innate.filter((x) => x !== UNIT_COST_TEXT[t]), ...active], later = books.filter((b) => !S.f[f].spellbooks.includes(b)).map(bookName);
+    .filter(b => b !== 'ThirdEye' || gooInPlay(f, 'Hastur'));
+  const abilities = innate.filter((x) => x !== UNIT_COST_TEXT[t]), later = books.filter((b) => !active.includes(b)), keeps = S.gates.some((g) => g.controller === u.id);
   const prompt = activePrompt(S);
   const opponent = prompt && 'faction' in prompt && prompt.faction !== f ? prompt.faction : null;
   const group = t === 'Undead' || t === 'Byakhee';
   const omit = unitsAt(a, f).filter(x => group ? x.type !== t : x.id !== u.id).map(x => x.id);
   const combat = t === 'Nyarlathotep' && !opponent ? S.f[f].spellbooks.length + ' + enemy books'
     : combatOf(S, f, a, opponent ?? f, omit, S.battle?.absorb);
-  return `<b>${esc(name(u))}</b> · ${AREAS[a].name}
-    <div style="color:${C(f)}">${FACTIONS[f].name} · ${UNIT_DEFS[t].kind === 'goo' ? 'Great Old One' : UNIT_DEFS[t].kind === 'monster' ? 'Monster' : 'Cultist'}</div>
-    <div>${group ? 'Group combat' : 'Combat'} ${combat} · Move ${hasAbility(S, f, 'CC') ? 2 : 1}</div>
-    ${abilities.map((x) => `<p>${fmt(x)}</p>`).join('')}${later.length ? `<p class="later">Stronger with: ${later.join(', ')}</p>` : ''}`;
+  const line = (icon: string, x: string) => { const r = rule(x); return `<div class="tpRow">${icon}<p><b>${r.name || FACTIONS[f].name}</b>${r.when ? ` <i>${r.when}</i>` : ''}<br>${r.text}</p></div>`; };
+  return `<header style="--c:${C(f)}">${seal(f)}<div><b>${esc(name(u))}</b><small>${FACTIONS[f].name} · ${UNIT_DEFS[t].kind === 'goo' ? 'Great Old One' : UNIT_DEFS[t].kind === 'monster' ? 'Monster' : 'Cultist'}</small></div></header>
+    <div class="tpStats"><span>${medal('battle')}<b>${combat}</b> ${group ? 'Combat together' : 'Combat'}</span><span>${medal('move')}<b>${hasAbility(S, f, 'CC') ? 2 : 1}</b> ${hasAbility(S, f, 'CC') ? 'Areas' : 'Area'} a move</span>${keeps ? `<span>${medal('gate')}Holds the Gate</span>` : ''}</div>
+    ${active.length ? `<h5>Active Spellbooks</h5>${active.map((b) => line(medal(b), BOOK_TEXT[b])).join('')}` : ''}${abilities.length ? `<h5>Powers</h5>${abilities.map((x) => line('', x)).join('')}` : ''}
+    ${later.length ? `<p class="later">Gets stronger with ${later.map(bookName).join(', ')}</p>` : ''}`;
 }
 function unitTip(u: Pick<Unit, 'faction' | 'type'> & { id?: string }, cost?: Order['cost']) {
   const f = u.faction, d = UNIT_DEFS[u.type];
@@ -1489,6 +1504,14 @@ function nextName(f: FactionId) {
   const S = s!, ord = playOrder(), i = ord.indexOf(f), next = ord.slice(1).map((_, k) => ord[(i + k + 1) % ord.length]).find((x) => S.f[x].power > 0 && !S.f[x].hibernating);
   return next ? `then ${FACTIONS[next].name}` : S.f[f].power > 0 ? 'then you again' : 'ends the Phase';
 }
+/** Gates standing empty that this player could take right now, for nothing. */
+function openGates(f: FactionId): { area: AreaId; cmd: Command }[] {
+  const p = activePrompt(s!); if (p?.kind !== 'action' || p.faction !== f) return [];
+  return s!.gates.filter((g) => !g.controller).flatMap((g) => { const u = unitsAt(g.area, f).find((x) => legal(f, { type: 'controlGate', area: g.area, unit: x.id })); return u ? [{ area: g.area, cmd: { type: 'controlGate', area: g.area, unit: u.id } as Command }] : []; });
+}
+function takeGate(f: FactionId, area: AreaId) { const g = openGates(f).find((x) => x.area === area); ui.gateAsk = null; if (g) { play('select'); send(f, g.cmd); } else render(); }
+/** Players forget a free Gate, so ending a turn beside one asks first. */
+function finishTurn(f: FactionId, cmd: Command) { if (!tutor && openGates(f).length) { ui.gateAsk = cmd; play('error', .5); return render(); } send(f, cmd); }
 function sealZone(p: Prompt | undefined): string {
   if (!p || p.kind === 'gameOver') return '';
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
@@ -1500,18 +1523,19 @@ function sealZone(p: Prompt | undefined): string {
   else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
   else if (p.kind === 'action') {
     main = !ui.moving && legal(f, { type: 'endTurn' })
-      ? sealButton('<b>End<br>Turn</b>', nextName(f), () => send(f, { type: 'endTurn' }), C(f))
+      ? sealButton('<b>End<br>Turn</b>', nextName(f), () => finishTurn(f, { type: 'endTurn' }), C(f))
       : sealButton('<b>End<br>Turn</b>', 'take an Action first', null, C(f));
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
-      + (st.elderSigns.length ? B(glyph('sign') + 'Peek Elder Signs', () => privateSigns(f), 'plaque sm') + B('Reveal Elder Signs', () => chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0), 'plaque sm') : '')
+      + (st.elderSigns.length ? B(`${glyph('sign')}Elder Signs (${st.elderSigns.length})`, () => privateSigns(f), 'plaque sm') : '')
       + anytime(room ? [f] : humans(), f)
       + oaths(room ? [f] : humans())
-      + ((S.opts?.duel && !stranded(S, f)) || S.turnState.mainDone || st.hibernating ? '' : `<button class="plaque pass" ${hold(() => send(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass<small>lose ${st.power} Power</small></button>`);
+      + ((S.opts?.duel && !stranded(S, f)) || S.turnState.mainDone || st.hibernating ? '' : `<button class="plaque pass" ${hold(() => finishTurn(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass<small>lose ${st.power} Power</small></button>`);
   } else if (p.kind === 'loseAcolytes') {
     const n = ui.picked.size;
     main = sealButton('<b>Confirm</b>', `${n}/${p.count}`, n === p.count ? () => send(f, { type: 'loseAcolytes', units: [...ui.picked] }) : null, C(f));
   }
-  return `<div class="side">${tutor ? (tutor.course === 'priests' ? oaths(humans()) : '') : side}${undoBtn}</div>${main}`;
+  const free = tutor || !f ? [] : openGates(f);
+  return `${free.length ? `<button class="claim" ${on(() => takeGate(f, free[0].area))} title="One of your Cultists stands beside an empty Gate. Taking it is free and does not use your Action.">${medal('gate')}<span><b>Take the Gate</b>${AREAS[free[0].area].name}${free.length > 1 ? ` and ${free.length - 1} more` : ''} · free</span></button>` : ''}<div class="side">${tutor ? (tutor.course === 'priests' ? oaths(humans()) : '') : side}${undoBtn}</div>${main}`;
 }
 
 // ---------------------------------------------------------------- overlay: decree cards, battle plates, results
@@ -1522,6 +1546,11 @@ function decree(f: FactionId | null, title: string, body: string, inner: string,
 function overlay(p: Prompt | undefined): string {
   if (!p) return '';
   const S = s!;
+  if (ui.gateAsk && p.kind === 'action' && !waitingOn(p)) {
+    const f = p.faction, free = openGates(f), cmd = ui.gateAsk;
+    if (free.length) return decree(f, free.length > 1 ? 'Empty Gates are waiting' : 'An empty Gate is waiting', `Your Cultist stands beside it. Taking a Gate is <b>free</b>, does not use your Action, and gives you 2 Power and 1 Doom every turn.`,
+      `<div class="choices">${free.map((g) => B(`Take the Gate in ${AREAS[g.area].name}`, () => takeGate(f, g.area), 'wax')).join('')}${B(cmd.type === 'pass' ? 'Leave it and pass' : 'Leave it and end the turn', () => { ui.gateAsk = null; send(f, cmd); }, 'plaque')}</div>`);
+  }
   if (p.kind === 'gameOver') return results();
   if (S.battle) return warOverlay(p);
   const f = p.faction as FactionId;
@@ -1648,10 +1677,11 @@ function setLoss(u: Unit, kind: 'kill' | 'pain', cap: number, need = 99) {
   for (const id of Object.keys(ui.assign)) if (id !== u.id && count() > need) { const have = ui.assign[id].split(','), i = have.indexOf(kind); if (i >= 0) { have.splice(i, 1); ui.assign[id] = have.join(','); } }
   play('click', 0.6); render();
 }
-/** Retreating units: the picked ones, or all of them when none is picked. */
+/** Who the next click on an Area sends: the Units picked by hand, or everyone who has nowhere to go yet. */
+const runners = (p: { side: 'A' | 'D' }) => { const all = painedNow(p.side), hand = all.filter((id) => ui.picked.has(id)); return hand.length ? hand : all.filter((id) => !ui.retreat[id]); };
 function fleeTo(side: 'A' | 'D', a: AreaId) {
-  const all = painedNow(side), some = all.filter((id) => ui.picked.has(id));
-  for (const id of some.length ? some : all) ui.retreat[id] = a;
+  const some = runners({ side });
+  for (const id of some.length ? some : painedNow(side)) ui.retreat[id] = a;
   ui.picked.clear(); play('click', 0.6); render();
 }
 
@@ -1685,7 +1715,7 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
       const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat', 'howl', 'berserk'].includes(p.kind);
       if (can) { click = on(() => toggle(u.id, max)); cls = ui.picked.has(u.id) ? 'picked' : 'can'; } else if (choosing) cls = 'dim';
     }
-    if (fleeing.includes(u.id)) tag = ui.retreat[u.id] ? `<span class="to">→ ${AREAS[ui.retreat[u.id]].name}</span>` : '<span class="to ask">where to?</span>';
+    if (fleeing.includes(u.id)) { tag = ui.retreat[u.id] ? `<span class="to">${AREAS[ui.retreat[u.id]].name}</span>` : '<span class="to ask">must run</span>'; cls = runners(p as Extract<Prompt, { kind: 'retreat' }>).includes(u.id) ? 'picked runs' : 'can runs'; }
     return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt="">${S.gates.some((g) => g.controller === u.id) ? '<i class="onGate" title="Controls the Gate here"></i>' : ''}</button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
   }).join('');
   const dice = roll ? (k === 'A' ? roll.attack : roll.defense) : null;
@@ -1751,11 +1781,17 @@ function warBar(p: Prompt, w: War): string {
     case 'harbinger': return bar(`${fName}: the Harbinger`, fmt(FACTION_TEXT.CC.goos[0].abilities[0]), B(`${glyph('power')} Take ${p.power} Power`, () => send(f, { type: 'harbinger', choice: 'power' }), 'wax') + B(`${glyph('sign')} Take 2 Elder Signs`, () => send(f, { type: 'harbinger', choice: 'elder' }), 'wax'));
     case 'retreatOrder': return bar(`${fName}: who retreats first?`, fmt(BOOK_TEXT.Madness), B(FACTIONS[b.attacker].name, () => send(f, { type: 'retreatOrder', first: 'A' }), 'wax') + B(FACTIONS[b.defender].name, () => send(f, { type: 'retreatOrder', first: 'D' }), 'wax'));
     case 'retreat': {
-      const owner = p.side === 'A' ? b.attacker : b.defender, all = painedNow(p.side), some = all.filter((id) => ui.picked.has(id)).length;
-      return bar(`${fName}: ${owner === f ? 'retreat your Pained Units' : `choose where ${FACTIONS[owner].name} flees (Madness)`}`,
-        some ? `Now choose where ${some === 1 ? 'this Unit goes' : `these ${some} Units go`}, here or on the map.` : `${all.some((id) => !ui.retreat[id]) ? `Choose an Area for ${all.length === 1 ? 'your Pained Unit' : `all ${all.length} Pained Units`}, or click single Units first to split them up.` : 'Everyone has somewhere to go. Confirm, or choose again.'} It must be next to the Battle and hold none of ${FACTIONS[p.side === 'A' ? b.defender : b.attacker].name}'s Units.`,
-        go('Confirm retreat', { type: 'retreat', dest: { ...ui.retreat } }),
-        `<div class="dests">${M(S).adj[b.area].map((d) => retreatDests(p.side).includes(d) ? `<button class="${all.every((id) => ui.retreat[id] === d) ? 'on' : ''}" ${on(() => fleeTo(p.side, d))}>${AREAS[d].name}</button>` : `<button class="no" disabled title="${FACTIONS[p.side === 'A' ? b.defender : b.attacker].name} has Units there">${AREAS[d].name}<small>enemy there</small></button>`).join('')}</div>`);
+      const owner = p.side === 'A' ? b.attacker : b.defender, foe = p.side === 'A' ? b.defender : b.attacker, all = painedNow(p.side), now = runners(p), free = retreatDests(p.side), placed = all.filter((id) => ui.retreat[id]).length;
+      const who = now.length === 1 ? `the ${UNIT_DEFS[S.units[now[0]].type].name.replace(' Cultist', '')}` : now.length === all.length ? `all ${all.length} Units` : `these ${now.length} Units`;
+      const step = now.length ? `<b>Click an Area below to send ${who} there.</b>${all.length > 1 && !ui.picked.size ? ' To split them up, click one Unit above first.' : ''}` : '<b>Everyone has somewhere to run.</b> Confirm, or click a Unit to change its Area.';
+      const spot = (d: AreaId) => {
+        const ok = free.includes(d), here = all.filter((id) => ui.retreat[id] === d), g = S.gates.find((x) => x.area === d), mates = unitsAt(d, owner).length;
+        const note = ok ? [mates ? `${mates} of ${owner === f ? 'yours' : 'theirs'} here` : '', g ? (g.controller ? `${S.units[g.controller].faction === owner ? 'own' : FACTIONS[S.units[g.controller].faction].name} Gate` : 'empty Gate') : ''].filter(Boolean).join(' · ') || 'nobody here' : `${FACTIONS[foe].name} is here`;
+        return `<button class="${ok ? '' : 'no'} ${here.length ? 'on' : ''}" ${ok ? on(() => fleeTo(p.side, d)) : 'disabled'}><b>${AREAS[d].name}</b><small>${note}</small><span>${here.map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></button>`;
+      };
+      return bar(`${fName}: ${owner === f ? 'your Units in Pain must run' : `choose where ${FACTIONS[owner].name} runs (Madness)`}`, step,
+        `<span class="need ${placed === all.length ? 'ok' : 'bad'}">${medal('pain')}<b>${placed}/${all.length}</b> placed</span>${go('Confirm retreat', { type: 'retreat', dest: { ...ui.retreat } })}`,
+        `<div class="dests runTo">${[...M(S).adj[b.area]].sort((x, y) => Number(free.includes(y)) - Number(free.includes(x))).map(spot).join('')}</div>`);
     }
     case 'demand': return bar(`${fName}: Tsathoggua demands a sacrifice`, fmt(BOOK_TEXT.DemandSacrifice), B(`${glyph('sign')} Sleeper gains an Elder Sign`, () => send(f, { type: 'demand', choice: 'elder' }), 'wax') + B(`${medal('pain')} Our Kills count as Pains`, () => send(f, { type: 'demand', choice: 'mercy' }), 'wax'));
     case 'howl': return bar(`${fName}: the Wendigos howl`, ids.length ? 'Now choose where this Unit flees, here or on the map.' : 'Pick one of your Units to flee before the Battle, then an adjacent Area.', go('Flee', ids.length && ui.retreat.howl ? { type: 'howl', unit: ids[0], to: ui.retreat.howl } : null),
