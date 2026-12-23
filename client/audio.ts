@@ -3,11 +3,12 @@ export type Sfx =
   | 'click' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
   | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'
   | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS' | 'sting-OW' | 'sting-SL' | 'sting-WW'
-  | 'chorus' | 'growl' | 'troll' | 'gale' | 'freeze' | 'wind' | 'portal' | 'curse' | 'wendigo' | 'snore' | 'hiss' | 'slam' | 'claw' | 'wet' | 'arcane' | 'ice' | 'wave' | 'bolt' | 'whoosh' | 'stab' | 'screech' | 'horn';
+  | 'chorus' | 'growl' | 'troll' | 'gale' | 'freeze' | 'wind' | 'portal' | 'curse' | 'wendigo' | 'snore' | 'hiss' | 'slam' | 'claw' | 'wet' | 'arcane' | 'ice' | 'wave' | 'bolt' | 'whoosh' | 'stab' | 'screech' | 'horn'
+  | 'flame' | 'coin' | 'crack' | 'gong' | 'toll' | 'handbell' | 'yourturn';
 
-const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6, 'sting-OW': 0.6, 'sting-SL': 0.6, 'sting-WW': 0.55, claw: .5, slam: .75, whoosh: .45, wet: .5, stab: .5, growl: .5, troll: .5, gale: .5, wind: .45, screech: .4, chorus: .5, snore: .6, arcane: .5, bolt: .5, wave: .55, ice: .6, hiss: .45 };
+const VOL: Partial<Record<Sfx, number>> = { error: 0.4, move: 0.5, recruit: 0.45, 'sting-GC': 0.6, 'sting-CC': 0.6, 'sting-BG': 0.5, 'sting-YS': 0.6, 'sting-OW': 0.6, 'sting-SL': 0.6, 'sting-WW': 0.55, claw: .5, slam: .75, whoosh: .45, wet: .5, stab: .5, growl: .5, troll: .5, gale: .5, wind: .45, screech: .4, chorus: .5, snore: .6, arcane: .5, bolt: .5, wave: .55, ice: .6, hiss: .45, flame: .5, coin: .4, crack: .65, gong: .5, toll: .7, handbell: .4, yourturn: .75 };
 /** Sounds heard often have several takes. */
-const TAKES: Partial<Record<Sfx, number>> = { claw: 3 };
+const TAKES: Partial<Record<Sfx, number>> = { claw: 3, coin: 3, crack: 2 };
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 const buffers = new Map<string, Promise<AudioBuffer | null>>();

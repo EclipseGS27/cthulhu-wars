@@ -145,7 +145,7 @@ function factions(x: MenuCtx) {
 
 function options(x: MenuCtx) {
   const a = audioSettings();
-  const slider = (k: string, label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
+  const slider = (k: string, label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" style="--v:${v * 100}%" data-set="${k}"></label>`;
   const full = !!document.fullscreenElement, q = x.quality();
   return `<div class="pg opt">${head(x, 'Options', 'Changes are saved on this computer.')}
     <div class="cols2"><section class="slab"><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}

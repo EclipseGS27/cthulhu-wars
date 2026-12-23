@@ -56,7 +56,7 @@ export function guide(s:GameState) {
  return `<section class="guide"><h2>Turn ${s.turn} · Player aid</h2>
  <p>Select a faction at the top of the table to see its Power breakdown, available pieces and Spellbooks.</p>
  <h3>${glyph('power')} Gather Power</h3>
- One per Cultist on the map, two per controlled Gate, one per abandoned Gate and one per captive returned. Add faction bonuses. Each faction gets at least half the highest total, rounded up.
+ One per Cultist on the map, two per controlled Gate, one per abandoned Gate and one per captive sacrificed. Add faction bonuses. Each faction gets at least half the highest total, rounded up.
  <h3>${glyph('ritual')} First player and Doom</h3>
  Skip Doom on turn one. On later turns the player with most Power chooses direction. The previous first player breaks ties. Each controlled Gate scores 1 Doom. Each player may then perform one Ritual.
  <p class="hint">Current Ritual · ${price} Power for 1 more Doom per controlled Gate and 1 hidden Elder Sign per Great Old One in play. ${price===10?'Instant Death ends play after this Doom phase.':'The marker advances after each Ritual.'}</p>
