@@ -2,6 +2,7 @@
 import { bookName, FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
+import { reduced } from './motion';
 import { play, sting, duck } from './audio';
 import { burst } from './juice';
 import { added } from './shows';
@@ -29,7 +30,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   const was = prev.units, now = cur.units;
   let sound: Parameters<typeof play>[0] | null = null;
   const awakened: { f: FactionId; type: string; area: AreaId }[] = [];
-  let summoned = 0, recruited = 0, moved = 0, removed = 0, captured = 0, submerged = 0;
+  let summoned = 0, recruited = 0, moved = 0, removed = 0, captured = 0, submerged = 0; let risen: { f: FactionId; area: AreaId } | null = null;
   for (const id in now) {
     const a = was[id], b = now[id];
     if (!a || a.loc === b.loc) continue;
@@ -37,11 +38,15 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     if (a.loc === 'pool' && isArea(b.loc)) {
       if (kind === 'goo') awakened.push({ f: b.faction, type: b.type, area: b.loc });
       else if (kind === 'monster') summoned++; else recruited++;
-    } else if (isArea(a.loc) && isArea(b.loc)) moved++;
+    } else if (a.loc === 'submerged' && isArea(b.loc)) { if (kind === 'goo') risen = { f: b.faction, area: b.loc }; }
+    else if (isArea(a.loc) && isArea(b.loc)) moved++;
     else if (isArea(a.loc) && b.loc === 'pool') removed++;
     else if (b.loc === 'captured') captured++;
     else if (b.loc === 'submerged') submerged++;
   }
+  const god = risen as { f: FactionId; area: AreaId } | null; // the water carries its own sounds, timed to scene.ts
+  if (god) { play('submerge', .9); duck(-5, 3000); setTimeout(() => { play('wave', 1.2, undefined, .85); play('slam', .7, undefined, .75); titleCard('Cthulhu rises', `out of the deep in ${AREAS[god.area].name}`, FACTIONS[god.f].color, 'big'); }, reduced.matches ? 0 : 850); return; }
+  if (submerged) { play('submerge'); play('whisper', .5); duck(-4, 3000); if (!reduced.matches) setTimeout(() => play('wave', .9, undefined, .9), 2500); }
   const newBooks = cur.seats.flatMap((f) => cur.f[f].spellbooks.filter((x) => !prev.f[f].spellbooks.includes(x)).map((x) => ({ f, x })));
   const ritual = added(prev.log, cur.log).some((l) => l.includes(' performs a Ritual of Annihilation'));
 
@@ -75,7 +80,6 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
   if (cur.battle && !prev.battle) { sound = 'battle'; duck(-8, 6000); }
   else if (removed && (cur.battle || prev.battle)) sound = 'kill';
   else if (captured) sound = 'whisper';
-  else if (submerged) sound = 'submerge';
   else if (cur.gates.length > prev.gates.length) sound = 'gate';
   else if (summoned) sound = 'summon';
   else if (recruited) sound = 'recruit';
