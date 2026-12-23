@@ -105,9 +105,9 @@ export class Candles {
       if (down >= 1) { this.flareT = -1; this.blaze = 0; }
     }
     this.now.set(base.flame).lerp(this.flareColor, this.blaze);
-    // each group burns on its own: a slow breath, a quick tremble, and now and then a flame that nearly goes out
+    // Each group breathes slowly on its own. It lights the whole table, so it never trembles: anything quick or deep here reads as the screen flickering. The flames themselves may dance.
     this.gust = Math.max(0, this.gust - dt * 1.3); const wave = (x: number, s: number) => Math.sin(x + s) * .5 + Math.sin(x * 2.17 + s * 3.1) * .3 + Math.sin(x * 4.63 + s * 1.7) * .2;
-    this.burn = this.burn.map((_, i) => { if (calm) return 1; const dip = THREE.MathUtils.smoothstep(wave(t * .55, i * 11), .62, .9); return (1 + .1 * wave(t * 1.1, i * 7) + .09 * wave(t * 6.1, i * 5)) * (1 - .38 * dip * (.7 + .3 * Math.sin(t * 31))) * (1 - .45 * this.gust); });
+    this.burn = this.burn.map((_, i) => { if (calm) return 1; return (1 + .05 * wave(t * .7, i * 7) + .02 * wave(t * 1.9, i * 5)) * (1 - .2 * this.gust); });
     for (const { m, group } of this.flames) {
       const s = m.uniforms.seed.value;
       m.uniforms.tint.value.copy(this.now); if (!calm) m.uniforms.time.value = t * (1 + .5 * this.blaze);
@@ -115,7 +115,7 @@ export class Candles {
     }
     this.lights.forEach((l, i) => {
       l.color.copy(this.now);
-      if (!calm) l.position.copy(this.stand[i]).add(this.shift.set(wave(t * 2.3, i * 3) * .3, wave(t * 1.7, i * 4) * .18, wave(t * 2.9, i * 9) * .3)); // the highlights wander with the flame
+      if (!calm) l.position.copy(this.stand[i]).add(this.shift.set(wave(t * .5, i * 3) * .15, wave(t * .4, i * 4) * .1, wave(t * .6, i * 9) * .15)); // the highlights drift a little
       l.intensity = (base.glow * this.high + 48 * this.blaze) * this.burn[i];
     });
     this.wax.emissive.copy(this.now); this.wax.emissiveIntensity = .05 + .16 * this.blaze;

@@ -15,7 +15,13 @@ export class Lens {
   private composer: EffectComposer; private last: ShaderPass; private bloom: UnrealBloomPass; on = true;
   constructor(private r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
     const t = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(4, 4) }); // the depth says where in the room each point of the picture is
-    this.composer = new EffectComposer(r, t); this.composer.addPass(new RenderPass(scene, camera)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .32, .5, 1.3); this.composer.addPass(this.bloom);
+    this.composer = new EffectComposer(r, t); this.composer.addPass(new RenderPass(scene, camera)); this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), .32, .5, 1.3); const pass = this.bloom.materialHighPassFilter;
+    // The bloom works at half size. Each of its points takes in every pixel it stands for, not one of them, and none counts for more than 6: a lone highlight neither blinks as the camera moves nor flashes across the picture.
+    pass.fragmentShader = `uniform sampler2D tDiffuse; uniform float luminosityThreshold, smoothWidth; varying vec2 vUv;
+      void main(){ vec2 px = 1./vec2(textureSize(tDiffuse, 0)); vec3 sum = vec3(0.);
+        for (int i = 0; i < 4; i++) { vec3 c = max(texture2D(tDiffuse, vUv + px*vec2(i % 2 == 0 ? -1. : 1., i < 2 ? -1. : 1.)).rgb, 0.); float l = dot(c, vec3(.2126, .7152, .0722)); c *= min(1., 6./max(l, 1e-4)); sum += c*smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, l); }
+        gl_FragColor = vec4(sum*.25, 1.); }`; pass.needsUpdate = true;
+    this.composer.addPass(this.bloom);
     this.last = new ShaderPass(new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, rip: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, wide: { value: 1 }, hit: { value: 0 }, trauma: { value: 0 }, tDepth: { value: null }, back: { value: new THREE.Matrix4() }, time: { value: 0 }, at: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, hue: { value: Array.from({ length: LAMPS }, () => new THREE.Color()) }, focus: { value: new THREE.Vector4() }, smoke: { value: 0 }, dusk: { value: 0 }, table: { value: 1 }, shade: { value: new THREE.Color() }, half_: { value: new THREE.Vector2() }, px: { value: new THREE.Vector2() }, crisp: { value: .5 } },
       vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse; uniform vec4 rip[4]; uniform float wide, hit, trauma, time, smoke, dusk, table; uniform sampler2D tDepth; uniform mat4 back; uniform vec4 at[${LAMPS}], focus; uniform vec3 hue[${LAMPS}], shade; uniform vec2 half_, px; uniform float crisp;

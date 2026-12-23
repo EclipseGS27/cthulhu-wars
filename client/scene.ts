@@ -984,7 +984,6 @@ export class BoardScene {
     const hush = 1 - (this.cata ? .42 : .68) * this.candles.blaze;
     this.key.color.copy(L.key); this.rim.color.copy(L.rim); this.sky.color.copy(L.sky); this.sky.groundColor.copy(L.ground);
     this.key.intensity = L.keyPower * hush; this.rim.intensity = L.rimPower * hush; this.sky.intensity = L.skyPower * hush; this.scene.environmentIntensity = .55 * hush;
-    if (!calm) this.key.position.set(-11 + 1.1 * Math.sin(t * .13), 18, 8 + .9 * Math.cos(t * .097)); // shadows lean, very slowly
     this.shine(calm ? 0 : t); Object.assign(this.air, { smoke: L.smoke, dusk: L.dusk, time: calm ? 0 : t, table: this.cata ? 0 : 1 });
     { const u = (this.dust.material as THREE.ShaderMaterial).uniforms; if (!calm) u.time.value = t; u.tint.value.copy(this.candles.tint); u.tall.value = this.renderer.domElement.height; u.power.value = 1.1 * MOODS[this.candles.mood].life; }
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
