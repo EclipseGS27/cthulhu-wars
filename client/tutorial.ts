@@ -267,7 +267,7 @@ const PRIESTS: Step[] = [
     more: 'You may swear it after <b>any</b> player\'s Action, while Power is gathered, and in the Doom Phase. He goes back to your Pool, not to them.',
     when: (v) => at(v.s, NEXT, 'CC').length > 0,
     todo: () => 'Press the glowing <b>Oath seal</b>, then Confirm.',
-    spot: () => [{ sel: '.oathSeal' }],
+    spot: () => [{ sel: '.oathBtn' }],
     allow: only(['oath'], 'Swear the Oath: press the glowing seal.'),
     done: (v) => priest(v).loc === 'pool' && at(v.s, NEXT, 'GC').length > 0,
   },

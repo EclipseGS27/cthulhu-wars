@@ -603,7 +603,7 @@ export class BoardScene {
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       o.userData.portal.uniforms.tint.value.set(col);
-      o.userData.color = g.controller ? col : null;
+      o.userData.color = g.controller ? col : null; o.userData.keeper = !!g.controller; if (s.gates.length && !arrivals) o.userData.raise(g.controller ? 1 : 0, 0);
     }
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.free(); this.gates.delete(a); }
     // desecration markers
@@ -649,7 +649,7 @@ export class BoardScene {
       const gate=s.gates.find(g=>g.area===area);
       ids.forEach(id=>{
         live.add(id);
-        const at=place.get(id)!, pos=point(at.x,at.y);
+        const at=place.get(id)!, pos=point(at.x,at.y); if (gate?.controller===id) pos.y=.075; // on the slab
         let f = this.figs.get(id);
         if (f?.dying) { const body = `${id}\u2020${++this.graves}`; this.kinds.set(body, s.units[id].type); this.figs.set(body, f); this.figs.delete(id); f = undefined; } // it came back while its fallen body still lay there: that body burns away, and a fresh model stands up
         if (!f) {
@@ -765,12 +765,14 @@ export class BoardScene {
       if (beat === 'roar') { this.v.ripple(up, tall * 2.2, 1, .7); this.v.dust(spot, tall * .5, '#4a4642', 12, h.c); this.v.sparks(up, { n: 140, color: h.c, speed: 8, life: 1, size: .05 }); this.v.quake(.7); } });
     this.scene.add(this.rite.group);
   }
-  /** Anyone standing between the camera and the rising god steps out of the picture. */
-  private inShot(f: Fig) {
-    const r = this.rite; if (!r || f.rite === r || r.closeness < .12) return false;
-    const god = r.group.position, eye = this.shotFrom, dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz), px = f.obj.position.x - eye.x, pz = f.obj.position.z - eye.z;
-    const along = (px * dx + pz * dz) / len, off = Math.abs(px * dz - pz * dx) / len, wide = f.kind === 'goo' ? 1.5 : .45;
-    return along > -1.5 && along < len - .5 && off < wide + .35 + r.tall * .27 * Math.max(.35, along / len);
+  /** Where a figure stands right now. While a god rises, whoever is over it or between it and the camera is shoved aside, and walks back when it is done. */
+  private footing(f: Fig) {
+    const r = this.rite; if (!r || f.rite === r || r.closeness < .12 || f.dying) return f.target;
+    const god = r.group.position, eye = this.shotFrom, wide = f.kind === 'goo' ? 1.4 : .4, out = f.target.clone(), dx = god.x - eye.x, dz = god.z - eye.z, len = Math.hypot(dx, dz) || 1;
+    const px = out.x - god.x, pz = out.z - god.z, far = Math.hypot(px, pz), clear = wide + .3 + r.tall * .24; if (far < clear) { const k = clear / Math.max(far, .05); out.x = god.x + (far < .05 ? clear : px * k); out.z = god.z + (far < .05 ? 0 : pz * k); }
+    const qx = out.x - eye.x, qz = out.z - eye.z, along = (qx * dx + qz * dz) / len, side = (qx * dz - qz * dx) / len, need = wide + .3 + r.tall * .27 * Math.max(.35, along / len);
+    if (along > -1.5 && along < len && Math.abs(side) < need) { const push = (need - Math.abs(side)) * (side < 0 ? -1 : 1); out.x += dz / len * push; out.z -= dx / len * push; }
+    return out;
   }
   private shotFrom = new THREE.Vector3();
   get summoning() { return !!this.rite; }
@@ -918,7 +920,7 @@ export class BoardScene {
         o.position.y+=arc*1.2;
         if(step===1) f.flight=undefined;
       } else {
-        o.position.lerp(f.target,Math.min(1,dt*12));
+        o.position.lerp(this.footing(f),Math.min(1,dt*(this.rite?5:12)));
       }
       const lift = this.selected.has(id) ? 0.35 : this.hoverUnit === id ? 0.08 : 0;
       if (lift && !f.flight && f.born > 1) o.position.y = f.target.y + lift;
@@ -938,7 +940,7 @@ export class BoardScene {
         o.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * (f.flight ? 11 : 5));
       } else o.rotation.y = toCamera;
       o.rotation.z = this.selected.has(id) && !calm ? Math.sin(t * Math.PI * 1.2) * 0.035 : 0;
-      const want = this.inShot(f) ? .001 : FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
+      const want = FIG * f.size * (this.hoverUnit === id ? 1.06 : 1);
       const sc = o.scale.x + (want - o.scale.x) * Math.min(1, dt * 8); o.scale.setScalar(sc);
     }
     // every selected Unit stands in a turning gold ring of its own; an Area is only ever outlined
@@ -958,6 +960,7 @@ export class BoardScene {
     }
     for (const [area, g] of this.gates) {
       if (!calm) g.userData.portal.uniforms.time.value = t;
+      { const want = g.userData.keeper ? 1 : 0, now = g.userData.raised() as number; g.userData.raise(calm ? want : now + Math.sign(want - now) * Math.min(Math.abs(want - now), dt * 1.5), calm ? 0 : t); }
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
       else if (g.userData.pay !== undefined && g.userData.pay < .5) { g.userData.pay += dt; g.scale.setScalar(1 + .38 * Math.sin(Math.PI * Math.sqrt(Math.min(1, g.userData.pay / .5)))); }
       else g.scale.setScalar(1);

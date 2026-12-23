@@ -70,3 +70,16 @@ All recorded or designed library sounds, none generated. Peak-normalised to -2 d
 | wet | 6bde2f07-af21-47df-83e7-f049e33bf499 | Impact, Slap, Drops, Wet 11 | 0.08-0.78 s |
 | whoosh | 689b1489-8811-4963-a9af-28187d5c7486 | Whoosh, Deep, Low, Cinematic | 0.5-1.8 s |
 | wind | 7c3d2edb-e5eb-4e25-99cb-fbebdc0b2244 | Wind Gust, Howling, Whistling, Polar | 10.9-13.9 s |
+
+## The count between turns, Rituals and your turn (Epidemic Sound, via Higgsfield)
+Real recordings, none generated, and played at their own pitch: a scale made by re-pitching one sound is what made these moments sound synthetic. `coin` rotates through three takes and `crack` through two.
+
+| name | Epidemic Sound id | title | trim |
+|---|---|---|---|
+| flame | e4b16a14-b1c9-4135-8815-35a040164ddd | Fire, Burst, Cinematic, Short, Moving Flame, Swooshes, Fire Gasp 02 | 0.22-1.72 s |
+| coin, coin2, coin3 | aba345d3-c8f9-4997-8b23-f7911fd7c09c | Objects, Coin, Wood, Placed | 0.12, 1.2 and 2.05 s, 0.5 s each |
+| crack, crack2 | 5cd66b28-7d9f-4879-98db-6611072d8c73 | Rocks, Break, Stones Shattering, Impact Then Break 02 | 1.86-3.36 and 3.96-5.36 s |
+| gong | 97fd5207-a419-4bcd-a9d6-cf067dd6f2d3 | Bells, Gong, Big, Deep, Kung Fu, Short, Choked, Hit | 0-1.5 s |
+| toll | 10088d51-10f8-444c-b79c-f9c800ba4e58 | Bells, Misc, Undertaker Bell, Gong, Dark, Meme Redesign | 0-4 s |
+| handbell | 2fb5789a-0201-425e-9eb0-a3965fe1bfbc | Bells, Handbell, Large, Single | 0-3 s |
+| yourturn | 4b211020-f67f-4946-af90-1da2f0778569 | Bells, Misc, Mid Low Tone, Single Hits | 0-2.8 s |

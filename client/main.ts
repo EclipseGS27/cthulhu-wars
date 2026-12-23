@@ -28,7 +28,7 @@ import { AID } from './aid';
 import './menu.css';
 import { clearNet, dot, isHere, keepTable, myTables, net, tablePanel, whoIs, type Net, type OnlineCtx } from './online';
 import { botMove, type BotLevel } from '../src/engine/bot';
-import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
+import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, seg, type BotSpeed, type MenuCtx } from './menu';
 import { markTerms, termHtml } from './terms';
 import { PHASES, phaseCards, rail } from './phases';
 import { wakings } from './awaken';
@@ -58,13 +58,13 @@ type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => voi
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, gateAsk: null as Command | null, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  openReqs: new Set<string>(), menu: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  openReqs: new Set<string>(), menu: false, prefs: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   /** A power aimed at an Area with several victims: only the choice between them is shown. */
   whom: '' as Command['type'] | '',
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
-  handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click', autoEnd: localStorage.getItem('cw-auto-end') === 'on',
+  handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click', autoEnd: localStorage.getItem('cw-auto-end') !== 'off',
 };
 let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in this local game
 let tutor: Tutorial | null = null;
@@ -207,15 +207,15 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
     return false;
   } finally { if (poll) polling = false; else if (!talk) sending = false; }
 }
-/** The lines a move added to the Chronicle. The server keeps only the last 200. */
+/** The lines a move added to the Log. The server keeps only the last 200. */
 function fresh(was: string[], now: string[]) {
   let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
   return now.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
 }
 window.addEventListener('hashchange', () => location.reload());
-const oathSeal = (f: FactionId) => `<button class="oathSeal" style="--c:${C(f)};--p:${P(f)}" ${on(() => chooseAction(f, { type: 'oath' }, 'Unspeakable Oath', null))} ${tipOf(`<h4>${FACTIONS[f].name}: Unspeakable Oath</h4><p>${fmt(OATH_TEXT)}</p>`)} aria-label="Unspeakable Oath, ${FACTIONS[f].name}">${seal(f)}</button>`;
+const oathSeal = (f: FactionId) => `<button class="oathBtn" style="--c:${C(f)};--p:${P(f)}" ${on(() => chooseAction(f, { type: 'oath' }, 'Unspeakable Oath', null))} ${tipOf(`<h4>${FACTIONS[f].name}: Unspeakable Oath</h4><p>${fmt(OATH_TEXT)}</p>`)} aria-label="Unspeakable Oath, ${FACTIONS[f].name}"><i><img src="./units/${face(f, 'HighPriest')}.webp" alt=""></i><span><b>Sacrifice High Priest</b><small>${humans().length > 1 && !room && f !== seat() ? `${FACTIONS[f].name} · ` : ''}+2 Power</small></span></button>`;
 /** One line for everyone who could swear right now. */
-const oaths = (list: FactionId[]) => { const able = list.filter((f) => legal(f, { type: 'oath' })); return able.length ? `<div class="oaths"><span>Oath <b>+2</b> Power</span>${able.map(oathSeal).join('')}</div>` : ''; };
+const oaths = (list: FactionId[]) => { const able = list.filter((f) => legal(f, { type: 'oath' })); return able.map(oathSeal).join(''); };
 /** Dragon Ascending may be used at any time, and Windwalker may take one Spellbook whenever it likes. */
 function anytime(list: FactionId[], turn: FactionId | null) {
   const S = s!, out: string[] = [];
@@ -279,6 +279,7 @@ const showHooks: Hooks = {
   C, hold: holdCards, annihilate: (f, gates, at, life) => scene.annihilate(f, gates, at, life), calm: () => scene.calmDown(), screenOf: (a) => scene.screenOf(a),
   gods: (f) => scene.gods(f).map((p) => scene.toScreen(p)), glint: (f) => { for (const p of scene.gods(f)) scene.glint(p); }, middle: () => ({ x: innerWidth / 2, y: innerHeight / 2 }),
   blocked: () => scene.summoning || !!document.querySelector('dialog.reveal[open]'),
+  area: (a) => AREAS[a].name, portrait: (f) => `./units/${patron[f]}.webp`,
   counter: (f, what) => document.querySelector<HTMLElement>(`.cart[data-f="${f}"] [data-key="${what === 'doom' ? 'dm' : 'sg'}-${f}"]`),
   repaint: () => { if (!s) return; const p = activePrompt(s); if (ui.side) paint('boards', () => boards(p)); else { const [l, r] = sides(); paint('cartL', () => carts(l, p)); paint('cartR', () => carts(r, p)); } paint('altar', ui.side ? wideAltar : altar); moveMarkers(); },
 };
@@ -321,6 +322,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
       const played = show ? perform(show, showHooks) : null; afterChange(prev, current); // the next faction's banner waits for the show
       if (!over) return; if (played) void played.then((ok) => { if (ok) endWorld(current); }); else endWorld(current);
     };
+    if (cards.length || show?.rites.length) scene.home_(); // what pays is spread over the whole map: step back and see all of it
     if (!cards.length) return last();
     // the turn's phases play out over the board, one card at a time, before anyone has to decide anything
     render(); document.body.classList.add('phasing');
@@ -713,7 +715,16 @@ scene.onFrame = () => { placeLabels(); placeRings(); botTick(); };
 
 // ---------------------------------------------------------------- render
 
-let shown = '', wasMine = true;
+let shown = '', wasMine = true, acts = false, cueAt = 0;
+/** A bell when your Actions begin, once whatever is playing has finished. A screen passed between friends has the banner instead. */
+function cueTurn(p: Prompt | undefined) {
+  if (p?.kind === 'nexus' || s!.battle) return; // a Battle does not end the turn
+  const now = p?.kind === 'action' && !waitingOn(p) && !tutor && (!!room || humans().length === 1);
+  if (now && !acts) { clearInterval(cueAt); const since = performance.now(); cueAt = window.setInterval(() => {
+    if (!acts || !s) return clearInterval(cueAt); if ((showing() || cineLeft() > 0 || scene.summoning || document.querySelector('dialog.reveal')) && performance.now() - since < 20000) return;
+    clearInterval(cueAt); play('yourturn'); document.getElementById('z-seal')?.animate([{ filter: 'brightness(1.9)' }, { filter: 'none' }], { duration: 900 }); }, 120); }
+  acts = now;
+}
 function render() {
   setMenuMusic(!s); scene.asleep = !s;
   setBattleMusic(!!s?.battle);
@@ -748,9 +759,9 @@ function render() {
   paint('drawer', drawer);
   if (room) {
     const mine = !!p?.faction && p.faction === me; document.title = p?.kind === 'gameOver' ? 'Game over · Cthulhu Wars' : mine ? '● Your turn · Cthulhu Wars' : 'Cthulhu Wars';
-    if (mine && !wasMine) play('turn', .55); wasMine = mine;
+    if (mine && !wasMine && p?.kind !== 'action') play('turn', .55); wasMine = mine;
   } else if (document.title !== 'Cthulhu Wars') document.title = 'Cthulhu Wars';
-  moveMarkers();
+  cueTurn(p); moveMarkers();
   updateBoard();
   syncTutor(); coach(activePrompt(s));
 }
@@ -1003,36 +1014,39 @@ function moveMarkers() {
   });
 }
 
-// ---------------------------------------------------------------- system medallions, event feed, chronicle drawer
+// ---------------------------------------------------------------- system medallions, event feed, Log drawer
 
 function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
-    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; ui.table = false; render(); })}>${medal('log')}</button>${room ? `<button class="medal-btn ${ui.unread ? 'news' : ''}" title="Players and chat (T)" ${on(toggleTable)}>${medal('cult')}${ui.unread ? `<b class="badge">${ui.unread}</b>` : ''}</button>` : ''}</div>`;
+    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Log (L)" ${on(() => { ui.chron = !ui.chron; ui.table = false; render(); })}>${medal('log')}</button>${room ? `<button class="medal-btn ${ui.unread ? 'news' : ''}" title="Players and chat (T)" ${on(toggleTable)}>${medal('cult')}${ui.unread ? `<b class="badge">${ui.unread}</b>` : ''}</button>` : ''}</div>`;
 }
 function toggleTable() { ui.table = !ui.table; ui.unread = 0; ui.chron = false; render(); if (ui.table) document.getElementById('sayIn')?.focus(); }
 function drawer() {
   if (room && ui.table && s) return tablePanel(on, C, onlineCtx(), waitingOn(activePrompt(s)), toggleTable);
   if (!ui.chron || !s) return '';
-  return `<aside class="chron"><header><b>Chronicle</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header><div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
+  return `<aside class="chron"><header><b>Log</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header>${s.lastRoll ? B(`${medal('battle')}<span>Replay the last Battle's dice</span>`, () => showRoll(s!.lastRoll!), 'mi') : ''}<div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
 }
 
 // ---------------------------------------------------------------- pause menu (Esc)
 
 function pauseMenu() {
-  if (!ui.menu || !s) return '';
-  const a = audioSettings();
-  const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
-  const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
-  return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${room ? item('Players and Chat', () => { ui.menu = false; ui.table = false; toggleTable(); }) : ''}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); toMenu(); go('learn', render, false); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
-    <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
-      <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label><label class="chk"><input type="checkbox" data-set="motion" ${reduced.matches ? 'checked' : ''}> Reduce animations</label>
-      <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
-      <h3>Turns</h3><label class="chk"><input type="checkbox" data-set="autoEnd" ${ui.autoEnd ? 'checked' : ''}> End my turn when nothing is left to do</label><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
-    ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave. Your seat is kept' : 'Hold to abandon this game'}</button>`}</div>`;
+  if (!ui.menu || !s) { ui.prefs = false; return ''; }
+  const a = audioSettings(), x = menuCtx(), shut = () => { ui.menu = false; render(); };
+  const item = (icon: string, label: string, fn: () => void) => B(`${medal(icon)}<span>${label}</span>`, () => { ui.menu = false; fn(); }, 'mi');
+  const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" style="--v:${v * 100}%" data-set="${k}"></label>`;
+  const tick = (k: string, label: string, note: string, v: boolean) => `<label class="oRow"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" data-set="${k}" ${v ? 'checked' : ''}></label>`;
+  const veil = `<div class="pauseVeil" ${on(shut)}></div>`, back = () => { ui.prefs = false; render(); };
+  if (ui.prefs) return `${veil}<div class="pause prefs" role="dialog" aria-label="Settings"><header><h2>Settings</h2></header><div class="settings"><section><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}${tick('muted', 'Mute everything', '', a.muted)}
+      <h3>Turns</h3>${tick('autoEnd', 'End my turn when nothing is left', 'After a moment to take it back', ui.autoEnd)}${room ? '' : tick('handoff', 'Wait for a click between players', 'For friends sharing one screen', ui.handoff === 'click')}</section>
+      <section><h3>Table light</h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" aria-pressed="${ui.mood === m}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div>
+      <h3>Table</h3><div class="oRow"><span>Faction boards</span>${seg(x, ui.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, scene.facing, [['action', 'The enemy'], ['camera', 'You']], (v) => setFacing(v), 'Models face')}</div><div class="oRow"><span>Animations</span>${seg(x, reduced.matches ? 'reduced' : 'full', [['full', 'Full'], ['reduced', 'Reduced']], (v) => setReduced(v === 'reduced'), 'Animations')}</div><div class="oRow"><span>Camera<small>Or press H</small></span>${B('Reset', () => { scene.home_(); shut(); }, 'plaque')}</div></section></div><footer>${B('Back', back, 'wax')}</footer></div>`;
+  return `${veil}<div class="pause" role="dialog" aria-label="Paused"><header><h2>Paused</h2><p>Turn ${s.turn} · ${PHASE[s.phase]}</p></header>
+    <nav>${B('Resume', shut, 'wax')}
+      ${room ? item('cult', 'Players and Chat', () => { ui.table = false; toggleTable(); }) : ''}${item('rules', 'Rulebook', () => openCodex())}${item('book', 'Player Aid', () => toggleAid(true))}${item('log', 'Log', () => { ui.chron = true; render(); })}${B(`${medal('build')}<span>Settings</span>`, () => { ui.prefs = true; render(); }, 'mi')}${room ? '' : item('gate', tutor ? 'Leave the tutorial' : 'Save and go to the main menu', () => toMenu())}
+      ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave the table<small>Your seat is kept</small>' : 'Hold to abandon this game<small>It cannot be resumed</small>'}</button>`}</nav></div>`;
 }
 document.addEventListener('input', (e) => {
-  const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
+  const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return; if (el.type === 'range') el.style.setProperty('--v', `${Number(el.value) * 100}%`);
   if (k === 'side') setSide(el.checked); else if (k === 'motion') setReduced(el.checked); else if (k === 'facing') setFacing(el.checked ? 'camera' : 'action');
   else if (k === 'muted') setAudio({ muted: el.checked });
   else if (k === 'autoEnd') { ui.autoEnd = el.checked; try { localStorage.setItem('cw-auto-end', el.checked ? 'on' : 'off'); } catch { /* ignore */ } }
@@ -1090,15 +1104,18 @@ function sheet(title: string, html: string, color: string) {
   markTerms(dialog); dialog.showModal();
 }
 function privateSigns(f: FactionId) {
-  if (room ? f !== me : isBot(f)) return;
-  sheet('Elder Signs', `<section><h2>${FACTIONS[f].name}</h2>${!room && humans().length > 1 ? '<p>Only this player should see the values. Close before passing the screen back.</p>' : ''}<button class="main">View my Elder Signs</button></section>`, C(f));
-  const d = document.querySelector<HTMLDialogElement>('dialog.folio[open]')!;
-  const show = () => {
-    d.querySelector('section')!.innerHTML = `<h2>${FACTIONS[f].name}</h2><p>${s!.f[f].elderSigns.map((v) => glyph('sign') + ' ' + v).join(' &nbsp; ')} · ${s!.f[f].elderSigns.reduce((a, b) => a + b, 0)} hidden Doom</p><p>Only you know these. Revealing adds them to your Doom at once. Otherwise they count when the game ends.</p><button class="plaque" data-show>Reveal them now</button>`;
-    d.querySelector('[data-show]')!.addEventListener('click', () => { d.close(); chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0); });
-  };
-  if (room || humans().length === 1) show(); else d.querySelector('section button')!.addEventListener('click', show);
-  window.addEventListener('blur', () => d.close(), { once: true });
+  if (room ? f !== me : isBot(f)) return; const passed = !room && humans().length > 1;
+  const d = document.createElement('dialog'); d.className = 'signs'; d.setAttribute('aria-label', 'Elder Signs'); d.style.setProperty('--c', C(f)); document.body.append(d); d.onclose = () => d.remove();
+  const top = `<div class="sgHead">${seal(f)}<h2>Your Elder Signs</h2></div>`, close = '<button class="wax ghost" data-close>Keep them hidden</button>';
+  const show = () => { const v = s!.f[f].elderSigns, n = v.reduce((a, b) => a + b, 0), had = s!.f[f].doom, six = s!.f[f].spellbooks.length === 6;
+    d.innerHTML = `${top}<div class="mySigns">${v.map((x, i) => `<span style="--i:${i}">${glyph('sign')}<b>${x}</b></span>`).join('')}</div>
+      <div class="sgSum"><span><small>Doom now</small><b>${had}</b></span><i>+${n}</i><span class="to"><small>If revealed</small><b>${had + n}</b></span></div>
+      <p>Only you know these. Hidden, they still count when the game ends.${had + n >= 30 ? ` <strong>Revealing takes you to ${had + n}: the game ends ${s!.phase === 'action' ? 'when the current turn is over' : 'after this Doom Phase'}${six ? '' : ', and without all six Spellbooks you cannot win it'}.</strong>` : ''}</p>
+      <div class="dchoices"><button class="wax" data-show>Reveal them to everyone</button>${close}</div>`; play('coin', .8);
+    d.querySelector('[data-show]')!.addEventListener('click', () => { d.close(); send(f, { type: 'revealElderSigns' }); }); };
+  if (passed) d.innerHTML = `${top}<p>Only ${FACTIONS[f].name} should look. Close this before you pass the screen on.</p><div class="dchoices"><button class="wax" data-look>Show me</button>${close}</div>`; else show();
+  d.addEventListener('click', (e) => { const el = e.target as HTMLElement; if (el === d && e.detail) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } if (el.closest('[data-close]')) d.close(); if (el.closest('[data-look]')) show(); });
+  window.addEventListener('blur', () => d.close(), { once: true }); d.showModal();
 }
 /** Whose Elder Signs this screen may show right now: yours online, the only human's, or whoever's turn it is when a screen is passed round. */
 const signOwner = (): FactionId | null => { if (!s || s.phase === 'over') return null; if (room) return me ?? null; const h = humans(); if (h.length === 1) return h[0]; const p = activePrompt(s), f = p && 'faction' in p ? p.faction as FactionId : null; return f && !isBot(f) ? f : ui.handed ?? null; };
@@ -1493,7 +1510,7 @@ function orders(p: Prompt | undefined): string {
   const row = [...here.map((o) => medallion(o, o.reason ? 0 : n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
   if (tutor) off.length = 0; // a lesson shows only what can be done
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
-  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} title="Actions you cannot take now. Hover one for the reason.">${ui.showOff ? 'Hide' : 'Show'} unavailable (${off.length})</button>` : ''}</div>`;
+  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} aria-pressed="${ui.showOff}" aria-label="${ui.showOff ? 'Hide' : 'Show'} the ${off.length} Actions you cannot take now" title="${ui.showOff ? 'Hide' : 'Show'} the Actions you cannot take now"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16Q9.5 7 16 7t13 9q-6.5 9-13 9T3 16z"/><circle cx="16" cy="16" r="4.6"/>${ui.showOff ? '' : '<path d="M6 27 26 5"/>'}</svg></button>` : ''}</div>`;
 }
 /** Power for the planned march: Units beside Ithaqua ride the Arctic Wind for free, an Ice Age costs 1 more. */
 function marchCost(f: FactionId) {
@@ -1988,7 +2005,7 @@ document.addEventListener('keydown', (e) => {
   const p = activePrompt(s);
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
-    if (ui.menu) ui.menu = false;
+    if (ui.prefs) ui.prefs = false; else if (ui.menu) ui.menu = false;
     else if (ui.aim) ui.aim = null;
     else if (ui.moving) { if (ui.picked.size) { ui.picked.clear(); ui.moving = !!ui.moves.length; } else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
     else if (ui.chron) ui.chron = false;
@@ -2006,6 +2023,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'b') clickSel('#z-orders .med[data-key="battle"]');
   else if (k === 'l') { ui.chron = !ui.chron; render(); }
   else if (k === 'p') toggleAid();
+  else if (k === 'h') scene.home_();
   else if (k === 'r') toggleReqs();
   else if (k === 'c') { const all = Object.keys(MOODS) as Mood[]; setMood(all[(all.indexOf(ui.mood) + 1) % all.length]); }
   else if (e.key === 'Tab' && p?.kind === 'action' && !ui.moving) {
