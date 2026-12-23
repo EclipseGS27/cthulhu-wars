@@ -16,6 +16,8 @@ import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 
+/** The smaller pieces of the oceans that wrap around the board, on the 800 by 400 grid. */
+const TWINS: Partial<Record<AreaId, [number, number]>> = { NorthPacific: [779, 97], IndianOcean: [28, 247] };
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
@@ -347,7 +349,7 @@ export class BoardScene {
 
   private paintRoutes() {
     const canvas = this.overlay;
-    if (!this.routes.length) { canvas.hidden=true; return; }
+    if (!this.routes.length && !this.wraps.length) { canvas.hidden=true; return; }
     canvas.hidden=false;
     const w=this.el.clientWidth, h=this.el.clientHeight, scale=this.renderer.getPixelRatio();
     if (canvas.width!==Math.round(w*scale) || canvas.height!==Math.round(h*scale)) {
@@ -355,12 +357,27 @@ export class BoardScene {
     }
     const ctx=canvas.getContext('2d')!;
     ctx.setTransform(scale,0,0,scale,0,0); ctx.clearRect(0,0,w,h);
-    const project=(a:AreaId)=>{
-      const p=this.toWorld(a).project(this.camera);
-      return new THREE.Vector2((1+p.x)*w/2,(1-p.y)*h/2);
-    };
-    for (const r of this.routes) {
-      const a=project(r.from), b=project(r.to), d=a.distanceTo(b);
+    const screen=(v:THREE.Vector3)=>{ const p=v.project(this.camera); return new THREE.Vector2((1+p.x)*w/2,(1-p.y)*h/2); };
+    // both pieces of a wrapping ocean point off the board at each other
+    for (const a of this.wraps) for (const [x,y] of [zone(this.mapId!,a),TWINS[a]!]) {
+      const p=screen(point(x<400?Math.min(x,24):Math.max(x,776),y)), q=screen(point(x<400?-34:834,y)), n=q.clone().sub(p).normalize(), side=new THREE.Vector2(-n.y,n.x);
+      ctx.save(); ctx.lineCap='round'; ctx.setLineDash([3,11]); ctx.lineDashOffset=-performance.now()/45;
+      for (const [c,wide] of [['#071618',8],['#bdf3e0',4]] as [string,number][]) { ctx.strokeStyle=c; ctx.lineWidth=wide; ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(q.x,q.y); ctx.stroke(); }
+      ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(q.x+n.x*15,q.y+n.y*15); ctx.lineTo(q.x+side.x*10,q.y+side.y*10); ctx.lineTo(q.x-side.x*10,q.y-side.y*10); ctx.closePath(); ctx.strokeStyle='#071618'; ctx.lineWidth=4; ctx.stroke(); ctx.fillStyle='#bdf3e0'; ctx.fill(); ctx.restore();
+    }
+    // a march over the edge of the board leaves on one side and comes in on the other
+    const legs=this.routes.flatMap((r)=>{
+      const mainA=zone(this.mapId!,r.from), mainB=zone(this.mapId!,r.to), P=(z:number[])=>({x:z[0],y:z[1]}), far=(p:{x:number;y:number},q:{x:number;y:number})=>Math.hypot(p.x-q.x,p.y-q.y);
+      const starts=[{p:P(mainA),twin:false},...(TWINS[r.from]?[{p:P(TWINS[r.from]!),twin:true}]:[])], ends=[{p:P(mainB),twin:false},...(TWINS[r.to]?[{p:P(TWINS[r.to]!),twin:true}]:[])];
+      let best={a:starts[0],b:ends[0]}, len=Infinity; for(const a of starts) for(const b of ends){ const d=far(a.p,b.p)+(a.twin?60:0)+(b.twin?30:0); if(d<len){len=d;best={a,b}} }
+      const at=(p:{x:number;y:number})=>screen(point(p.x,p.y)), edge=(p:{x:number;y:number})=>at({x:p.x<400?-26:826,y:p.y}), out:{a:THREE.Vector2;b:THREE.Vector2;preview:boolean;count:number}[]=[];
+      if(best.a.twin) out.push({a:at(P(mainA)),b:edge(P(mainA)),preview:r.preview,count:1});
+      out.push({a:at(best.a.p),b:at(best.b.p),preview:r.preview,count:r.count});
+      if(best.b.twin) out.push({a:edge(P(mainB)),b:at(P(mainB)),preview:r.preview,count:1});
+      return out;
+    });
+    for (const r of legs) {
+      const a=r.a, b=r.b, d=a.distanceTo(b);
       if(d<3) continue;
       const angle=Math.atan2(b.y-a.y,b.x-a.x);
       if(r.preview) {
@@ -432,12 +449,13 @@ export class BoardScene {
     ]);
     this.board.position.y = -0.06; this.board.receiveShadow = true;
     this.scene.add(this.board);
-    for (const r of this.rings.values()) this.scene.remove(r);
+    for (const r of this.rings.values()) { this.scene.remove(r); if (r.userData.far) this.scene.remove(r.userData.far); }
     this.rings.clear();
     for (const a of MAPS[id].areas) {
       const r = new THREE.Mesh(geo.ring, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
       r.rotation.x = -Math.PI / 2; r.position.copy(this.toWorld(a)).setY(0.02);
       this.scene.add(r); this.rings.set(a, r);
+      if (TWINS[a]) { const far = r.clone(); far.position.copy(point(...TWINS[a]!)).setY(.02); far.scale.setScalar(.62); r.userData.far = far; this.scene.add(far); } // shares the material, so both light up together
     }
   }
 
@@ -505,7 +523,7 @@ export class BoardScene {
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
       const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);
-      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', 1.35, 1.1); p.rotation.set(.42, 0, 0); p.position.y = .3; m.add(p); }); m.position.set(0, -99, 0);
+      withProps(() => { m.remove(coin); const p = prop('Desecration_token_1', 1.35, 1.1); p.rotation.y = .5; p.position.y = 0; m.add(p); }); m.position.set(0, -99, 0);
       this.scene.add(m); this.marks.set(a, m);
     }
     for (const [a, m] of this.marks) if (!s.desecrated.includes(a as AreaId)) { this.scene.remove(m); this.marks.delete(a); }
@@ -570,7 +588,7 @@ export class BoardScene {
     this.layTokens();
   }
 
-  /** A Desecration Token leans on open ground in its Area, clear of the Gate and of everyone standing there. It only moves when somebody takes its place. */
+  /** A Desecration Token lies on open ground in its Area, clear of the Gate and of everyone standing there. It only moves when somebody takes its place. */
   private layTokens() {
     for (const [a, m] of this.marks) {
       const c = this.toWorld(a as AreaId), gate = this.gates.get(a as AreaId)?.position, others = [...this.figs].filter(([, f]) => !f.dying && f.target.distanceTo(c) < 5);
@@ -668,6 +686,15 @@ export class BoardScene {
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: ((p.x + 1) / 2) * r.width + r.left, y: ((1 - p.y) / 2) * r.height + r.top, visible: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 };
   }
+  /** Two oceans run off the board and return on the other side. This is where the printed arrow of the smaller piece is. */
+  twinAt(a: AreaId) {
+    const at = TWINS[a]; if (!at) return null;
+    const p = point(at[0], at[1] + 13); p.y = .05; p.project(this.camera); const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: ((p.x + 1) / 2) * r.width + r.left, y: ((1 - p.y) / 2) * r.height + r.top, visible: p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 };
+  }
+  /** Oceans whose two pieces are shown as one right now. */
+  wraps: AreaId[] = [];
+  get hoverArea() { return this.hovered; }
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
