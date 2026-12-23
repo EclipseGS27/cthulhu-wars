@@ -165,7 +165,7 @@ button.tiny { font: 600 11px var(--f-label); color: var(--bronze); text-decorati
 .rgn { font: 700 12px var(--f-label); color: var(--c); width: 92px; flex: none; }
 .ports { display: flex; flex-wrap: wrap; gap: 4px; }
 .port { position: relative; width: 40px; height: 56px; border: 2px solid var(--p, #555); background: radial-gradient(ellipse at 50% 60%, color-mix(in srgb, var(--c, #888) 42%, #12100e), #0b0c0d); transition: transform var(--t-s) var(--e-out), box-shadow var(--t-s); }
-.port img { filter: brightness(1.25); width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
+.ports { filter: brightness(1.18); } /* once for the row: an effect on every picture is what Chrome drops first when memory is short */ .port img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
 .port:hover { transform: scale(1.08); z-index: 2; box-shadow: 0 0 10px var(--c, #fff8); }
 .port.gk::after { content: ""; position: absolute; left: -7px; top: -7px; width: 28px; height: 28px; filter: drop-shadow(0 1px 2px #000); background: url(../hud/gate.png) center/contain no-repeat; }
 .port.picked { transform: translateY(-6px); box-shadow: 0 0 0 2px var(--bronze-hi), 0 0 14px var(--bronze-hi); }
