@@ -1011,3 +1011,5 @@ body.over.ruined .results .sealBtn { display: block; margin: 6px auto 0; }
 .gainAt { position: fixed; z-index: 81; translate: -50% -50%; pointer-events: none; font: 700 23px/1 var(--f-num); color: color-mix(in srgb, var(--c) 35%, #fff); text-shadow: 0 2px 4px #000, 0 0 10px #000, 0 0 16px var(--c); animation: gainUp .9s var(--e-out) forwards; } .gainAt.big { font-size: 46px; }
 @keyframes gainUp { 0% { transform: translateY(8px) scale(.5); opacity: 0; } 18% { transform: translateY(-10px) scale(1.25); opacity: 1; } 65% { opacity: 1; } 100% { transform: translateY(-46px) scale(1); opacity: 0; } }
 @media (max-width: 1500px), (max-height: 830px) { .phaseCard .won ul li small { font-size: 17px; } .phaseCard .won ul li { font-size: 17px; padding: 1px 0; } }
+/* the glass of the socket sits a little up and left of the picture's middle, and old-style digits would hang low */
+.phaseCard .sum strong { font-variant-numeric: lining-nums tabular-nums; line-height: 1; } .phaseCard .sum.power strong { translate: -2px -2px; }
