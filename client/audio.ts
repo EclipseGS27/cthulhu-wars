@@ -1,7 +1,7 @@
 // Sound: Epidemic Sound effects in client/public/sfx (see tools/sfx.md). Missing files are skipped silently.
 export type Sfx =
   | 'click' | 'select' | 'error' | 'dice' | 'kill' | 'pain' | 'roar' | 'summon' | 'gate' | 'move'
-  | 'doom' | 'ritual' | 'book' | 'turn' | 'whisper' | 'submerge' | 'battle' | 'victory' | 'recruit'
+  | 'doom' | 'ritual' | 'book' | 'turn' | 'dread' | 'submerge' | 'battle' | 'victory' | 'recruit'
   | 'sting-GC' | 'sting-CC' | 'sting-BG' | 'sting-YS' | 'sting-OW' | 'sting-SL' | 'sting-WW'
   | 'chorus' | 'growl' | 'troll' | 'gale' | 'freeze' | 'wind' | 'portal' | 'curse' | 'wendigo' | 'snore' | 'hiss' | 'slam' | 'claw' | 'wet' | 'arcane' | 'ice' | 'wave' | 'bolt' | 'whoosh' | 'stab' | 'screech' | 'horn'
   | 'flame' | 'coin' | 'crack' | 'gong' | 'toll' | 'handbell' | 'yourturn';

@@ -90,7 +90,7 @@ async function ritual(r: Rite, h: Hooks, me: number) {
 async function sign(g: Gain, h: Hooks, me: number) {
   while (h.blocked() && me === run && !quick) await sleep(140); if (me !== run) return;
   const c = h.C(g.f), gold = '#ffd27a', still = reduced.matches, start = g.gods ? h.gods(g.f) : [], mid = { x: innerWidth * .5, y: innerHeight * .4 }, wide = Math.min(190, innerWidth * .6 / g.n);
-  if (g.gods) h.glint(g.f); play('whisper', .7);
+  if (g.gods) h.glint(g.f); play('dread', .7);
   const text = el('signWords notice plain', `<div class="words"><small>${FACTIONS[g.f].name}</small><h1>${g.n > 1 ? `${g.n} Elder Signs` : 'An Elder Sign'}</h1><p>${g.n > 1 ? 'Each is' : ''} worth 1 to 3 secret Doom</p></div>`.replace('<p> worth', '<p>Worth'), c), size = g.n > 3 ? 130 : 190;
   const all = Array.from({ length: g.n }, (_, i) => { const x = mid.x + (i - (g.n - 1) / 2) * wide, from = start[i % Math.max(1, start.length)] ?? mid, e = el('signBig', `<i class="aura"></i><i class="ghost">${medal('sign')}</i>${medal('sign')}`, c); e.style.setProperty('--size', `${size}px`);
     e.style.transform = `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`; if (!still) e.animate([{ transform: `translate(${from.x}px, ${from.y}px) translate(-50%, -50%) scale(.1) rotate(-150deg)`, opacity: 0 }, { opacity: 1, offset: .25 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%) scale(1.14) rotate(8deg)`, offset: .78 }, { transform: `translate(${x}px, ${mid.y}px) translate(-50%, -50%)`, opacity: 1 }], { duration: 760, delay: i * 90, easing: 'cubic-bezier(.2,.8,.3,1)', fill: 'backwards' }); return { e, x }; });

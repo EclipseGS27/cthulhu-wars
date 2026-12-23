@@ -605,12 +605,12 @@ export class BoardScene {
       if (!o) {
         o = portal(g.area);
         this.scene.add(o); this.gates.set(g.area, o);
-        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const p = this.toWorld(g.area), c = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#888'; if (!this.reduced.matches) { this.v.dust(p, 1.1, '#54504c', 9); this.v.ground('sigil', p, 1.7, c, 2.2); this.v.ripple(p, 2.6, 1); this.v.sparks(p, { n: 80, color: c, speed: 5, up: .8, life: .8 }); this.v.light(p.clone().setY(.8), c, 50, .8); this.v.quake(.3); } }
+        if (this.gates.size > 1 || s.turn > 1) { o.userData.born = 0; o.scale.setScalar(0.01); const p = this.toWorld(g.area), c = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#888'; if (!this.reduced.matches) { this.v.dust(p, 1.1, '#54504c', 9); this.v.ground('sigil', p, 1.25, c, 1.6); this.v.ripple(p, 2.6, 1); this.v.sparks(p, { n: 80, color: c, speed: 5, up: .8, life: .8 }); this.v.light(p.clone().setY(.8), c, 50, .8); this.v.quake(.3); } }
       }
       o.position.copy(this.toWorld(g.area));
       const col = g.controller ? FACTIONS[s.units[g.controller].faction].color : '#777';
       o.userData.portal.uniforms.tint.value.set(col);
-      o.userData.color = g.controller ? col : null; o.userData.keeper = !!g.controller; if (s.gates.length && !arrivals) o.userData.raise(g.controller ? 1 : 0, 0);
+      o.userData.color = g.controller ? col : null; o.userData.keeper = !!g.controller; if (s.gates.length && !arrivals) o.userData.raise(g.controller ? 1 : 0);
     }
     for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.free(); this.gates.delete(a); }
     // desecration markers
@@ -656,7 +656,7 @@ export class BoardScene {
       const gate=s.gates.find(g=>g.area===area);
       ids.forEach(id=>{
         live.add(id);
-        const at=place.get(id)!, pos=point(at.x,at.y); if (gate?.controller===id) pos.y=.075; // on the slab
+        const at=place.get(id)!, pos=point(at.x,at.y); if (gate?.controller===id) pos.y=.084; // on the seal
         let f = this.figs.get(id);
         if (f?.dying) { const body = `${id}\u2020${++this.graves}`; this.kinds.set(body, s.units[id].type); this.figs.set(body, f); this.figs.delete(id); f = undefined; } // it came back while its fallen body still lay there: that body burns away, and a fresh model stands up
         if (!f) {
@@ -967,7 +967,7 @@ export class BoardScene {
     }
     for (const [area, g] of this.gates) {
       if (!calm) g.userData.portal.uniforms.time.value = t;
-      { const want = g.userData.keeper ? 1 : 0, now = g.userData.raised() as number; g.userData.raise(calm ? want : now + Math.sign(want - now) * Math.min(Math.abs(want - now), dt * 1.5), calm ? 0 : t); }
+      { const want = g.userData.keeper ? 1 : 0, now = g.userData.raised() as number; g.userData.raise(calm ? want : now + Math.sign(want - now) * Math.min(Math.abs(want - now), dt * 1.5)); }
       if (g.userData.born !== undefined && g.userData.born < 0.5) { g.userData.born += dt; const k = g.userData.born / 0.5; g.scale.setScalar(k < 0.7 ? k / 0.7 * 1.1 : 1.1 - (k - 0.7) / 0.3 * 0.1); }
       else if (g.userData.pay !== undefined && g.userData.pay < .5) { g.userData.pay += dt; g.scale.setScalar(1 + .38 * Math.sin(Math.PI * Math.sqrt(Math.min(1, g.userData.pay / .5)))); }
       else g.scale.setScalar(1);
