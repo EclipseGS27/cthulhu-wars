@@ -121,7 +121,7 @@ const flatVert = 'varying vec2 v; void main(){ v = uv*2. - 1.; gl_Position = pro
 const PREMUL = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, toneMapped: false } as const;
 export type Ground = 'crack' | 'frost' | 'void' | 'water' | 'sigil' | 'gore';
 const GROUNDS: Ground[] = ['crack', 'frost', 'void', 'water', 'sigil', 'gore'];
-const groundFrag = `varying vec2 v; uniform float k, t, seed; uniform vec3 color; uniform int kind; ${NOISE}
+const groundFrag = `varying vec2 v; uniform float k, t, seed, fine; uniform vec3 color; uniform int kind; ${NOISE}
   float h1(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1)))*43758.5); }
   vec3 cells(vec2 p, float wrap){ vec2 i = floor(p), f = fract(p); float a = 9., b = 9., id = 0.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), c = i + g; c.y = mod(c.y, wrap); vec2 o = vec2(h1(c + seed), h1(c + seed + 17.)); float d = length(g + o - f); if (d < a) { b = a; a = d; id = h1(c + 3.); } else if (d < b) b = d; } return vec3(a, b - a, id); }
   void main(){ float r = length(v), a = atan(v.y, v.x), pop = 1. - pow(1. - min(1., t/.16), 3.), cool = exp(-2.6*t), out_ = smoothstep(1., .62, k); vec3 c = vec3(0.); float A = 0.; float n = fog(v*.6 + seed), n2 = fog(v*1.7 - seed);
@@ -141,7 +141,9 @@ const groundFrag = `varying vec2 v; uniform float k, t, seed; uniform vec3 color
     } else {
       float R = r*1.04, turn = t*.9, b = a + turn, on = smoothstep(0., 1., pop*1.4 - fract(a/6.2832 + .5)*.4), g = smoothstep(.02, 0., abs(R - .93)) + smoothstep(.011, 0., abs(R - .83)) + .8*smoothstep(.012, 0., abs(R - .48));
       float s7 = 0.; for (int i = 0; i < 7; i++) { float q = float(i)*.8976 - turn*.6; vec2 d = vec2(cos(q), sin(q)), e = vec2(cos(q + 2.693), sin(q + 2.693)); vec2 A0 = d*.83, B0 = e*.83, pa = v - A0, ba = B0 - A0; s7 = max(s7, smoothstep(.014, 0., length(pa - ba*clamp(dot(pa, ba)/dot(ba, ba), 0., 1.)))); }
-      float gl = step(.5, h1(floor(vec2(b*8.9126, R*22.)) + seed))*step(.845, R)*step(R, .915); g += .75*s7 + .8*gl; float burn = smoothstep(k*1.5 - .55, k*1.5 - .35, n*.6 + n2*.5); g *= on*burn; c = color*g*(1.15 + 2.4*cool) + color*.22*exp(-2.6*R)*burn*smoothstep(1., .8, R)*(.4 + cool); A = clamp(g*.5, 0., 1.)*.6;
+      float gl = step(.5, h1(floor(vec2(b*8.9126*fine, R*22.*fine)) + seed))*step(.845, R)*step(R, .915); if (fine > 1.) { // seen large, the band carries written signs: three strokes each between points of a small grid
+        vec2 w = vec2((b/6.2832 + .5)*44., (R - .845)/.07), id = vec2(mod(floor(w.x), 44.), seed), p = vec2(fract(w.x)*1.7 - .35, w.y); gl = 0.; for (int i = 0; i < 4; i++) { float q = float(i)*7.; vec2 A1 = vec2(floor(h1(id + q)*3.), floor(h1(id + q + 1.)*3.))*.34 + .16, B1 = vec2(floor(h1(id + q + 2.)*3.), floor(h1(id + q + 3.)*3.))*.34 + .16, pa = p - A1, ba = B1 - A1; gl = max(gl, smoothstep(.1, .03, length(pa - ba*clamp(dot(pa, ba)/max(dot(ba, ba), .001), 0., 1.)))); } }
+      g += .75*s7 + .8*gl; float burn = smoothstep(k*1.5 - .55, k*1.5 - .35, n*.6 + n2*.5); g *= on*burn; c = color*g*(1.15 + 2.4*cool) + color*.22*exp(-2.6*R)*burn*smoothstep(1., .8, R)*(.4 + cool); A = clamp(g*.5, 0., 1.)*.6;
     }
     float rim = smoothstep(1., .94, r); gl_FragColor = vec4(c*rim, A*rim);
     #include <colorspace_fragment>
@@ -162,6 +164,8 @@ export class Vfx {
   /** Fewer particles and no lamps of its own, for weaker machines. */
   lean(share: number, lamps: boolean) { this.share = share; this.lamps.forEach((x, i) => { x.l.visible = lamps || !i; }); }
   get clock() { return now.value; }
+  /** Drop whatever has not begun yet. */
+  forget() { this.later = []; }
   after(s: number, f: () => void) { this.later.push({ t: now.value + s, f }); }
   smoke(book: Book, at: V3, o: Puff = {}) {
     const c = hdr(o.color ?? '#6a6460'), h = hdr(o.heat ?? '#000'), v = o.vel ?? v3(), life = (o.life ?? 1.2) * rnd(.88, 1.12), s = o.size ?? 1;
@@ -197,8 +201,8 @@ export class Vfx {
   ripple(p: V3, size = 3, power = 1, life = .42) { if (this.ripples.length < 4) this.ripples.push({ p: p.clone(), t: 0, life, size, power }); }
   quake(k: number) { this.trauma = Math.min(1, Math.max(this.trauma, k)); }
   add(o: THREE.Object3D, life: number, tick?: Live['tick'], end?: () => void, parent: THREE.Object3D = this.group) { o.traverse((x) => { x.raycast = NONE; x.frustumCulled = false; }); parent.add(o); this.live.push({ o, t: 0, life, tick, end }); tick?.(0, 0); }
-  ground(kind: Ground, at: V3, r: number, color: string, life = 2.4) {
-    const u = { k: { value: 0 }, t: { value: 0 }, seed: { value: rnd(9) }, color: { value: hdr(color) }, kind: { value: GROUNDS.indexOf(kind) }, grain: { value: noise() } };
+  ground(kind: Ground, at: V3, r: number, color: string, life = 2.4, fine = 1) {
+    const u = { fine: { value: fine }, k: { value: 0 }, t: { value: 0 }, seed: { value: rnd(9) }, color: { value: hdr(color) }, kind: { value: GROUNDS.indexOf(kind) }, grain: { value: noise() } };
     const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: u, vertexShader: flatVert, fragmentShader: groundFrag, ...PREMUL, polygonOffset: true, polygonOffsetFactor: -2 })); m.rotation.x = -Math.PI / 2; m.rotation.z = rnd(6.28); m.scale.setScalar(r * 2); m.position.set(at.x, .035 + rnd(.01), at.z); m.renderOrder = 2;
     this.add(m, life, (t, k) => { u.t.value = t; u.k.value = k; });
   }
@@ -280,6 +284,16 @@ export class Vfx {
           #include <colorspace_fragment>
         }` })); m.renderOrder = 9;
     this.add(m, o.life, (_t, k) => { m.position.copy(o.follow()); m.scale.setScalar(Math.max(.001, o.r * (o.shape ? o.shape(k) : Math.min(1, k * 4) * (k > .85 ? (1 - k) / .15 : 1)))); u.k.value = k; });
+  }
+  /** A shaft of light torn up out of the ground, ragged at the edges. */
+  beam(at: V3, r: number, tall: number, color: string, life = 1.4) {
+    const u = { t: now, k: { value: 0 }, color: { value: hdr(color) }, seed: { value: rnd(9) }, grain: { value: noise() }, size: { value: new THREE.Vector2(r * 2, tall) } };
+    const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: u, ...PREMUL, side: THREE.DoubleSide, vertexShader: `varying vec2 v; uniform vec2 size; void main(){ v = vec2(uv.x*2. - 1., uv.y); vec3 c = modelMatrix[3].xyz, r = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0])); gl_Position = projectionMatrix*viewMatrix*vec4(c + r*position.x*size.x + vec3(0., uv.y*size.y, 0.), 1.); }`,
+      fragmentShader: `varying vec2 v; uniform float t, k, seed; uniform vec3 color; ${NOISE}
+        void main(){ float up = 1. - pow(1. - min(1., k*5.), 3.), n = texture2D(grain, vec2(v.x*.35 + seed, v.y*.55 - t*.9)).b, n2 = texture2D(grain, vec2(v.x*.9 - seed, v.y*1.3 - t*1.6)).r, w = (.34 + .5*n)*(1. - .55*k)*(1.15 - .5*v.y), x = abs(v.x)/max(w, .01);
+          float body = smoothstep(1., .1, x), core = exp(-16.*x*x), end = smoothstep(-.004, .05, v.y - .035*x*x)*smoothstep(up, up - .3, v.y)*pow(1. - v.y, .7), eat = smoothstep(k*1.25 - .3, k*1.25 + .05, n*.7 + n2*.45); vec3 c = color*(body*(.35 + 1.3*n*n2*2.) + core*1.3) + (color*.5 + .5)*core*n2*1.1; gl_FragColor = vec4(c*end*eat*(1. - k*k), body*end*eat*.25*(1. - k));
+          #include <colorspace_fragment>
+        }` })); m.position.set(at.x, .03, at.z); m.renderOrder = 9; this.add(m, life, (_t, k) => { u.k.value = k; });
   }
   /** Rays standing out of a point, for things too bright to look at. */
   rays(at: V3, r: number, color: string, life = .6, n = 9) {

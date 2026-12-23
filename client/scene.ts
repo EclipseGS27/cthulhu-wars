@@ -24,6 +24,7 @@ const FIG = 1; // standee scale
 import {zone,formation,height,areaAt,spread,type Stand} from './formation';
 import { Summoning, RITES } from './summon';
 import {isArea} from '../src/engine/map';
+import { Apocalypse, END, SPARED } from './apocalypse';
 const point=(x:number,y:number)=>new THREE.Vector3((x/800-.5)*W,0,(y/400-.5)*H);
 // ------------------------------------------------------------ standee bases and board markers
 
@@ -173,7 +174,7 @@ export class BoardScene {
   private panKeys = new Set<string>();
   private panCamera(dt: number) {
     const keys = this.panKeys;
-    if (!keys.size) return;
+    if (!keys.size || this.cata) return;
     if (document.querySelector('dialog[open], body.title, body.paused, body.handoff, #aid.show, .decree, input:focus')) {
       keys.clear();
       return;
@@ -489,10 +490,105 @@ export class BoardScene {
     if (kind === 'curse') { const c = HUES.OW.c, sky = p.clone().setY(3.4); v.orb('void', { r: 1.2, color: c, life: 1.5, follow: () => sky }); v.gather(sky, c, 3, .8, 150, 6); v.ripple(sky, 3, -1.2, .7); for (let i = 0; i < 9; i++) v.after(.6 + i * .08, () => { const q = p.clone().add(new THREE.Vector3((Math.random() - .5) * 2.6, .05, (Math.random() - .5) * 1.8)); v.bolt(sky, q, '#b86cff', { width: .035, life: .26 }); v.ground('crack', q, .6, c, 1.8); v.sparks(q, { n: 24, color: c, speed: 5, up: .8, life: .5 }); v.debris(q, { n: 5, kind: 'rock', color: '#3a3040', speed: 2, up: 4, size: .1 }); v.quake(.45); v.light(q.setY(.6), c, 50, .3); }); }
     if (kind === 'beyond') { const c = HUES.OW.c; for (const [q, late] of [[from ? this.toWorld(from) : null, 0], [p, .5]] as const) if (q) v.after(late, () => { v.ground('void', q, 1.7, c, 2.2); v.gather(q.clone().setY(.3), c, 2, .7, 110, 6); v.ripple(q.clone().setY(.4), 2.8, late ? 1.5 : -1.2, .6); v.smoke('ink', q.clone().setY(1), { size: 3, life: 1.6, color: HUES.OW.dark, alpha: .7, heat: c, power: 1.8, rise: .3 }); v.light(q.clone().setY(1), c, 60, .8); }); }
   }
+  /** A Ritual of Annihilation: a circle burns over the whole map and every Gate that scores tears open in turn. `at` gives the seconds of each. */
+  annihilate(f: FactionId, gates: (AreaId | null)[], at: number[], life: number) {
+    if (this.reduced.matches || !this.mapId) return; const v = this.v, h = HUES[f], mid = new THREE.Vector3(0, 0, 0);
+    this.flare(FACTIONS[f].color, life - .8); v.ground('sigil', mid, 7.2, h.c, life + .6, 4); v.gather(mid.clone().setY(.3), h.c, 8, .9, 220, 3);
+    gates.forEach((a, i) => { if (!a) return; const p = this.toWorld(a); v.after(Math.max(0, at[i] - .4), () => v.gather(p.clone().setY(.3), h.c, 1.9, .4, 60, 5));
+      v.after(at[i], () => { const big = 1 + .12 * i; v.beam(p, 1.15 * big, 7.5, h.c, 1.7); v.ground('crack', p, 1.9 * big, h.c, 3); v.debris(p, { n: 16, kind: 'rock', color: '#4a443e', speed: 3, up: 5.5, size: .11 }); v.sparks(p, { n: 110, color: h.c, speed: 7.5, up: 2, life: 1, size: .045 }); v.dust(p, 1.3, h.smoke, 8, h.c); v.ripple(p.clone().setY(.4), 3.2 * big, 1.1, .5); v.light(p.clone().setY(1.2), h.c, 90, .8, 11); v.quake(Math.min(.75, .4 + .06 * i)); }); });
+  }
+  /** Cut a Ritual's effects that have not begun. */
+  calmDown() { this.v.forget(); }
+  /** An Elder Sign is torn out of a spot on the map. */
+  glint(p: THREE.Vector3) { if (this.reduced.matches) return; this.v.gather(p, '#ffc94a', 1.8, .5, 70, 5); this.v.after(.42, () => { this.v.rays(p, 2.4, '#ffc94a', .8, 9); this.v.sparks(p, { n: 70, color: '#ffc04a', speed: 4.5, up: 1, life: .9 }); this.v.light(p, '#ffd070', 45, .7); }); }
+  /** Where a faction's Great Old Ones stand, in the world. */
+  gods(f: FactionId) { return [...this.figs].filter(([id, x]) => !x.dying && x.kind === 'goo' && id.startsWith(f)).map(([id, x]) => x.target.clone().setY(height[this.kinds.get(id)!] * .7)); }
+  toScreen(p: THREE.Vector3) { const q = p.clone().project(this.camera), r = this.renderer.domElement.getBoundingClientRect(); return { x: (q.x + 1) / 2 * r.width + r.left, y: (1 - q.y) / 2 * r.height + r.top }; }
+
+  // ------------------------------------------------------------ the end of the world
+  private cata: Apocalypse | null = null; private doomed: { id: string; at: number }[] = []; private torn: { p: THREE.Vector3; at: number }[] = []; private beats: { at: number; f: () => void }[] = [];
+  private colossus: { model: Creature; tall: number } | null = null; private before = { pos: new THREE.Vector3(), target: new THREE.Vector3(), min: 0, max: 0, polar: 0 }; private endHue = '#fff'; private aside = 0;
+  onEnd: ((beat: 'strike' | 'burst' | 'rise' | 'roar' | 'spared' | 'done') => void) | null = null;
+  get ending() { return !!this.cata; }
+  /** The map breaks and the winners' colour comes up through it. No winners: it starts to, and stops. `at once` shows only how it ends. */
+  ruin(s: GameState, winners: FactionId[], atOnce = false) {
+    if (this.cata || !this.board) return; const win = winners[0] as FactionId | undefined, mine = (id: string) => winners.some((f) => id.startsWith(f)), hues = winners.length ? winners.map((f) => HUES[f].c) : ['#b9c6dc']; this.endHue = hues[0];
+    this.v.forget(); this.selected.clear(); this.routes = []; this.wraps = []; for (const r of this.rings.values()) (r.material as THREE.MeshBasicMaterial).opacity = 0; this.saved = null; this.tween = null;
+    // it begins under the winner's god, or else its best Gate
+    const alive = Object.values(s.units).filter((u) => u.faction === win && isArea(u.loc)), god = alive.filter((u) => UNIT_DEFS[u.type].kind === 'goo').sort((a, b) => height[b.type] - height[a.type])[0], gate = s.gates.find((g) => g.controller && s.units[g.controller].faction === win);
+    const where = god?.loc ?? gate?.area ?? alive[0]?.loc, at = where && isArea(where) ? this.toWorld(where) : new THREE.Vector3(); at.x = THREE.MathUtils.clamp(at.x, -11, 11); at.z = THREE.MathUtils.clamp(at.z, -5, 5);
+    const safe = [...[...this.figs].filter(([id]) => !win || mine(id)).map(([, f]) => [f.target.x, f.target.z] as [number, number]), ...[...this.gates.values()].map((g) => [g.position.x, g.position.z] as [number, number])];
+    const c = this.cata = new Apocalypse(((this.board.material as THREE.Material[])[2] as THREE.MeshStandardMaterial).map!, W, H, [at.x, at.z], hues, safe, !win); this.scene.add(c.group); this.board.visible = false;
+    const k = this.controls; this.before = { pos: this.camera.position.clone(), target: k.target.clone(), min: k.minDistance, max: k.maxDistance, polar: k.maxPolarAngle }; Object.assign(k, { enabled: false, minDistance: 0, maxDistance: 300, maxPolarAngle: Math.PI });
+    this.flare(win ? HUES[win].c : '#dfe6f2', win ? 1e6 : SPARED.turn);
+    this.doomed = win ? [...this.figs].filter(([id, f]) => !mine(id) && !f.dying).map(([id, f]) => ({ id, at: c.reach(f.target.x, f.target.z) + .15 })) : [];
+    this.torn = win ? [...this.gates.values()].map((g) => ({ p: g.position.clone().setY(0), at: c.reach(g.position.x, g.position.z) })) : [];
+    if (win) for (const g of this.gates.values()) g.userData.color = null;
+    const v = this.v, hue = this.endHue, up = at.clone().setY(1.2), behind = new THREE.Vector3(0, 0, -11.6), say = (b: Parameters<NonNullable<BoardScene['onEnd']>>[0]) => () => this.onEnd?.(b);
+    this.beats = [
+      { at: .25, f: () => { v.gather(up, hue, 5, 1.1, 260, 7); v.ripple(up, 5, -1, 1.1); } },
+      { at: END.strike, f: () => { for (let i = 0; i < 3; i++) v.bolt(at.clone().add(new THREE.Vector3(i * 1.5 - 1.5, 12, -2)), at, hue, { width: .06, life: .4 }); v.beam(at, 1.8, 13, hue, 2.4); v.debris(at, { n: 40, kind: 'rock', color: '#4a443e', speed: 6, up: 8, size: .16 }); v.sparks(at, { n: 260, color: hue, speed: 12, up: 1.4, life: 1.1, size: .05 }); v.dust(at, 2.4, HUES[win ?? 'WW'].smoke, 12, hue); v.ripple(up, 9, 1.8, .8); v.light(up, hue, 160, 1, 16); v.quake(.9); v.impact = 1; say('strike')(); } },
+    ];
+    if (!win) this.beats.push({ at: SPARED.turn, f: () => { v.ripple(up, 9, -1.2, .9); say('spared')(); } }, { at: SPARED.done, f: () => { this.heal(); say('done')(); } });
+    else {
+      this.beats.push({ at: END.burst, f: () => { v.quake(1); v.impact = 1; v.ripple(new THREE.Vector3(0, .5, 0), 16, 2, 1); for (let i = 0; i < 14; i++) { const p = new THREE.Vector3((Math.random() - .5) * W * .9, 0, (Math.random() - .5) * H * .85); v.after(i * .05, () => { v.beam(p, .8 + Math.random() * .6, 6 + Math.random() * 6, hue, 1.8); v.debris(p, { n: 10, kind: 'rock', color: '#3e3833', speed: 3, up: 7, size: .16 }); v.sparks(p, { n: 50, color: hue, speed: 8, up: 2, life: 1.2, size: .05 }); v.dust(p, 1.5, HUES[win].smoke, 5, hue); }); } say('burst')(); } },
+        { at: END.rise, f: () => { v.ground('crack', behind.clone().setZ(-11.5), 9, hue, 9); v.dust(behind, 4, HUES[win].smoke, 14, hue); v.quake(.6); say('rise')(); } },
+        ...[.6, 1.2, 1.8, 2.3].map((d) => ({ at: END.rise + d, f: () => { v.quake(.45); v.dust(behind.clone().add(new THREE.Vector3((Math.random() - .5) * 6, 0, 1)), 3, HUES[win].smoke, 8, hue); } })),
+        { at: END.roar - .35, f: () => this.colossus?.model.attack() },
+        { at: END.roar, f: () => { const head = new THREE.Vector3(0, 6.5, -11); v.ripple(head, 18, 2.2, 1.1); v.after(.25, () => v.ripple(head, 24, 1.4, 1.3)); v.quake(1); v.impact = 1; v.sparks(head.clone().setY(3), { n: 420, color: hue, speed: 17, up: .8, life: 1.7, size: .07 }); for (const x of [-7.5, 7.5]) v.beam(new THREE.Vector3(x, 0, -12), 2.2, 22, hue, 3); say('roar')(); } },
+        { at: END.done, f: say('done') });
+      const type = god?.type ?? ({ GC: 'Cthulhu', CC: 'Nyarlathotep', BG: 'ShubNiggurath', YS: 'Hastur', OW: 'YogSothoth', SL: 'Tsathoggua', WW: 'Ithaqua' } as Record<FactionId, UnitType>)[win];
+      withModel(face(win, type), 15, hue, (model) => { if (this.cata !== c) return model.dispose(); this.colossus = { model, tall: 15 }; model.root.position.set(0, -19, -12.6); model.root.traverse((o) => { o.castShadow = o.receiveShadow = false; }); this.scene.add(model.root); });
+    }
+    if (atOnce || this.reduced.matches) this.skipEnd();
+  }
+  /** Straight to the last picture. */
+  skipEnd() {
+    const c = this.cata; if (!c || c.t >= (c.spared ? SPARED.done : END.done)) return; const last = this.beats.at(-1)!; this.v.forget(); this.beats = []; this.torn = [];
+    for (const d of this.doomed) this.kill(d.id, false); this.doomed = []; c.tick((c.spared ? SPARED.done : END.done) - c.t); last.f();
+  }
+  private kill(id: string, show: boolean) {
+    const f = this.figs.get(id); if (!f || f.dying) return; f.dying = true; f.death = 0; f.linger = show ? Math.min(1.1, (f.obj.userData.model as Creature | undefined)?.die() ?? 0) : 0;
+    if (show) { const p = f.obj.position.clone().setY(.4); this.v.sparks(p, { n: f.kind === 'goo' ? 90 : 22, color: this.endHue, speed: 5, up: 1.6, life: .8 }); }
+  }
+  /** Put the world back together, for the next game or an undone move. */
+  private heal() {
+    const c = this.cata; if (!c) return; c.dispose(); this.cata = null; this.beats = []; this.doomed = []; this.torn = []; this.v.forget(); this.board.visible = true; this.candles.rest(); this.glows[3].intensity = 0; this.aside = 0;
+    if (this.colossus) { this.scene.remove(this.colossus.model.root); this.colossus.model.dispose(); this.colossus = null; }
+    for (const f of this.figs.values()) f.target.y = 0; for (const g of this.gates.values()) g.position.y = 0; for (const m of this.marks.values()) m.position.y = .02;
+    const k = this.controls; Object.assign(k, { enabled: true, minDistance: this.before.min, maxDistance: this.before.max, maxPolarAngle: this.before.polar });
+    this.camera.setViewOffset(this.el.clientWidth, this.el.clientHeight, this.offsetX, this.offsetY, this.el.clientWidth, this.el.clientHeight); this.camera.updateProjectionMatrix(); if (this.home) this.go(this.home.target.clone(), this.home.pos.clone(), 1.1);
+  }
+  private endTick(dt: number, clock: number, calm: boolean) {
+    const c = this.cata!; c.tick(calm ? 0 : dt); const t = c.t, v = this.v, ease = (a: number, b: number) => THREE.MathUtils.smootherstep(t, a, b);
+    while (this.beats.length && this.beats[0].at <= t) { this.beats.shift()!.f(); if (this.cata !== c) return; }
+    for (const d of this.doomed) if (d.at <= t) this.kill(d.id, true); this.doomed = this.doomed.filter((d) => d.at > t);
+    for (const g of this.torn) if (g.at <= t) { v.beam(g.p, 1.1, 8, this.endHue, 1.8); v.sparks(g.p, { n: 60, color: this.endHue, speed: 7, up: 2, life: .9 }); v.light(g.p.clone().setY(1), this.endHue, 70, .7, 10); v.quake(.4); } this.torn = this.torn.filter((g) => g.at > t);
+    for (const f of this.figs.values()) if (!f.dying) f.target.y = c.lift(f.target.x, f.target.z);
+    for (const g of this.gates.values()) { g.position.y = c.lift(g.position.x, g.position.z); if (!c.spared && t > c.reach(g.position.x, g.position.z)) g.userData.portal.uniforms.tint.value.set(this.endHue); }
+    for (const m of this.marks.values()) if (m.position.y > -1) m.position.y = .02 + c.lift(m.position.x, m.position.z);
+    if (!c.spared && !calm) {
+      if (t > END.strike && t < END.burst) v.quake(.2 + .16 * ease(END.strike, END.burst));
+      if (t > END.strike + .6) for (let i = 0; i < (t < END.done ? 3 : 2); i++) if (Math.random() < dt * 60) { const p = new THREE.Vector3((Math.random() - .5) * W, .1, (Math.random() - .5) * H); if (c.reach(p.x, p.z) < t) v.sparks(p, { n: 1, color: this.endHue, dir: new THREE.Vector3(.15, 1, -.1), spread: .5, speed: 2.4, drag: .5, fall: -.6, life: 2.6, size: .04, power: 2.6, stretch: 1.5 }); }
+      if (t > END.rise && Math.random() < dt * 5) v.smoke('blast', new THREE.Vector3((Math.random() - .5) * 17, .4, -9.6 - Math.random() * 3), { size: 4, grow: 1.9, life: 2.6, color: HUES.CC.dark, alpha: .5, heat: this.endHue, power: .3, rise: .5, turn: Math.random() * 6 });
+    }
+    const g = this.colossus; if (g) { const k = ease(END.rise, END.roar - .3); g.model.root.position.y = -g.tall * (.3 + .8 * (1 - k)); // it wades in the table to its thighs
+      g.model.root.position.x = calm ? 0 : Math.sin(t * 30) * .05 * k * (1 - k) * 4; if (!calm) g.model.tick(dt * .62); }
+    if (!c.spared) { const l = this.glows[3], k = ease(END.burst, END.roar); l.color.set(this.endHue); l.distance = 26; l.position.set(0, 3.2, -5.6); l.intensity = (34 + 60 * Math.exp(-Math.max(0, t - END.roar))) * k * (calm ? 1 : .92 + .08 * Math.sin(clock * 7)); }
+    // the camera sinks towards the wound, falls back as the land breaks, then looks up at what is coming
+    const b = this.before, to = (p: THREE.Vector3, q: THREE.Vector3, k: number) => { this.camera.position.lerp(p, k); this.controls.target.lerp(q, k); }; this.camera.position.copy(b.pos); this.controls.target.copy(b.target);
+    const e = c.epi, sway = calm ? 0 : Math.sin(Math.max(0, t - END.rise) * .13);
+    if (c.spared) { const k = ease(0, 1.6) * (1 - ease(SPARED.turn, SPARED.done)); to(new THREE.Vector3(e.x * .5, 13, 14.5), new THREE.Vector3(e.x * .5, 0, 0), k); return; }
+    to(new THREE.Vector3(e.x * .62, 10.5, e.y * .5 + 12), new THREE.Vector3(e.x * .62, 0, e.y * .6), ease(0, END.strike + .3)); to(new THREE.Vector3(-3.5, 14.5, 17.5), new THREE.Vector3(0, 0, -.6), ease(2.1, END.burst - .2));
+    to(new THREE.Vector3(1.6 + sway * 2.6, 6.4, 20.5), new THREE.Vector3(0, 3.7, -6), ease(END.burst + .5, END.roar - .2)); if (t > END.roar) this.camera.position.z -= 1.1 * ease(END.roar, END.done + 3);
+    // with the interface gone the picture is centred; when the results come it steps aside for them
+    this.aside += ((t >= END.done ? 1 : 0) - this.aside) * Math.min(1, calm ? 1 : dt * 1.8); const w = this.el.clientWidth, h = this.el.clientHeight, k = 1 - ease(0, END.strike); this.camera.setViewOffset(w, h, this.offsetX * k + w * .235 * this.aside, this.offsetY * k, w, h); this.camera.updateProjectionMatrix();
+  }
   /** Everything stops for a few hundredths of a second when a heavy blow lands. */
   private hitStop(w: number) { if (w < .3 || this.thawed > 0) return; this.freeze = .03 + .08 * w; this.thawed = .4; this.v.quake(.2 + .45 * w); }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
+    if (this.cata) { if (s.phase === 'over') return; this.heal(); }
     this.setMap(s.map);
     for (const u of Object.values(s.units)) this.kinds.set(u.id, u.type);
     // rings
@@ -698,7 +794,7 @@ export class BoardScene {
   focus(a: AreaId) { const p = this.toWorld(a); this.controls.target.lerp(new THREE.Vector3(p.x, 0, p.z), 0.5); }
 
   private pointer(e: PointerEvent, click: boolean) {
-    if (this.rite) return;
+    if (this.rite || this.cata) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
@@ -823,7 +919,7 @@ export class BoardScene {
       if (!calm && g.userData.color && Math.random() < dt * 9) { const a = Math.random() * 6.28, r = .2 + Math.random() * .5; this.v.sparks(new THREE.Vector3(g.position.x + Math.cos(a) * r, .08, g.position.z + Math.sin(a) * r), { n: 1, color: g.userData.color, dir: new THREE.Vector3(Math.cos(a + 1.6) * .5, 1, Math.sin(a + 1.6) * .5), spread: .3, speed: 1.1, drag: .9, fall: -.25, life: 1.5, size: .03, power: 2.2, stretch: 1.6 }); }
     }
     this.candles.tick(dt, t, calm); if (!calm) writhe(t);
-    const mood = MOODS[this.candles.mood], room = 1 - 0.68 * this.candles.blaze;
+    const mood = MOODS[this.candles.mood], room = 1 - (this.cata ? .42 : .68) * this.candles.blaze;
     this.key.intensity = mood.key[1] * room; this.rim.intensity = mood.rim[1] * room; this.sky.intensity = mood.sky[2] * room;
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
     this.panCamera(dt);
@@ -842,8 +938,9 @@ export class BoardScene {
       if (r.shake > .001) { const n = (s: number) => Math.sin(t * 61 + s) * Math.sin(t * 37 + s * 2.3) * r.shake; this.camera.position.x += n(1); this.camera.position.y += n(5); this.controls.target.y += n(9) * .5; }
       if (r.over) { r.dispose(); this.rite = null; this.controls.enabled = true; this.controls.minDistance = this.nearest; this.controls.maxPolarAngle = this.lowest; }
     }
+    if (this.cata) this.endTick(dt, t, calm);
     if (this.punch > 0) { this.punch = Math.max(0, this.punch - dt / 0.4); this.camera.fov = 38 - 3 * Math.sin(this.punch * Math.PI); this.camera.updateProjectionMatrix(); }
-    if (!this.rite && !this.tween) { const g = this.controls.target, x = THREE.MathUtils.clamp(g.x, -W / 2, W / 2) - g.x, z = THREE.MathUtils.clamp(g.z, -H / 2, H / 2) - g.z; if (x || z) { g.x += x; g.z += z; this.camera.position.x += x; this.camera.position.z += z; } } // dragging never leaves the table behind
+    if (!this.rite && !this.tween && !this.cata) { const g = this.controls.target, x = THREE.MathUtils.clamp(g.x, -W / 2, W / 2) - g.x, z = THREE.MathUtils.clamp(g.z, -H / 2, H / 2) - g.z; if (x || z) { g.x += x; g.z += z; this.camera.position.x += x; this.camera.position.z += z; } } // dragging never leaves the table behind
     this.controls.update();
     // trauma: the harder the hit, the more the table jumps, and it dies away by the square
     const jolt = calm ? 0 : this.v.trauma ** 2, still = this.camera.position.clone(), roll = this.camera.rotation.z;
@@ -851,7 +948,7 @@ export class BoardScene {
     let slot = 0; const lit = this.quality.level.lamps; if (lit) for (const f of this.figs.values()) { const g = f.obj.userData.glow as { color: string; high: number } | undefined; if (!g || f.dying || slot > 2) continue; const l = this.glows[slot++], k = f.obj.scale.x; l.color.set(g.color); l.intensity = 2.4; l.position.set(0, g.high * k, 2.6 * k).applyAxisAngle(UP, f.obj.rotation.y).add(f.obj.position); }
     for (; slot < 3; slot++) this.glows[slot].intensity = 0;
     if (++this.frame % 2 || this.strikes.length || this.rite) this.renderer.shadowMap.needsUpdate = true; // still shadows need only every other frame
-    this.quality.drew(real, !!this.rite || this.frame < 120);
+    this.quality.drew(real, !!this.rite || !!this.cata || this.frame < 120);
     if (!this.lens.draw(dt, this.v, this.camera)) this.renderer.render(this.scene, this.camera);
     this.camera.position.copy(still); this.camera.rotation.z = roll; this.paintRoutes();
     this.onFrame?.();

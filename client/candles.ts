@@ -90,6 +90,9 @@ export class Candles {
   /** Turn every flame to a colour, burn high, then fall back to the mood. */
   flare(color: string, hold = 3.6) { this.flareColor.set(color); this.flareT = 0; this.hold = hold; }
 
+  /** Let a held flare die down. */
+  rest() { if (this.flareT >= 0 && this.hold > 1e3) { this.hold = this.flareT; } }
+
   tick(dt: number, t: number, calm: boolean) {
     const base = MOODS[this.mood];
     if (this.flareT >= 0) {

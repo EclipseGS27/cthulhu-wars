@@ -31,6 +31,7 @@ import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
 import { markTerms, termHtml } from './terms';
 import { PHASES, phaseCards, rail } from './phases';
+import { drop, held, hurry, perform, plan, showing, type Hooks } from './shows';
 import { openViewer } from './viewer';
 import { SHORT } from './short';
 import { type Course, Tutorial, type View } from './tutorial';
@@ -189,7 +190,7 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
       acceptState(data.state,data.event.f,data.event.cmd);
     } else {
       const back = action === 'undo' && !!s; if (!s) { Object.assign(ui, { turnShown: 0, staged: null, handed: null }); markerPos.clear(); scene.home_(); }
-      s = data.state; history = []; resetUi(); if (!back) ui.sel = null; scene.rites = !back; render(); scene.rites = true; afterChange(null,s!);
+      s = data.state; history = []; resetUi(); if (!back) ui.sel = null; scene.rites = !back; clearStage(); render(); scene.rites = true; afterChange(null,s!);
     }
     if (me && net.bots[me] && !document.hidden) setTimeout(() => { if (me && net.bots[me]) void syncRoom('sit'); }, 50); // welcome back: the bot gives your seat up
     return true;
@@ -262,6 +263,26 @@ setInterval(() => {
   else if (!isBot(p.faction)) { play('error'); send(p.faction, { type: 'pledge', amount: 0 }); }
 }, 250);
 let riseTimer = 0;
+// ---------------------------------------------------------------- the last scene
+let ending = false, endAt = 0;
+function endWorld(S: GameState, atOnce = false) {
+  const w = S.winners ?? []; ending = !atOnce; endAt = performance.now(); setBattleMusic(false);
+  if (!atOnce) { document.body.dataset.ending = '1'; setTimeout(() => { if (document.body.dataset.ending) document.body.dataset.ending = 'late'; }, 1500); holdCards(16000); duck(w.length ? -10 : -5, 11500); play('horn', .8, undefined, .8); play('whisper', 1, undefined, .7); }
+  scene.ruin(S, w, atOnce);
+}
+/** Forget any show or ending: another position is about to be painted. */
+function clearStage() { drop(); ending = false; delete document.body.dataset.ending; document.getElementById('cine')?.classList.remove('show'); }
+const showHooks: Hooks = {
+  C, hold: holdCards, annihilate: (f, gates, at, life) => scene.annihilate(f, gates, at, life), calm: () => scene.calmDown(), screenOf: (a) => scene.screenOf(a),
+  gods: (f) => scene.gods(f).map((p) => scene.toScreen(p)), glint: (f) => { for (const p of scene.gods(f)) scene.glint(p); }, middle: () => ({ x: innerWidth / 2, y: innerHeight / 2 }),
+  blocked: () => scene.summoning || !!document.querySelector('dialog.reveal[open]'),
+  counter: (f, what) => document.querySelector<HTMLElement>(`.cart[data-f="${f}"] [data-key="${what === 'doom' ? 'dm' : 'sg'}-${f}"]`),
+  repaint: () => { if (!s) return; const p = activePrompt(s); if (ui.side) paint('boards', () => boards(p)); else { const [l, r] = sides(); paint('cartL', () => carts(l, p)); paint('cartR', () => carts(r, p)); } paint('altar', ui.side ? wideAltar : altar); moveMarkers(); },
+};
+/** Doom and hidden Elder Signs as the counters should show them now. */
+const doomNow = (f: FactionId) => held.doom[f] ?? s!.f[f].doom, signsNow = (f: FactionId) => held.sign[f] ?? s!.f[f].elderSigns.length;
+const skipShow = (e: Event) => { if (ending && scene.ending && performance.now() - endAt > 1500) { e.preventDefault(); e.stopPropagation(); scene.skipEnd(); } else if (hurry()) holdCards(0); };
+addEventListener('pointerdown', skipShow, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key) && (showing() || ending)) { e.preventDefault(); e.stopPropagation(); skipShow(e); } }, true);
 function acceptState(state: GameState, f: FactionId, cmd: Command) {
   const next = activePrompt(state);
   if (!isBot(f) && (!next || !('faction' in next) || next.faction !== f)) ui.sel = null; // a bot's move keeps your selection
@@ -271,11 +292,18 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
   const current = s;
   const finish = () => {
     const cards = phaseCards(prev, current, { C, spot: (a) => scene.screenOf(a) });
-    const last = () => { document.body.classList.remove('phasing'); render(); moments(prev, current, stageHooks); afterChange(prev, current); };
+    drop(); const over = current.phase === 'over' && prev.phase !== 'over'; let show = plan(prev, current);
+    const last = () => {
+      document.body.classList.remove('phasing'); if (over) ending = true;
+      if (show) holdCards(show.ms); render(); moments(prev, current, stageHooks);
+      const played = show ? perform(show, showHooks) : null; afterChange(prev, current); // the next faction's banner waits for the show
+      if (!over) return; if (played) void played.then((ok) => { if (ok) endWorld(current); }); else endWorld(current);
+    };
     if (!cards.length) return last();
     // the turn's phases play out over the board, one card at a time, before anyone has to decide anything
     render(); document.body.classList.add('phasing');
     const next = () => { const c = cards.shift(); if (!c || s !== current) return last(); reveal(c.html, tutor ? 3.6e6 : c.ms, next, 'phase'); c.run(document.querySelector<HTMLElement>('dialog.reveal.phase')!); };
+    if (show) { const first = show; show = null; void perform(first, showHooks).then((ok) => { if (ok && s === current) next(); }); return; } // what was just scored comes before the next Phase
     next();
   };
   if (cmd.type === 'awaken') { // let the god rise before the Spellbook card covers the table
@@ -547,6 +575,15 @@ scene.onRite = (beat, type, f, a) => {
   if (beat === 'roar') { { const [name, rate] = roars[type] ?? ['roar', .95]; play(name, 1.2, undefined, rate); } sting(f, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
   if (beat === 'end') { document.body.classList.remove('summoning'); delete document.body.dataset.rise; holdCards(cineLeft() > 900 ? 900 : cineLeft()); }
 };
+scene.onEnd = (beat) => {
+  if (!ending) return; const w = s?.winners ?? [], win = w[0];
+  if (beat === 'strike') { play('bolt', 1.3, undefined, .8); play('slam', 1.3, undefined, .7); play('ritual', 1, undefined, .75); setTimeout(() => play('gate', 1, undefined, .55), 500); }
+  if (beat === 'burst') { play('slam', 1.5, undefined, .55); play('battle', 1, undefined, .7); play('chorus', 1.2, undefined, .8); play('gale', .8, undefined, .7); }
+  if (beat === 'rise') { play('portal', .9, undefined, .7); play('chorus', 1.1, undefined, .65); }
+  if (beat === 'roar') { play('roar', 1.5, undefined, .62); play('slam', 1.2, undefined, .6); play('victory', 1.1); if (win) sting(win, 1); titleCard(`${w.map((x) => FACTIONS[x].name).join(' & ')} ${w.length > 1 ? 'triumph' : 'triumphs'}`, 'The stars are right', C(win), 'doom'); }
+  if (beat === 'spared') { play('wind', 1); play('victory', .6, undefined, .85); titleCard('Humanity endures', 'No god held all six Spellbooks', '#e8e2d4', 'doom'); }
+  if (beat === 'done') { ending = false; document.getElementById('cine')?.classList.remove('show'); delete document.body.dataset.ending; holdCards(0); render(); }
+};
 const skipRite = (e: Event) => { if (scene.summoning && performance.now() - riteAt > 500) { e.preventDefault(); e.stopPropagation(); scene.skipRite(); holdCards(1100); } };
 addEventListener('pointerdown', skipRite, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key)) skipRite(e); }, true);
 const stageHooks = {
@@ -671,7 +708,7 @@ function render() {
   const p = activePrompt(s);
   if (p?.kind === 'nexus' && !ui.aim) ui.sel = p.area;
   if (s.curse && p?.kind.startsWith('curse')) ui.sel = null;
-  document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : '', ui.side ? 'side' : '', document.body.classList.contains('phasing') ? 'phasing' : ''].join(' ');
+  document.body.className = [s.battle ? 'battle' : '', p?.kind === 'gameOver' ? 'over' : '', s.phase === 'doom' ? 'doomPhase' : '', ui.menu ? 'paused' : '', ui.side ? 'side' : '', p?.kind === 'gameOver' && !ending && s.winners?.length ? 'ruined' : '', document.body.classList.contains('phasing') ? 'phasing' : ''].join(' ');
   const [left, right] = sides(); scene.setSide(ui.side);
   paint('cartL', () => ui.side ? '' : carts(left, p));
   paint('altar', ui.side ? wideAltar : altar);
@@ -722,7 +759,7 @@ function menuCtx(): MenuCtx {
 function toMenu(discard = false) {
   if (discard && !tutor) try { localStorage.removeItem(SAVE); } catch { /* ignore */ }
   document.querySelectorAll('dialog.reveal').forEach((d) => d.remove());
-  s = null; tutor = null; bots = {}; history = []; Object.assign(ui, { sel: null, menu: false, chron: false, staged: null, handed: null }); resetUi();
+  clearStage(); s = null; tutor = null; bots = {}; history = []; Object.assign(ui, { sel: null, menu: false, chron: false, staged: null, handed: null }); resetUi();
   endCeremony(); scene.home_(); go('main', render, false);
 }
 
@@ -821,7 +858,7 @@ let botAt = 0;
 /** One bot decision at a time, only while nothing is covering the table. */
 function botTick() {
   const p = s ? activePrompt(s) : undefined, machine = room ? !!p?.faction && !!net.bots[p.faction] && !!me && !net.bots[me] : isBot(p?.faction);
-  if (!p?.faction || !machine || ui.menu || scene.summoning || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
+  if (!p?.faction || !machine || ui.menu || scene.summoning || showing() || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
   const now = performance.now();
   if (!botAt) { botAt = now + (tutor ? tutor.pace : PACE[ui.botSpeed]) + (room && net.here && net.taken.find((f) => net.here!.includes(f) && !net.bots[f]) !== me ? 4000 : 0); return; } // online, one browser sets the pace and the others stand by
   if (now < botAt) return;
@@ -867,7 +904,7 @@ function carts(list: FactionId[], p: Prompt | undefined) {
     return `<button class="cart ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''}" aria-label="${FACTIONS[f].name}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}" ${on(() => inspect(f))}>
       <span class="cseal">${seal(f)}</span>
       <span class="ord">${ROMAN[order.indexOf(f)]}${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}</span>
-      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${st.power}" data-key="pw-${f}" data-float>${st.power}</b></span><span title="Doom">${glyph('doom')}<b data-num="${st.doom}" data-key="dm-${f}">${st.doom}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b>${st.elderSigns.length}</b></span>` : ''}</span>
+      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${st.power}" data-key="pw-${f}" data-float>${st.power}</b></span><span title="Doom">${glyph('doom')}<b data-num="${doomNow(f)}" data-key="dm-${f}">${doomNow(f)}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b data-num="${signsNow(f)}" data-key="sg-${f}">${signsNow(f)}</b></span>` : ''}</span>
       <span class="pips">${Array.from({ length: 6 }, (_, i) => `<i class="${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</span>
       ${sub || caps || f === deciding || notes.length ? `<span class="tags">${f === deciding ? '<em>deciding…</em> ' : ''}${sub ? `${sub} submerged` : ''}${sub && caps ? ' · ' : ''}${caps ? `${caps} captive${caps > 1 ? 's' : ''}` : ''}${(sub || caps) && notes.length ? ' · ' : ''}${notes.join(' · ')}</span>` : ''}
       <span class="reqdrop"><b>${FACTIONS[f].name} · Spellbook requirements ${st.reqsMet.length}/6</b><ul>${reqs}</ul></span></button>`;
@@ -878,7 +915,7 @@ function altar() {
   const S = s!, r = S.ritual, cost = r.instantDeath ? 10 : r.track[r.pos];
   const same = new Map<number, number>();
   const marks = S.seats.map((f) => {
-    const d = Math.min(S.f[f].doom, 30), k = same.get(d) ?? 0; same.set(d, k + 1);
+    const d = Math.min(doomNow(f), 30), k = same.get(d) ?? 0; same.set(d, k + 1);
     const pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
     return `<span class="dm" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--k:${k}" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}</span>`;
   }).join('');
@@ -904,7 +941,7 @@ function boards(p: Prompt | undefined) {
     return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
       <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}>${seal(f)}</button>
       <div class="bTop"><b class="bName">${FACTIONS[f].name}</b><span class="bOrd">${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}${ROMAN[i]}</span></div>
-      <div class="stats">${stat('power', st.power, 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', st.doom, 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', st.elderSigns.length, 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`)}</div>
+      <div class="stats">${stat('power', st.power, 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', doomNow(f), 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', signsNow(f), 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`, 'sg')}</div>
       <div class="pips">${Array.from({ length: 6 }, (_, k) => { const b = st.spellbooks[k]; return b ? `<i class="got" style="background-image:url(./hud/${b}.png)" ${tipOf(bookTip(f, b))}></i>` : `<i ${tipOf('<h4>Empty Spellbook slot</h4><p>Earned by meeting one of this faction\'s requirements.</p>')}></i>`; }).join('')}</div>
       ${free ? `<div class="unl" ${tipOf(`<h4>Unlimited Battle</h4><p>${UNLIMITED}</p>${six ? '<p>With all six Spellbooks it can also win the game.</p>' : '<p>In a two-player game, either player\'s six Spellbooks unlock this for both.</p>'}`)}>${glyph('battle')}<b>Unlimited Battle</b></div>` : ''}
       ${notes.length ? `<div class="bNotes">${notes.join(' · ')}</div>` : ''}</div>`;
@@ -919,10 +956,10 @@ function slide(id: string, build: () => string) {
 /** The wide top band: the phase on the left, the Doom track, the Ritual on the right. */
 function wideAltar() {
   const S = s!, r = S.ritual, cost = r.instantDeath ? 10 : r.track[r.pos], phase = S.phase === 'over' ? 'action' : S.phase === 'first' ? 'first' : S.phase, info = PHASES.find((x) => x[0] === phase)!;
-  const same = new Map<number, FactionId[]>(); for (const f of S.seats) { const d = Math.min(30, S.f[f].doom); same.set(d, [...same.get(d) ?? [], f]); }
+  const same = new Map<number, FactionId[]>(); for (const f of S.seats) { const d = Math.min(30, doomNow(f)); same.set(d, [...same.get(d) ?? [], f]); }
   const marks = S.seats.map((f) => {
-    const d = Math.min(S.f[f].doom, 30), group = same.get(d)!, k = group.indexOf(f), n = group.length, pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
-    return `<span class="dm ${n > 1 ? 'tied' : ''} ${n > 2 ? 'four' : ''}" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--dx:${n < 2 ? 0 : n === 3 && k === 2 ? 0 : k % 2 ? 13 : -13}px;--dy:${n < 3 ? 0 : k < 2 ? -13 : 13}px" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}${k === group.length - 1 ? `<b>${S.f[f].doom}</b>` : ''}</span>`;
+    const d = Math.min(doomNow(f), 30), group = same.get(d)!, k = group.indexOf(f), n = group.length, pct = d / 30 * 100, from = markerPos.get(f) ?? pct;
+    return `<span class="dm ${n > 1 ? 'tied' : ''} ${n > 2 ? 'four' : ''}" data-f="${f}" data-pct="${pct}" style="left:${from}%;--c:${C(f)};--dx:${n < 2 ? 0 : n === 3 && k === 2 ? 0 : k % 2 ? 13 : -13}px;--dy:${n < 3 ? 0 : k < 2 ? -13 : 13}px" title="${FACTIONS[f].name}: ${S.f[f].doom} Doom${S.f[f].elderSigns.length ? ` and ${pl(S.f[f].elderSigns.length, 'hidden Elder Sign')}` : ''}">${seal(f)}${k === group.length - 1 ? `<b>${doomNow(f)}</b>` : ''}</span>`;
   }).join('');
   const steps = r.track.map((v, i) => `<span class="tok ${r.instantDeath || i < r.pos ? 'past' : i === r.pos ? 'now' : ''}">${v}</span>`).join('');
   const at = PHASES.indexOf(info), signs = [glyph('power'), '<i class="firstTok"></i>', glyph('doom'), glyph('battle')];
@@ -1474,7 +1511,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 /** A choice with a single answer plays itself, so Undo must go back past it. */
 const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && captives(p).length === 1;
-function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (!tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; render(); scene.rites = true; } }
+function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (!tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1551,7 +1588,7 @@ function overlay(p: Prompt | undefined): string {
     if (free.length) return decree(f, free.length > 1 ? 'Empty Gates are waiting' : 'An empty Gate is waiting', `Your Cultist stands beside it. Taking a Gate is <b>free</b>, does not use your Action, and gives you 2 Power and 1 Doom every turn.`,
       `<div class="choices">${free.map((g) => B(`Take the Gate in ${AREAS[g.area].name}`, () => takeGate(f, g.area), 'wax')).join('')}${B(cmd.type === 'pass' ? 'Leave it and pass' : 'Leave it and end the turn', () => { ui.gateAsk = null; send(f, cmd); }, 'plaque')}</div>`);
   }
-  if (p.kind === 'gameOver') return results();
+  if (p.kind === 'gameOver') return ending ? '' : results();
   if (S.battle) return warOverlay(p);
   const f = p.faction as FactionId;
   switch (p.kind) {
@@ -1859,6 +1896,7 @@ function endCeremony() {
 }
 cer.addEventListener('click', () => { if (performance.now() - cerAt > 350) endCeremony(); });
 function afterChange(prev: GameState | null, cur: GameState) {
+  if (!prev && cur.phase === 'over' && cur.winners?.length) { endWorld(cur, true); render(); } // back at a finished table: it is still in ruins
   const p = activePrompt(cur);
   // battle camera in and out, with an outro plate
   if (cur.battle && ui.staged !== cur.battle.area) { ui.staged = cur.battle.area; scene.stage(cur.battle.area); }
@@ -1995,7 +2033,7 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
 }
 
 // dev hooks for screenshots and debugging
-if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { const old = s && String(s.seats) === String(st.seats) ? s : null; if (old) history.push(old); s = st; resetUi(); render(); afterChange(old, s); } } });
+if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { accept: acceptState, apply, get: () => s, set: (st: GameState) => { const old = s && String(s.seats) === String(st.seats) ? s : null; if (old) history.push(old); s = st; resetUi(); render(); afterChange(old, s); } } });
 const older = localStorage.getItem('cw-last-table'); if (older) { localStorage.removeItem('cw-last-table'); if (/^[a-f0-9]{32}$/.test(older)) keepTable({ room: older, seats: [], who: ['An earlier table'], stage: 'play', at: 1 }); }
 if (room) {
   menu.page = 'room'; render(); void syncRoom('poll');
