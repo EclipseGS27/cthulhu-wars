@@ -12,6 +12,7 @@ import { MAPS, type AreaId, type MapId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
 import { withModel, writhe, preload, Creature } from './models';
 import { withProps, prop, frame, relics } from './props';
+import { portal } from './gate';
 import { Candles, MOODS, type Mood } from './candles';
 import board4 from '../reference/tts-assets/images/386_4_Player_Board_A.jpeg'; // dev art, private
 import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
@@ -19,6 +20,13 @@ import board3 from '../reference/tts-assets/images/385_3_Player_Board.jpeg';
 /** The smaller pieces of the oceans that wrap around the board, on the 800 by 400 grid. */
 const TWINS: Partial<Record<AreaId, [number, number]>> = { NorthPacific: [779, 97], IndianOcean: [28, 247] };
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
+/** The painted map. A download that fails is tried again, quickly at first and then every few seconds, so the table never stays blank. */
+const pictures = new Map<MapId, THREE.Texture>();
+export function mapPicture(id: MapId) {
+  const had = pictures.get(id); if (had) return had; const t = new THREE.Texture(); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; pictures.set(id, t);
+  const get = (n: number) => { const img = new Image(); img.onload = () => { t.image = img; t.needsUpdate = true; }; img.onerror = () => { console.warn(`The map did not load (try ${n + 1})`); setTimeout(() => get(n + 1), Math.min(8000, 400 * 2 ** n)); }; img.src = n ? `${BOARD_IMG[id]}${BOARD_IMG[id].includes('?') ? '&' : '?'}try=${n}` : BOARD_IMG[id]; };
+  get(0); return t;
+}
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
 import {zone,formation,height,areaAt,spread,type Stand} from './formation';
@@ -102,37 +110,6 @@ function mist() {
   return c;
 }
 // ------------------------------------------------------------ scene
-
-// A dark well bounded by twisting, broken bands of faction-coloured light.
-const mouth = new THREE.CircleGeometry(.72, 64);
-function portal(area: string) {
-  const material = new THREE.ShaderMaterial({
-    uniforms: { tint: { value: new THREE.Color() }, time: { value: 0 } },
-    vertexShader: `varying vec2 v;
-      void main(){ v=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `varying vec2 v; uniform vec3 tint; uniform float time;
-      void main(){
-        float r=length(v), a=atan(v.y,v.x);
-        float spiral=3.*a+13.*r+time*2.6+.44*sin(5.*a-2.*time+8.*r);
-        float streak=pow(.5+.5*cos(spiral),4.);
-        float threads=pow(.5+.5*sin(7.*a+37.*r+time*4.),6.);
-        float edge=exp(-80.*abs(r-.89));
-        float veil=smoothstep(.15,.85,r)*(1.-smoothstep(.87,1.,r));
-        vec3 c=vec3(.004,.006,.012)+tint*(veil*(.45+2.6*streak+.8*threads)+edge*2.);
-        gl_FragColor=vec4(c+.5*edge,1.);
-        #include <colorspace_fragment>
-      }`,
-  });
-  const disk = new THREE.Mesh(mouth, material);
-  disk.rotation.x = -Math.PI / 2;
-  disk.position.y = .045;
-  const group = new THREE.Group();
-  group.add(disk);
-  group.userData.portal = material;
-  // a ring of standing stones holds the well
-  withProps(() => { const n = [...area].reduce((a, c) => a + c.charCodeAt(0), 0), o = prop(n % 2 ? 'Gate_A' : 'Gate_B', 1.88, .8); o.rotation.y = n * 1.7; group.add(o); });
-  return group;
-}
 
 /** Windwalker's Ice Age token: shards of ice around a taller spire, on a sheet of frost. */
 function iceAge() {
@@ -249,6 +226,7 @@ export class BoardScene {
     window.addEventListener('blur', () => this.panKeys.clear());
     this.scene.add(this.v.group); this.lens = new Lens(this.renderer, this.scene, this.camera); if (new URLSearchParams(location.search).has('plain')) this.lens.on = false;
     for (let i = 0; i < 4; i++) { const l = new THREE.PointLight('#fff', 0, 6, 2); this.scene.add(l); this.glows.push(l); }
+    mapPicture('4p'); mapPicture('3p'); // ready before the first game
     this.renderer.shadowMap.autoUpdate = false; this.regrade(this.quality.level);
     this.renderer.setAnimationLoop((now) => { if (!this.asleep && this.quality.due(now)) this.tick(); });
   }
@@ -443,8 +421,7 @@ export class BoardScene {
     for(const mark of this.marks.values()) this.scene.remove(mark);
     this.marks.clear();
     if (this.board) this.scene.remove(this.board);
-    const tex = new THREE.TextureLoader().load(BOARD_IMG[id]);
-    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const tex = mapPicture(id);
     this.board = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, H), [
       mat('#2b1d12'), mat('#2b1d12'), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }), mat('#2b1d12'), mat('#2b1d12'), mat('#2b1d12'),
     ]);
@@ -615,7 +592,7 @@ export class BoardScene {
       o.userData.portal.uniforms.tint.value.set(col);
       o.userData.color = g.controller ? col : null;
     }
-    for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.portal.dispose(); this.gates.delete(a); }
+    for (const [a, o] of this.gates) if (!seenG.has(a)) { this.scene.remove(o); o.userData.free(); this.gates.delete(a); }
     // desecration markers
     for (const a of s.desecrated) if (!this.marks.has(a)) {
       const m = new THREE.Group(), coin = part(geo.disk, mat('#e0b31b', 0.4), 0, 0, 0, 1.6); m.add(coin);

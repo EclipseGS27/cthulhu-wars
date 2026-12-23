@@ -31,6 +31,7 @@ import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
 import { markTerms, termHtml } from './terms';
 import { PHASES, phaseCards, rail } from './phases';
+import { wakings } from './awaken';
 import { drop, held, hurry, perform, plan, showing, type Hooks } from './shows';
 import { openViewer } from './viewer';
 import { SHORT } from './short';
@@ -1116,12 +1117,16 @@ function reqPanel(p: Prompt | undefined) {
   if (!p || p.kind === 'gameOver' || s!.battle) return '';
   const S = s!, f = (room && me ? me : !room && humans().length === 1 ? humans()[0] : S.phase === 'action' && S.current ? S.current : p.faction) as FactionId, st = S.f[f]; // your own list stays put while rivals act
   const tab = `<button class="reqTab" ${on(toggleReqs)} title="${ui.reqs ? 'Hide' : 'Show'} Spellbook requirements (R)" aria-expanded="${ui.reqs}"><img src="./hud/ui/book.webp" alt=""><b>${st.reqsMet.length}/6</b><i>${ui.reqs ? '‹' : '›'}</i></button>`;
-  if (!ui.reqs) return `<div class="reqs shut" style="--c:${C(f)}">${tab}</div>`;
+  const gods = tutor ? '' : wakings(S, f).map((w) => { const done = w.steps.filter((x) => x.ok).length, card = FACTION_TEXT[f].goos.find((g) => g.name.replace(/^The /, '').toLowerCase() === UNIT_DEFS[w.unit].name.replace(/^The /, '').toLowerCase());
+    const go = () => { const p2 = activePrompt(S); if (w.ready && w.area && p2?.kind === 'action' && p2.faction === f && !waitingOn(p2)) { ui.moving = false; ui.picked.clear(); clickArea(w.area); if (!ui.side) scene.flyTo(w.area, .85); } else inspect(f); };
+    return `<button class="wake ${w.ready ? 'ready' : ''}" style="--k:${done / w.steps.length}" aria-label="Awaken ${UNIT_DEFS[w.unit].name}: ${done} of ${w.steps.length} conditions met" ${on(go)} ${tipOf(`<h4>${w.ready ? 'Ready to Awaken' : 'To Awaken'} ${UNIT_DEFS[w.unit].name}</h4><ul class="wakeList">${w.steps.map((x) => `<li class="${x.ok ? 'ok' : ''}"><span>${x.text}</span><em>${x.now}</em></li>`).join('')}</ul>${card ? `<p class="mini">${fmt(card.awaken)}</p>` : ''}`)}><i><em class="f-${w.unit}"><img src="./units/${face(f, w.unit)}.webp" alt=""></em></i><b>${w.ready ? 'Awaken' : `${done}/${w.steps.length}`}</b></button>`; }).join('');
+  const side = `<div class="reqSide">${tab}${gods}</div>`;
+  if (!ui.reqs) return `<div class="reqs shut" style="--c:${C(f)}">${side}</div>`;
   return `<div class="reqs" style="--c:${C(f)};--p:${P(f)}"><div class="reqBody"><h3>${seal(f)}<span>${FACTIONS[f].name}<small>Earn a Spellbook for each</small></span></h3><ul class="noTerms">${[...FACTIONS[f].reqs].sort((a, b) => Number(st.reqsMet.includes(a.id)) - Number(st.reqsMet.includes(b.id))).map((r) => {
     const met = st.reqsMet.includes(r.id), prog = met ? '' : reqProgress(f, r.id);
     const open = ui.openReqs.has(r.id);
     return `<li class="${met ? 'met' : ''} ${open ? 'open' : ''}" role="button" tabindex="0" aria-expanded="${open}" ${on(() => { open ? ui.openReqs.delete(r.id) : ui.openReqs.add(r.id); play('click', .5); render(); })} ${open ? '' : tipOf(`<h4>${SHORT[r.id] ?? 'Requirement'}</h4><p>${r.text}.</p>${prog ? `<p><b>${prog}</b></p>` : ''}<p class="mini">Click to keep the full rule open.</p>`)}><span>${SHORT[r.id] ?? r.text}</span>${open ? `<small class="full">${r.text}.</small>` : ''}${prog ? `<em>${prog}</em>` : ''}</li>`;
-  }).join('')}</ul>${st.spellbooks.length ? `<div class="myBooks">${st.spellbooks.map((b) => `<button aria-label="${bookName(b)}" ${on(() => inspect(f))} ${tipOf(bookTip(f, b))}>${medal(b)}</button>`).join('')}</div>` : ''}</div>${tab}</div>`;
+  }).join('')}</ul>${st.spellbooks.length ? `<div class="myBooks">${st.spellbooks.map((b) => `<button aria-label="${bookName(b)}" ${on(() => inspect(f))} ${tipOf(bookTip(f, b))}>${medal(b)}</button>`).join('')}</div>` : ''}</div>${side}</div>`;
 }
 
 // ---------------------------------------------------------------- the Command Folio (bottom-left)
@@ -1200,8 +1205,10 @@ function pickable(id: string) {
   tutor!.hint = ok; play('error'); return false;
 }
 function roster(a: AreaId, f: FactionId, mine: boolean) {
-  const S = s!;
-  return S.seats.filter((x) => unitsAt(a, x).length).map((x) => `<div class="rg" style="--c:${C(x)};--p:${P(x)}"><span class="rgn">${FACTIONS[x].name}</span><div class="ports">${unitsAt(a, x).map((u) => {
+  const S = s!, sides = S.seats.filter((x) => unitsAt(a, x).length), many = sides.length > 1;
+  // the largest boxes that let everyone here fit inside the folio
+  const W = (unitsAt(a, f).length ? 246 : 408) - (many ? 34 : 0), H = 120; let tall = 88; for (; tall > 16; tall -= 2) { const across = Math.floor((W + 5) / (tall * .7 + 5)); if (sides.reduce((n, x) => n + Math.ceil(unitsAt(a, x).length / across), 0) * (tall + 5) - 5 <= H) break; }
+  return sides.map((x) => `<div class="rg" style="--c:${C(x)};--p:${P(x)};--tall:${tall}px">${many ? `<span class="rgn" title="${FACTIONS[x].name}">${seal(x)}</span>` : ''}<div class="ports">${unitsAt(a, x).map((u) => {
     const planned = ui.moves.find((m) => m.unit === u.id);
     const click = mine && x === f && ui.moving ? on(() => { if (planned) ui.moves = ui.moves.filter((m) => m.unit !== u.id); else ui.picked.has(u.id) ? ui.picked.delete(u.id) : pickable(u.id) && ui.picked.add(u.id); ui.err = ''; render(); })
       : mine && x === f ? on(() => { if (pickable(u.id)) { ui.moving = true; ui.picked.add(u.id); } ui.err = ''; render(); }) : '';

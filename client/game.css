@@ -992,3 +992,26 @@ body.over.ruined .resultsVeil { background: linear-gradient(90deg, #0000 30%, #0
 body.over.ruined .results { inset: auto 44px auto auto; top: 50%; translate: 0 -50%; width: min(1020px, 56%); padding: 22px 34px 26px; border: 24px solid transparent; border-image: url(../hud/ui/frame.webp) 62 / 28px stretch; background: linear-gradient(#050808b8, #050808dc) padding-box, url(../hud/ui/leather.webp) center/cover padding-box; }
 body.over.ruined .results .victor, body.over.ruined #z-altar, body.over.ruined #z-boards, body.over.ruined #z-cartL, body.over.ruined #z-cartR, body.over.ruined #z-console { display: none; } body.over.ruined .results h1 { font-size: 58px; } body.over.ruined .results table { width: 100%; }
 body.over.ruined .results .sealBtn { display: block; margin: 6px auto 0; }
+
+/* the god's light on the faction sheet spreads past its column and dies away */
+.fp aside { background: none; } .fp::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 520px 78% at 165px 38%, color-mix(in srgb, var(--p) 72%, #0000), color-mix(in srgb, var(--p) 58%, #0000) 18%, color-mix(in srgb, var(--p) 36%, #0000) 38%, color-mix(in srgb, var(--p) 16%, #0000) 60%, color-mix(in srgb, var(--p) 5%, #0000) 80%, #0000), radial-gradient(ellipse 460px 46% at 165px 100%, #000a, #0006 45%, #0000); }
+.fp aside, .fp main { z-index: 1; } .fp main { position: relative; }
+
+/* the unit boxes always fit the folio: roster() picks their size */
+.here .roster { overflow: visible; justify-content: center; gap: 5px; } .here .roster .rg { display: flex; align-items: center; gap: 6px; padding: 0; } .here .roster .rgn { flex: none; width: 28px; } .here .roster .rgn .seal, .here .roster .rgn img { display: block; width: 28px; height: 28px; }
+.here .roster .ports { display: flex; flex-wrap: wrap; gap: 5px; overflow: visible; min-width: 0; } .here .roster .rg .ports .port, .here .roster:has(> .rg:only-child) .rg .ports .port { flex: none; width: calc(var(--tall) * .7); height: var(--tall); border-width: 1.5px; }
+.here .port.gk::after { width: clamp(16px, calc(var(--tall) * .36), 28px); height: clamp(16px, calc(var(--tall) * .36), 28px); }
+
+/* how near each Great Old One is to waking: one small medallion beside the tasks, gone once the god walks */
+.reqSide { flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; } .reqs.shut .reqSide { align-items: flex-start; }
+.wake { position: relative; display: grid; justify-items: center; width: 60px; margin-left: 2px; cursor: help; transition: transform var(--t-s) var(--e-out); } .wake:hover { transform: scale(1.08); }
+.wake i { position: relative; width: 58px; height: 58px; display: grid; place-items: center; background: url(../hud/ui/ring.webp) center/contain no-repeat; filter: drop-shadow(0 3px 6px #000); }
+.wake i::before { content: ''; position: absolute; inset: 1px; border-radius: 50%; background: conic-gradient(var(--c) calc(var(--k) * 360deg), #0000 0); -webkit-mask: radial-gradient(circle closest-side, #0000 84%, #000 87%, #000 97%, #0000); mask: radial-gradient(circle closest-side, #0000 84%, #000 87%, #000 97%, #0000); filter: drop-shadow(0 0 4px var(--c)); }
+.wake em { width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--c) 45%, #0b0f10), #070a0b 80%); } .wake img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; scale: var(--s, 2); transform-origin: var(--o, 50% 0); filter: grayscale(.75) brightness(calc(.6 + .5 * var(--k))); }
+.wake b { margin-top: -9px; padding: 0 7px 1px; border-radius: 9px; background: #0b0f11; box-shadow: 0 0 0 1px #b89a5e88; font: 700 13px/17px var(--f-num); color: var(--c); z-index: 1; }
+.wake.ready { cursor: pointer; } .wake.ready img { filter: brightness(1.2); } .wake.ready b { color: #22160a; background: #f0d590; font-family: var(--f-label); } .wake.ready i { animation: wakeGlow 2.2s ease-in-out infinite; }
+@keyframes wakeGlow { 50% { filter: drop-shadow(0 0 13px var(--c)) brightness(1.25); } }
+.wakeList { margin: 4px 0 8px; padding: 0; list-style: none; } .wakeList li { position: relative; display: flex; justify-content: space-between; gap: 14px; padding: 4px 0 4px 24px; } .wakeList li::before { content: ''; position: absolute; left: 0; top: 5px; width: 17px; height: 17px; background: url(../hud/ui/socket.webp) center/contain no-repeat; filter: grayscale(1) brightness(.7); } .wakeList li.ok::after { content: '✓'; position: absolute; left: 3px; top: 3px; font: 700 14px/20px var(--f-label); color: var(--ok); } .wakeList em { flex: none; font: 700 14px var(--f-label); color: #e8a441; } .wakeList li.ok em { color: var(--ok); }
+/* where each god's face is in its painting */
+.f-Cthulhu { --s: 2.2; --o: 46% -1%; } .f-Nyarlathotep { --s: 2; --o: 74% 16%; } .f-ShubNiggurath { --s: 2; --o: 40% -10%; } .f-KingInYellow { --s: 2.6; --o: 44% -7%; } .f-Hastur { --s: 2; --o: 46% -6%; } .f-YogSothoth { --s: 1.8; --o: 16% 55%; } .f-Tsathoggua { --s: 1.9; --o: 61% -5%; } .f-RhanTegoth { --s: 1.8; --o: 50% -6%; } .f-Ithaqua { --s: 2.4; --o: 84% -19%; }
+#rite .wakeList em { color: #96370f; } #rite .wakeList li.ok em { color: #2a6636; }
