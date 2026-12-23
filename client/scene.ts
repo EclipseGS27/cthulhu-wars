@@ -213,7 +213,7 @@ export class BoardScene {
     withProps(() => this.scene.add(frame(W, H), relics()));
     // drifting mist over the board
     const fogTex = new THREE.CanvasTexture(mist()); fogTex.wrapS = fogTex.wrapT = THREE.MirroredRepeatWrapping; // mirrored, or the edge of the picture slides over the map as a line fogTex.repeat.set(2, 1);
-    this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.12, depthWrite: false, color: '#9fd6c8' }));
+    this.mist = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: fogTex, transparent: true, opacity: 0.06, depthWrite: false, color: '#9fd6c8' }));
     this.mist.rotation.x = -Math.PI / 2; this.mist.position.y = 0.35; this.scene.add(this.mist);
 
     const ro = new ResizeObserver(() => this.resize()); ro.observe(el);
@@ -240,7 +240,7 @@ export class BoardScene {
   // Great Old Ones light the ground around them. The lamps are always there and only move, because adding a light makes the card rebuild every shader.
   private glows: THREE.PointLight[] = []; private frame = 0; private seat = new THREE.Vector3();
   private regrade(l: Level) {
-    this.lens.on = l.lens && !new URLSearchParams(location.search).has('plain'); this.lens.samples(l.samples); this.v.lean(l.bits, l.lamps); this.dust.visible = l.lens;
+    this.lens.on = l.lens && !new URLSearchParams(location.search).has('plain'); this.lens.samples(l.samples); this.v.lean(l.bits, l.lamps); this.dust.visible = l.lens; this.scene.environment = l.mirror ? this.reflections?.texture ?? null : null;
     for (const g of this.glows) g.visible = l.lamps; Creature.loose = l.loose;
     if (this.key.shadow.mapSize.x !== l.shadow) { this.key.shadow.mapSize.setScalar(l.shadow); this.key.shadow.map?.dispose(); this.key.shadow.map = null; } this.resize();
   }
@@ -259,7 +259,7 @@ export class BoardScene {
   /** Light the table: every mood sets the key, rim and sky light, the flames and the mist. */
   setMood(m: Mood) {
     const p = MOODS[m]; this.candles.mood = m;
-    const was = this.reflections; this.reflections = room(this.renderer, m); this.scene.environment = this.reflections.texture; was?.dispose();
+    const was = this.reflections; this.reflections = room(this.renderer, m); this.scene.environment = this.quality.level.mirror ? this.reflections.texture : null; was?.dispose();
     (this.mist.material as THREE.MeshBasicMaterial).color.set(p.mist);
     figureTint.value.set(p.figures);
   }
