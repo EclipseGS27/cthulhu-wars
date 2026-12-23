@@ -11,6 +11,7 @@ export function tableDev() {
         first: () => sql.prepare(query).get(...args),
         run: () => ({ meta: sql.prepare(query).run(...args) }),
       }) }) };
+      const seen = new Map(); // without live connections, whoever asked in the last few seconds is here
       server.httpServer?.once('close', () => sql.close());
       server.middlewares.use('/api/table', async (req,res,next) => {
         try {
@@ -22,7 +23,10 @@ export function tableDev() {
           }
           const response = await worker.receive(new Request('http://localhost/api/table', {
             method:req.method, headers:req.headers, body:body || undefined
-          }), (input) => worker.table(db, input));
+          }), (input) => {
+            if (input.action !== 'peek') seen.set(input.token, Date.now());
+            return worker.table(db, input, undefined, new Set([...seen].filter(([, at]) => Date.now() - at < 15000).map(([k]) => k)));
+          });
           res.writeHead(response.status, Object.fromEntries(response.headers));
           res.end(await response.text());
         } catch (err) { next(err); }

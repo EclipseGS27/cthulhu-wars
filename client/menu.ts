@@ -11,8 +11,9 @@ import { patron } from './ledger';
 import { seal } from './seals';
 import type { Quality } from './quality';
 import { ONLINE, VIDEO } from './links';
+import { onlineHub, onlineRoom, type OnlineCtx } from './online';
 
-export type Page = 'main' | 'solo' | 'online' | 'factions' | 'options';
+export type Page = 'main' | 'solo' | 'online' | 'room' | 'factions' | 'options';
 export type Seat = 'you' | 'bot' | 'human' | 'out';
 export type BotSpeed = 'slow' | 'normal' | 'fast';
 export const ALL: FactionId[] = ['GC', 'CC', 'BG', 'YS', 'OW', 'SL', 'WW'];
@@ -28,11 +29,11 @@ export const menu = {
 export interface MenuCtx {
   on: (fn: () => void) => string; render: () => void;
   C: (f: FactionId) => string; P: (f: FactionId) => string;
-  tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; lastTable: string | null; roster: Set<FactionId>;
+  tips: boolean; setTips: (on: boolean) => void; quality: () => Quality; setQuality: (q: Quality) => void; hasSave: boolean; web: boolean; online: OnlineCtx;
   side: boolean; setSide: (on: boolean) => void; facing: 'action' | 'camera'; setFacing: (v: 'action' | 'camera') => void; models: (f?: FactionId) => void;
   handoff: 'auto' | 'click'; botSpeed: BotSpeed; priests: boolean;
   resume: () => void; tutorial: () => void; priestLesson: () => void; lesson: { at: number; go: () => void } | null; rulebook: () => void;
-  begin: () => void; host: () => void; join: (text: string) => void;
+  begin: () => void;
 }
 
 export function go(page: Page, render: () => void, sound = true) { menu.page = page; menu.joinError = ''; if (sound) play(page === 'factions' ? 'book' : 'select'); render(); }
@@ -48,6 +49,7 @@ export function menuPage(x: MenuCtx): string {
   switch (menu.page) {
     case 'solo': return solo(x);
     case 'online': return online(x);
+    case 'room': return onlineRoom(x);
     case 'factions': return factions(x);
     case 'options': return options(x);
     default: return main(x);
@@ -65,7 +67,7 @@ function main(x: MenuCtx) {
       ${x.lesson ? item('Continue Tutorial', `Go on from step ${x.lesson.at} of the guided game.`, x.lesson.go, 'fresh') : ''}
       ${taught ? '' : lesson}
       ${item('Versus Bots', 'Play against one to three computer factions, or share this screen with friends.', () => go('solo', x.render))}
-      ${item('Online Play', 'Host a private table and send your friends the link.', () => go('online', x.render))}
+      ${item('Online Play', 'Host a table for your friends, or return to one you are playing.', () => go('online', x.render))}
       ${item('Factions', 'Meet the seven factions, and look at every model up close.', () => go('factions', x.render))}
       ${taught ? lesson : ''}
       ${item('High Priest Lesson', 'Know the game already? Learn the optional High Priest in about 2 minutes.', x.priestLesson, 'sub')}
@@ -75,8 +77,8 @@ function main(x: MenuCtx) {
     <footer class="mmFoot"><a href="${VIDEO}" target="_blank" rel="noopener">Watch the video guide</a><span>Unofficial fan project · Music: “Incantation” by <a href="https://www.scottbuckley.com.au" target="_blank" rel="noopener">Scott Buckley</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></span></footer></div>`;
 }
 
-const head = (x: MenuCtx, title: string, sub: string) => `<header class="pgHead"><button class="plaque pgBack" ${x.on(() => go('main', x.render))}>Back</button><div><h2>${title}</h2><p>${sub}</p></div></header>`;
-const seg = <T extends string>(x: MenuCtx, now: T, opts: [T, string][], set: (v: T) => void, name: string) =>
+export const head = (x: MenuCtx, title: string, sub: string, back = () => go('main', x.render)) => `<header class="pgHead"><button class="plaque pgBack" ${x.on(back)}>Back</button><div><h2>${title}</h2><p>${sub}</p></div></header>`;
+export const seg = <T extends string>(x: MenuCtx, now: T, opts: [T, string][], set: (v: T) => void, name: string) =>
   `<span class="seg" role="group" aria-label="${name}">${opts.map(([v, l]) => `<button class="${v === now ? 'on' : ''}" aria-pressed="${v === now}" ${x.on(() => { set(v); play('click'); x.render(); })}>${l}</button>`).join('')}</span>`;
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* no storage */ } };
 
@@ -89,7 +91,7 @@ function claim(f: FactionId) {
   const extra = ALL.filter((g) => menu.seats[g] !== 'out' && g !== f);
   while (extra.length >= MAX) menu.seats[extra.pop()!] = 'out';
 }
-const priests = (x: MenuCtx) => `<span class="priests" title="${OATH_TEXT.replace(/"/g, '&quot;')}"><span class="lbl">High Priests</span>${seg(x, x.priests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { x.priests = v === 'on'; }, 'High Priests, an optional rule')}<button class="learn" ${x.on(x.priestLesson)} title="A two-minute lesson for players who know the game">Learn them</button></span>`;
+export const priests = (x: MenuCtx) => `<span class="priests" title="${OATH_TEXT.replace(/"/g, '&quot;')}"><span class="lbl">High Priests</span>${seg(x, x.priests ? 'on' : 'off', [['off', 'Off'], ['on', 'On']], (v) => { x.priests = v === 'on'; }, 'High Priests, an optional rule')}<button class="learn" ${x.on(x.priestLesson)} title="A two-minute lesson for players who know the game">Learn them</button></span>`;
 function solo(x: MenuCtx) {
   const playing = ALL.filter((f) => menu.seats[f] !== 'out'), bots = ALL.filter((f) => menu.seats[f] === 'bot');
   const ready = playing.length >= 2;
@@ -108,17 +110,8 @@ function solo(x: MenuCtx) {
 // ---------------------------------------------------------------- online
 
 function online(x: MenuCtx) {
-  const n = x.roster.size;
   if (!x.web) return `<div class="pg online">${head(x, 'Online Play', 'This copy plays on one screen, alone or against bots. Online tables run on the hosted version.')}<section class="slab"><h3>Play online</h3><p>Open the hosted game, choose Online Play and send your friends the invite link.</p><a class="wax" href="${ONLINE}" target="_blank" rel="noopener">Open the online version</a></section></div>`;
-  return `<div class="pg online">${head(x, 'Online Play', 'Private tables for two to four players. No account needed.')}
-    <div class="cols2"><section class="slab"><h3>Host a table</h3><p>Pick the factions in play. You choose your own seat next, then share the link.</p>
-      <div class="pickers">${ALL.map((f) => `<button class="pick ${x.roster.has(f) ? 'on' : ''}" aria-pressed="${x.roster.has(f)}" style="--c:${x.C(f)}" ${x.on(() => { if (x.roster.has(f)) x.roster.delete(f); else { if (x.roster.size >= MAX) x.roster.delete([...x.roster][0]); x.roster.add(f); } play('select'); x.render(); })}><img src="./units/${patron[f]}.webp" alt=""><b>${FACTIONS[f].name}</b></button>`).join('')}</div>
-      ${priests(x)}<button class="wax" ${n >= 2 ? x.on(x.host) : 'disabled'}>${n >= 2 ? `Host for ${n} players` : 'Pick at least two factions'}</button></section>
-    <section class="slab"><h3>Join a table</h3><p>Open the invite link your host sent you, or paste it here.</p>
-      <input id="joinLink" type="text" autocomplete="off" spellcheck="false" placeholder="Invite link" aria-label="Invite link">
-      <p class="err" role="status">${menu.joinError}</p>
-      <button class="wax" ${x.on(() => x.join((document.getElementById('joinLink') as HTMLInputElement).value))}>Join</button>
-      ${x.lastTable ? `<h3 class="again">Last table</h3><p>Your seat is kept in this browser.</p><button class="plaque" ${x.on(() => x.join(x.lastTable!))}>Rejoin</button>` : ''}</section></div></div>`;
+  return onlineHub(x);
 }
 
 // ---------------------------------------------------------------- faction viewer

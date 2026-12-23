@@ -88,16 +88,54 @@ body.title:not(.pg-main) .mbHot, body.title:not(.pg-main) .mbEmbers, body.title:
 .soloSide.note { justify-content: flex-start; font: italic 18px var(--f-body); color: var(--ink); }
 .lbl { font: 700 17px var(--f-label); color: var(--ink); }
 
-/* ---------- online */
-.pickers { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 16px 0 6px; }
-.pick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 2px; filter: brightness(.62) saturate(.6); transition: filter var(--t-m), transform var(--t-s); }
-.pick img { height: 150px; width: 100%; object-fit: contain; }
-.pick b { min-height: 34px; font: 700 14px/1.15 var(--f-label); color: var(--c); }
-.pick.on { filter: none; } .pick:hover { transform: translateY(-3px); }
-#joinLink { width: 100%; margin-top: 10px; padding: 13px 14px; font: 18px var(--f-body); color: #2b1d10; background: url(../hud/ui/vellum.webp) center/160% 900%; border: 0; box-shadow: inset 0 2px 8px #0008; }
-#joinLink::placeholder { color: #5d4a33; }
-.online .err { min-height: 22px; font-size: 16px; }
-.again { margin-top: 44px !important; }
+/* ---------- online: hub */
+body.same .pg { animation: none; } body.same .facGod { animation: none; }
+.vell { min-width: 0; padding: 11px 14px; font: 19px var(--f-body); color: #2b1d10; background: url(../hud/ui/vellum.webp) center/160% 900%; border: 0; box-shadow: inset 0 2px 8px #0008; }
+.vell::placeholder { color: #5d4a33; } .vell:disabled { filter: brightness(.6); }
+.nameTag { position: absolute; top: 50px; right: 60px; display: flex; align-items: center; gap: 14px; font: 700 17px var(--f-label); } .nameTag .vell { width: 250px; }
+.hub .slab { min-height: 0; padding: 14px 30px 24px; }
+.hubGod { position: absolute; left: -30px; bottom: -10px; width: 600px; height: 860px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 0 46px color-mix(in srgb, var(--c) 50%, transparent)) drop-shadow(0 20px 26px #000); pointer-events: none !important; }
+.hostSlab { position: absolute; left: 520px; top: 200px; width: 640px; }
+.sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 18px; }
+.sizes button { display: flex; flex-direction: column; align-items: center; text-align: center; min-height: 206px; padding: 6px 8px 8px; border: 14px solid transparent; border-image: var(--frame) 64 fill / 14px stretch; filter: brightness(.62) saturate(.6); transition: filter var(--t-m), transform var(--t-s) var(--e-out); }
+.sizes b { width: 66px; height: 66px; display: grid; place-items: center; font: 700 32px var(--f-num); color: #fff1c9; background: url(../hud/ui/socket.webp) center/contain no-repeat; }
+.sizes span { margin-top: 6px; font: 400 23px/1.2 'IM Fell English SC', Georgia, serif; color: var(--bronze-hi); } .sizes small { margin-top: 4px; font: 15px/1.25 var(--f-body); color: var(--ink); }
+.sizes button:hover { transform: translateY(-3px); filter: brightness(.85); } .sizes button.on { filter: drop-shadow(0 0 12px #f0d59066); }
+.hub .lbl { margin: 0; } .hub .lbl em { margin-left: 10px; font: 400 25px 'IM Fell English SC', Georgia, serif; }
+.facRow { display: flex; justify-content: space-between; margin: 8px 0 18px; }
+.facRow button { width: 72px; height: 72px; padding: 15px; background: url(../hud/ui/ring.webp) center/contain no-repeat; filter: brightness(.55) saturate(.5); transition: filter var(--t-m), transform var(--t-s) var(--e-out); }
+.facRow .seal { width: 100%; height: 100%; } .facRow button:hover { transform: translateY(-3px); filter: brightness(.9); } .facRow button.on { filter: drop-shadow(0 0 12px var(--c)); transform: scale(1.12); }
+.hostSlab button.wax { display: block; width: 100%; height: 66px; font-size: 21px; } .hintLine { margin: 12px 0 0; text-align: center; font: italic 17px var(--f-body); color: #d8ccb0; }
+.hubSide { position: absolute; left: 1200px; right: 60px; top: 200px; display: grid; gap: 26px; }
+.codeRow { display: flex; gap: 12px; align-items: center; margin-top: 12px; } .codeRow .vell { flex: 1; height: 54px; font-size: 21px; } .slab .codeRow button.wax { margin: 0; min-width: 130px; }
+.pg .err { min-height: 22px; margin: 8px 0 0; font-size: 17px; color: #ff9a86; }
+.how { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: h; } .how li { position: relative; min-height: 58px; padding: 6px 0 14px 66px; counter-increment: h; } .how li::before { content: counter(h); position: absolute; left: 0; top: 2px; width: 48px; height: 48px; display: grid; place-items: center; font: 700 22px var(--f-num); color: #fff1c9; background: url(../hud/ui/socket.webp) center/contain no-repeat; } .how b { color: var(--bronze-hi); }
+.tList { max-height: 440px; overflow: auto; margin: 8px -8px 0; padding: 0 8px; }
+.tRow { display: grid; grid-template-columns: auto 1fr auto 26px; gap: 14px; align-items: center; padding: 14px 0; background: url(../hud/ui/divider.webp) center bottom/90% 10px no-repeat; }
+.tSeals { display: grid; grid-template-columns: repeat(2, 30px); gap: 4px; } .tSeals span { width: 30px; height: 30px; padding: 4px; border-radius: 50%; background: #0a0d0e; } .tSeals .me { box-shadow: 0 0 0 2px var(--c); } .tSeals .seal { width: 100%; height: 100%; }
+.tWho b { font: 700 18px/1.2 var(--f-label); } .tWho p { margin: 2px 0 0; font-size: 16px; color: #cbbf9f; } .tRow.mine .tWho p { color: var(--ok); font-weight: 700; }
+.tRow .plaque { min-width: 96px; font-size: 16px; } .tRow .x { font-size: 24px; color: var(--dim); } .tRow .x:hover { color: var(--ink); }
+
+/* ---------- online: the table before the game */
+.dot { flex: none; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 50%; background: #6b6152; box-shadow: inset 0 1px 2px #000; } .dot.in { background: #6fd08c; box-shadow: 0 0 8px #6fd08c; }
+.room .gods { top: 128px; } .room .godCol { gap: 9px; }
+.room .god { height: 512px; } .room .god > img { height: 448px; } .room .god .gn { margin-top: 6px; }
+.godCol.free .god { filter: brightness(.6) saturate(.7); } .godCol.free .god:hover { filter: brightness(1); }
+.godCol.held .god { filter: none; } .room .god:disabled:hover { transform: none; }
+.seatTag { height: 58px; width: 250px; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 8px; padding: 0 16px; color: #2b1a0b; border: 10px solid transparent; border-image: url(../hud/ui/plaque.webp) 52 70 fill / 10px 18px stretch; filter: brightness(.82) saturate(.7); }
+.seatTag b { font: 700 19px var(--f-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .seatTag small { font: 700 14px var(--f-label); color: #6a3410; grid-column: 3; } .seatTag .dot { margin: 0; } .seatTag b:first-child { grid-column: 1 / 3; }
+.seatTag.set { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--c) 70%, transparent)); }
+.godCol .plaque { height: 52px; font-size: 17px; min-width: 190px; } .shutTag { height: 52px; display: grid; place-items: center; font: italic 17px var(--f-body); color: var(--dim); }
+.room .godCol .seg { height: 56px; } .seatMore { height: 24px; }
+.roomBarB { position: absolute; left: 50px; right: 50px; bottom: 18px; height: 236px; display: grid; grid-template-columns: 1fr 720px 1fr; gap: 26px; align-items: stretch; }
+.room .slab { min-height: 0; padding: 4px 18px 6px; border-width: 20px; border-image-width: 20px; }
+.talk { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 8px; } .talk .lines { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column-reverse; } .talk p { margin: 2px 0; font: 17px/1.35 var(--f-body); color: var(--ink); overflow-wrap: anywhere; } .talk p b { margin-right: 5px; color: var(--c); } .talk .quiet { color: var(--dim); font-style: italic; }
+.sayRow { display: flex; gap: 8px; } .sayRow .vell { flex: 1; padding: 7px 12px; font-size: 17px; } .sayRow .plaque, .godCol .sayRow .plaque { min-width: 80px; height: 40px; font-size: 16px; }
+.inviteSlab { display: grid; grid-template-columns: auto 1fr; gap: 10px 28px; align-items: center; } .code small { display: block; font: 700 16px var(--f-label); color: var(--ink); } .code b { font: 700 52px/1.1 var(--f-num); letter-spacing: .06em; color: #fff1c9; text-shadow: 0 0 22px #f0d59066; white-space: nowrap; }
+.copies { display: flex; gap: 12px; justify-content: flex-end; align-items: center; } .slab .copies button.wax { margin: 0; } .copies .plaque { min-width: 130px; height: 50px; font-size: 16px; }
+.rulesRow { grid-column: 1 / 3; display: flex; align-items: center; gap: 14px; } .rulesRow .seg + .lbl { margin-left: 18px; }
+.goBox { display: flex; align-items: center; gap: 24px; justify-content: center; } .goBox .sealBtn.big { flex: none; width: 200px; height: 200px; } .goBox .err { max-width: 190px; } .goBox:not(:has(button)) { justify-content: flex-start; } .sealBtn.sworn { filter: drop-shadow(0 0 16px var(--c)) !important; }
+.roomNote { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font: italic 24px var(--f-body); }
 
 /* ---------- options */
 .oRow { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 54px; }
