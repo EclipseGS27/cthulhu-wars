@@ -301,6 +301,8 @@ function chooseActionCmd(state: GameState, f: FactionId, level: BotLevel, rnd: (
 
 // ---------------------------------------------------------------- every other decision
 
+/** The Spellbook a bot takes next. */
+export const nextBook = (s: GameState, f: FactionId): Command => ({ type: 'chooseSpellbook', spellbook: SHELF[f].find((x) => !has(s, f, x))! });
 const SHELF: Record<FactionId, SpellbookId[]> = {
   GC: ['Absorb', 'Dreams', 'Regenerate', 'YhaNthlei', 'Devolve', 'Submerge'],
   CC: ['ThousandForms', 'SeekAndDestroy', 'Abduct', 'Emissary', 'Invisibility', 'Madness'],
@@ -357,7 +359,7 @@ export function botMove(s: GameState, level: BotLevel = 'normal', rnd: () => num
   const b = s.battle, fighting = (x: FactionId) => (b ? inArea(s, b.area, x).filter((u) => !b.exempt.includes(u.id)) : []);
   switch (p.kind) {
     case 'action': return chooseActionCmd(s, f, level, rnd);
-    case 'chooseSpellbook': return { type: 'chooseSpellbook', spellbook: SHELF[f].find((x) => !has(s, f, x))! };
+    case 'chooseSpellbook': return nextBook(s, f);
     case 'firstPlayerTie': return { type: 'chooseFirst', faction: p.tied.includes(f) ? f : p.tied[0] };
     case 'direction': return { type: 'direction', dir: rnd() < 0.5 ? 1 : -1 };
     case 'ritual': return { type: 'ritual', perform: wantsRitual(s, f), descend: wantsDescend(s, f) };

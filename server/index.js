@@ -1,5 +1,5 @@
-import { activePrompt, createGame, apply, viewFor } from '../src/engine/engine.ts';
-import { botMove } from '../src/engine/bot.ts';
+import { activePrompt, createGame, apply, hurryPicks, putBack, viewFor } from '../src/engine/engine.ts';
+import { botMove, nextBook } from '../src/engine/bot.ts';
 
 const ALL = ['GC','CC','BG','YS','OW','SL','WW'];
 export const valid = x => typeof x === 'string' && /^[a-f0-9]{32}$/.test(x);
@@ -67,11 +67,20 @@ function lobby(data, token, me, input) {
     settle();
     if (data.seats.length !== data.size) return 'Fill every seat first';
     if (inOrder(Object.keys(data.players)).some(f=>f !== me && !data.ready.includes(f))) return 'Somebody is not ready';
-    data.options = {highPriests:data.options.highPriests === true, duel:data.size === 2, manual:true};
+    data.options = {highPriests:data.options.highPriests === true, duel:data.size === 2, manual:true, openPicks:true};
     data.state = createGame(data.seats,crypto.getRandomValues(new Uint32Array(1))[0],data.options); data.event = undefined;
   } else return 'Unknown request';
   settle();
 }
+
+/** What a player may take back: their own decisions since the last dice, drawn Elder Sign or finished turn, as long as nobody else has decided anything since. A bot's answer does not count as somebody else's. */
+const stackOf = data => Array.isArray(data.back) ? data.back : (data.back?.states ?? []).map(state=>({f:data.back.f,state})); // tables from before kept one player's states only
+function lastOwn(data, me) {
+  const back = stackOf(data); let i = back.length - 1;
+  while (i >= 0 && back[i].f !== me && data.bots[back[i].f]) i--;
+  return i >= 0 && back[i].f === me ? i : -1;
+}
+const chance = (a, b) => a.rng !== b.rng || a.elderPool.length !== b.elderPool.length || a.lastRoll?.sequence !== b.lastRoll?.sequence;
 
 /** One request about one table. db: anything with prepare().bind().first()/run() over SCHEMA. newId: the id a created table must take. here: the seat keys connected right now, if known. */
 export async function table(db, input, newId, here) {
@@ -98,8 +107,8 @@ export async function table(db, input, newId, here) {
     if (action === 'peek') { /* a look from the list of tables */ }
     else if (action === 'poll') { if (revision === rev && (me || !old)) return reply({unchanged:true,here:seated(data,here)}); }
     else {
-      const current = Number.isInteger(revision) && revision >= data.mark && revision <= rev; // talk does not get in the way of a move
-      let moved = false;
+      const current = Number.isInteger(revision) && revision >= (data.soft ?? data.mark) && revision <= rev; // talk, and a Spellbook chosen meanwhile, do not get in the way of a move
+      let moved = false, soft = false;
       if (action === 'name') { data.names[token] = tidy(input.name,18); if (Object.keys(data.names).length > 40) return fail('Too many names'); }
       else if (action === 'say') {
         const text = tidy(input.text,160);
@@ -119,19 +128,24 @@ export async function table(db, input, newId, here) {
       } else if (action === 'sit') { if (!data.bots[me]) return fail('You are already playing'); delete data.bots[me]; }
       else if (action === 'again') {
         if (old.phase !== 'over') return fail('The game is not over');
-        data.state = data.event = data.back = data.until = data.appeal = undefined; data.ready = []; for (const f of Object.keys(data.players)) delete data.bots[f]; moved = true;
+        data.state = data.event = data.back = data.until = data.appeal = data.pick = data.soft = undefined; data.ready = []; for (const f of Object.keys(data.players)) delete data.bots[f]; moved = true;
       } else {
         if (!current) return fail('Table changed. Refreshing…',409);
         const p = activePrompt(old);
         moved = action !== 'ask' && action !== 'answer';
-        const rewind = () => { const {f,state,back} = data.appeal; data.state = state; data.back = {f,states:back}; data.event = data.until = data.appeal = undefined; data.rewound = rev + 1; moved = true; };
+        const rewind = () => { const {f,state,back} = data.appeal; data.state = state; data.back = back.map(x=>x.state ? x : {f,state:x}); data.pick = undefined; data.event = data.until = data.appeal = undefined; data.rewound = rev + 1; moved = true; };
         if (action === 'late') { // The Thousand Forms: the minute is over, and whoever has not offered Power offers none
           if (p?.kind !== 'pledge' || !data.until || now < data.until) return fail('There is still time');
           for (let q; (q = activePrompt(data.state))?.kind === 'pledge';) data.state = apply(data.state,q.faction,{type:'pledge',amount:0}).state;
           data.back = data.until = data.appeal = undefined; data.event = {f:me,cmd:{type:'pass'}};
         } else if (action === 'undo') { // only your own move, only while your turn is still open, and never past dice or a drawn Elder Sign
-          if (data.back?.f !== me || !data.back.states.length) return fail('There is nothing to take back');
-          data.state = data.back.states.pop(); data.event = data.appeal = undefined; data.rewound = rev + 1;
+          let i = lastOwn(data,me); const pick = data.pick;
+          if (pick?.f === me) { data.state = putBack(old,me,pick.book,pick.req); data.back = stackOf(data).map(x=>({f:x.f,state:putBack(x.state,me,pick.book,pick.req)})); data.pick = undefined; data.event = {f:me,cmd:{type:'pass'},pick:true}; soft = true; }
+          else {
+            if (i < 0) return fail('There is nothing to take back');
+            data.back = stackOf(data); while (i > 0 && data.back[i - 1].f === me && activePrompt(data.back[i].state)?.kind === 'chooseCaptive') i--; // a choice with one answer plays itself: go back past it
+            data.state = data.back[i].state; data.back = data.back.slice(0,i); data.event = data.appeal = data.until = undefined; data.rewound = rev + 1;
+          }
         } else if (action === 'ask') { // the turn is over: whoever plays next may let you have your last move back, as long as they have not moved
           const q = data.appeal; if (q?.f !== me) return fail('It is too late to take that back');
           if (q.stage !== 'open') return fail('You have already asked');
@@ -152,23 +166,32 @@ export async function table(db, input, newId, here) {
             result = apply(old,me,cmd);
           }
           if (!result.ok) return fail(result.error);
-          const next = activePrompt(result.state);
-          const mine = p?.kind === 'action' && next?.kind === 'action' && p.faction === who && next.faction === who;
+          const next = activePrompt(result.state), aside = move.type === 'chooseSpellbook' && !(p?.kind === 'chooseSpellbook' && p.faction === who);
+          if (aside) { // chosen while somebody else is playing: their turn, and what they may take back, stay as they are
+            const req = old.picks.find(x=>x.faction === who).req;
+            data.back = stackOf(data).map(x=>{ const r = x.state.picks?.some(y=>y.faction === who) ? apply(x.state,who,move) : {ok:false}; return r.ok ? {f:x.f,state:r.state} : x; });
+            if (data.appeal) { const r = data.appeal.state.picks?.some(y=>y.faction === who) ? apply(data.appeal.state,who,move) : {ok:false}; if (r.ok) data.appeal.state = r.state; }
+            data.state = result.state; data.pick = {f:who,book:move.spellbook,req}; data.event = {f:who,cmd:{type:'pass'},pick:true}; soft = true;
+          } else {
           // ending the turn hands the table over; until the next player moves, they can hand it back. Dice and drawn Elder Signs stay, as ever.
           const over = p?.kind === 'action' && p.faction === who && next?.kind === 'action' && next.faction !== who && ['endTurn','pass'].includes(move.type) && old.rng === result.state.rng && old.elderPool.length === result.state.elderPool.length;
-          const kept = data.back?.f === who ? data.back.states : [], last = move.type === 'endTurn' && kept.length > 0; // giving back the button alone would change nothing
-          data.appeal = over && !data.bots[who] ? {f:who,by:next.faction,stage:'open',state:last ? kept.at(-1) : old,back:last ? kept.slice(0,-1) : kept} : undefined;
-          if (!mine || old.rng !== result.state.rng || old.elderPool.length !== result.state.elderPool.length || old.lastRoll?.sequence !== result.state.lastRoll?.sequence) data.back = undefined;
-          else data.back = {f:who,states:[...(data.back?.states ?? []),old].slice(-12)};
+          const all = stackOf(data), kept = lastOwn(data,who) >= 0 ? all.filter(x=>x.f === who) : [], last = move.type === 'endTurn' && kept.length > 0; // giving back the button alone would change nothing
+          data.appeal = over && !data.bots[who] ? {f:who,by:next.faction,stage:'open',state:last ? kept.at(-1).state : old,back:last ? kept.slice(0,-1) : kept} : undefined;
+          data.back = ['endTurn','pass'].includes(move.type) || chance(old,result.state) ? [] : [...all,{f:who,state:old}].slice(-12);
+          data.pick = undefined;
           data.until = next?.kind === 'pledge' ? data.until ?? now + 60000 : undefined;
           data.state = result.state;
           data.state.log = data.state.log.slice(-200);
           data.event = {f:who,cmd: ['buildGate','summon','desecrate','dreadCurse'].includes(move.type)
             ? {type:move.type,area:move.area,unit:move.unit} : {type:'pass'}};
+          }
           if (old.phase !== 'over' && data.state.phase === 'over') for (const f of data.state.winners ?? []) { const t = data.players[f] ?? f; data.wins[t] = (data.wins[t] ?? 0) + 1; }
         } else return fail('Unknown request');
       }
-      if (moved) { data.was = data.mark; data.mark = rev + 1; }
+      // a bot never keeps the table waiting for its Spellbook
+      for (let i = 0, x; i < 12 && (x = data.state?.picks?.find(y=>data.bots[y.faction])); i++) { const r = apply(data.state,x.faction,nextBook(data.state,x.faction)); if (!r.ok) break; data.state = r.state; }
+      if (data.state?.picks && data.bots[activePrompt(data.state)?.faction]) data.state = hurryPicks(data.state); // bots do not know how to play around it
+      if (moved) { data.soft = soft ? data.soft ?? data.mark : undefined; data.was = data.mark; data.mark = rev + 1; }
       const saved = await db.prepare('UPDATE tables_v1 SET rev=rev+1,payload=?,updated=? WHERE id=? AND rev=?')
         .bind(JSON.stringify(data),now,id,rev).run();
       if (!saved.meta.changes) return fail('Another player acted. Refreshing…',409);
@@ -182,7 +205,7 @@ export async function table(db, input, newId, here) {
     ...(data.state ? {turn:data.state.turn,waiting:activePrompt(data.state)?.faction} : {}),
     ...(action === 'peek' ? {} : {chat:me || !data.state ? data.chat : [],
       state:me && data.state ? viewFor(data.state,me) : undefined,event:me ? data.event : undefined,
-      undo:me && data.back?.f === me ? data.back.states.length : 0, left:data.until ? Math.max(0,data.until-now) : undefined,
+      undo:me && data.state ? data.pick?.f === me ? 1 : lastOwn(data,me) + 1 : 0, left:data.until ? Math.max(0,data.until-now) : undefined,
       appeal:me && data.appeal ? {f:data.appeal.f,by:data.appeal.by,stage:data.appeal.stage} : undefined, rewound:data.rewound !== undefined && data.rewound === data.mark})});
 }
 /** Which factions have their player connected right now. */

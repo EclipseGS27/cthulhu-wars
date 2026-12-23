@@ -149,7 +149,7 @@ const BATTLE: Step[] = [
   },
   {
     say: 'Ow. One Pain, and <b>you</b> choose who takes it. If it is the one on your Gate, he runs and the Gate stands empty. So pick somebody else.', goal: 'Give the Pain to a spare Cultist',
-    when: (v) => asks(v, 'assign') || asks(v, 'retreat') || !v.s.battle, todo: () => 'A spare Cultist is already marked. Press <b>Confirm losses</b>.', spot: () => [{ sel: CLEAR }],
+    when: (v) => asks(v, 'assign') || asks(v, 'retreat') || !v.s.battle, todo: () => (onScreen(CLEAR) ? 'Press <b>Confirm losses</b>.' : 'Click a Cultist without the Gate mark.'), spot: () => [{ sel: onScreen(CLEAR) ? CLEAR : '.war .ws.mine .wus' }],
     allow: (v, cmd) => (cmd.type !== 'assign' ? 'Settle the losses first.' : Object.keys(cmd.results).some((id) => keeper(v.s, id)) ? 'That one holds your Gate. Let someone else run.' : Object.keys(cmd.results).some((id) => UNIT_DEFS[v.s.units[id].type].kind !== 'cultist') ? 'Keep your fighters here. Let a Cultist run.' : true),
     done: (v) => !asks(v, 'assign'),
     ask: [['Who should take a Kill?', 'Your cheapest Unit. That is what we are for, great one.']],
