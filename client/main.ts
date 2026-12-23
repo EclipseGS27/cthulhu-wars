@@ -1032,7 +1032,7 @@ function drawer() {
 function pauseMenu() {
   if (!ui.menu || !s) { ui.prefs = false; return ''; }
   const a = audioSettings(), x = menuCtx(), shut = () => { ui.menu = false; render(); };
-  const item = (icon: string, label: string, fn: () => void) => B(`${medal(icon)}<span>${label}</span>`, () => { ui.menu = false; fn(); }, 'mi');
+  const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'wax');
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" style="--v:${v * 100}%" data-set="${k}"></label>`;
   const tick = (k: string, label: string, note: string, v: boolean) => `<label class="oRow"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" data-set="${k}" ${v ? 'checked' : ''}></label>`;
   const veil = `<div class="pauseVeil" ${on(shut)}></div>`, back = () => { ui.prefs = false; render(); };
@@ -1042,7 +1042,7 @@ function pauseMenu() {
       <h3>Table</h3><div class="oRow"><span>Faction boards</span>${seg(x, ui.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, scene.facing, [['action', 'The enemy'], ['camera', 'You']], (v) => setFacing(v), 'Models face')}</div><div class="oRow"><span>Animations</span>${seg(x, reduced.matches ? 'reduced' : 'full', [['full', 'Full'], ['reduced', 'Reduced']], (v) => setReduced(v === 'reduced'), 'Animations')}</div><div class="oRow"><span>Camera<small>Or press H</small></span>${B('Reset', () => { scene.home_(); shut(); }, 'plaque')}</div></section></div><footer>${B('Back', back, 'wax')}</footer></div>`;
   return `${veil}<div class="pause" role="dialog" aria-label="Paused"><header><h2>Paused</h2><p>Turn ${s.turn} · ${PHASE[s.phase]}</p></header>
     <nav>${B('Resume', shut, 'wax')}
-      ${room ? item('cult', 'Players and Chat', () => { ui.table = false; toggleTable(); }) : ''}${item('rules', 'Rulebook', () => openCodex())}${item('book', 'Player Aid', () => toggleAid(true))}${item('log', 'Log', () => { ui.chron = true; render(); })}${B(`${medal('build')}<span>Settings</span>`, () => { ui.prefs = true; render(); }, 'mi')}${room ? '' : item('gate', tutor ? 'Leave the tutorial' : 'Save and go to the main menu', () => toMenu())}
+      ${room ? item('Players and Chat', () => { ui.table = false; toggleTable(); }) : ''}${item('Rulebook', () => openCodex())}${item('Player Aid', () => toggleAid(true))}${item('Log', () => { ui.chron = true; render(); })}${B('Settings', () => { ui.prefs = true; render(); }, 'wax')}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and go to the main menu', () => toMenu())}
       ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave the table<small>Your seat is kept</small>' : 'Hold to abandon this game<small>It cannot be resumed</small>'}</button>`}</nav></div>`;
 }
 document.addEventListener('input', (e) => {
