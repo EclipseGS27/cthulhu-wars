@@ -280,7 +280,7 @@ const showHooks: Hooks = {
   repaint: () => { if (!s) return; const p = activePrompt(s); if (ui.side) paint('boards', () => boards(p)); else { const [l, r] = sides(); paint('cartL', () => carts(l, p)); paint('cartR', () => carts(r, p)); } paint('altar', ui.side ? wideAltar : altar); moveMarkers(); },
 };
 /** Doom and hidden Elder Signs as the counters should show them now. */
-const doomNow = (f: FactionId) => held.doom[f] ?? s!.f[f].doom, signsNow = (f: FactionId) => held.sign[f] ?? s!.f[f].elderSigns.length;
+const doomNow = (f: FactionId) => held.doom[f] ?? s!.f[f].doom, signsNow = (f: FactionId) => held.sign[f] ?? s!.f[f].elderSigns.length, powerNow = (f: FactionId) => held.power[f] ?? s!.f[f].power;
 const skipShow = (e: Event) => { if (ending && scene.ending && performance.now() - endAt > 1500) { e.preventDefault(); e.stopPropagation(); scene.skipEnd(); } else if (hurry()) holdCards(0); };
 addEventListener('pointerdown', skipShow, true); addEventListener('keydown', (e) => { if (['Escape', ' ', 'Enter'].includes(e.key) && (showing() || ending)) { e.preventDefault(); e.stopPropagation(); skipShow(e); } }, true);
 function acceptState(state: GameState, f: FactionId, cmd: Command) {
@@ -291,8 +291,8 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
   resetUi(); if (!room) save();
   const current = s;
   const finish = () => {
-    const cards = phaseCards(prev, current, { C, spot: (a) => scene.screenOf(a) });
-    drop(); const over = current.phase === 'over' && prev.phase !== 'over'; let show = plan(prev, current);
+    const cards = phaseCards(prev, current, { C, repaint: showHooks.repaint, spot: (a) => scene.screenOf(a), heads: (ids) => scene.heads(ids), bless: (a, c, k, how) => scene.bless(a, c, k, how), cheer: (ids, c, step) => scene.cheer(ids, c, step) });
+    drop(); const over = current.phase === 'over' && prev.phase !== 'over'; for (const c of cards) c.hold(); let show = plan(prev, current); // the counters wait for the count
     const last = () => {
       document.body.classList.remove('phasing'); if (over) ending = true;
       if (show) holdCards(show.ms); render(); moments(prev, current, stageHooks);
@@ -303,7 +303,7 @@ function acceptState(state: GameState, f: FactionId, cmd: Command) {
     // the turn's phases play out over the board, one card at a time, before anyone has to decide anything
     render(); document.body.classList.add('phasing');
     const next = () => { const c = cards.shift(); if (!c || s !== current) return last(); reveal(c.html, tutor ? 3.6e6 : c.ms, next, 'phase'); c.run(document.querySelector<HTMLElement>('dialog.reveal.phase')!); };
-    if (show) { const first = show; show = null; void perform(first, showHooks).then((ok) => { if (ok && s === current) next(); }); return; } // what was just scored comes before the next Phase
+    if (show) { const first = show; show = null; void perform(first, showHooks).then((ok) => { if (!ok || s !== current) return; for (const c of cards) c.hold(); showHooks.repaint(); next(); }); return; } // what was just scored comes before the next Phase
     next();
   };
   if (cmd.type === 'awaken') { // let the god rise before the Spellbook card covers the table
@@ -904,7 +904,7 @@ function carts(list: FactionId[], p: Prompt | undefined) {
     return `<button class="cart ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''}" aria-label="${FACTIONS[f].name}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}" ${on(() => inspect(f))}>
       <span class="cseal">${seal(f)}</span>
       <span class="ord">${ROMAN[order.indexOf(f)]}${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}</span>
-      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${st.power}" data-key="pw-${f}" data-float>${st.power}</b></span><span title="Doom">${glyph('doom')}<b data-num="${doomNow(f)}" data-key="dm-${f}">${doomNow(f)}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b data-num="${signsNow(f)}" data-key="sg-${f}">${signsNow(f)}</b></span>` : ''}</span>
+      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${powerNow(f)}" data-key="pw-${f}" data-float>${powerNow(f)}</b></span><span title="Doom">${glyph('doom')}<b data-num="${doomNow(f)}" data-key="dm-${f}">${doomNow(f)}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b data-num="${signsNow(f)}" data-key="sg-${f}">${signsNow(f)}</b></span>` : ''}</span>
       <span class="pips">${Array.from({ length: 6 }, (_, i) => `<i class="${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</span>
       ${sub || caps || f === deciding || notes.length ? `<span class="tags">${f === deciding ? '<em>deciding…</em> ' : ''}${sub ? `${sub} submerged` : ''}${sub && caps ? ' · ' : ''}${caps ? `${caps} captive${caps > 1 ? 's' : ''}` : ''}${(sub || caps) && notes.length ? ' · ' : ''}${notes.join(' · ')}</span>` : ''}
       <span class="reqdrop"><b>${FACTIONS[f].name} · Spellbook requirements ${st.reqsMet.length}/6</b><ul>${reqs}</ul></span></button>`;
@@ -941,7 +941,7 @@ function boards(p: Prompt | undefined) {
     return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
       <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}>${seal(f)}</button>
       <div class="bTop"><b class="bName">${FACTIONS[f].name}</b><span class="bOrd">${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}${ROMAN[i]}</span></div>
-      <div class="stats">${stat('power', st.power, 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', doomNow(f), 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', signsNow(f), 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`, 'sg')}</div>
+      <div class="stats">${stat('power', powerNow(f), 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', doomNow(f), 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', signsNow(f), 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`, 'sg')}</div>
       <div class="pips">${Array.from({ length: 6 }, (_, k) => { const b = st.spellbooks[k]; return b ? `<i class="got" style="background-image:url(./hud/${b}.png)" ${tipOf(bookTip(f, b))}></i>` : `<i ${tipOf('<h4>Empty Spellbook slot</h4><p>Earned by meeting one of this faction\'s requirements.</p>')}></i>`; }).join('')}</div>
       ${free ? `<div class="unl" ${tipOf(`<h4>Unlimited Battle</h4><p>${UNLIMITED}</p>${six ? '<p>With all six Spellbooks it can also win the game.</p>' : '<p>In a two-player game, either player\'s six Spellbooks unlock this for both.</p>'}`)}>${glyph('battle')}<b>Unlimited Battle</b></div>` : ''}
       ${notes.length ? `<div class="bNotes">${notes.join(' · ')}</div>` : ''}</div>`;
