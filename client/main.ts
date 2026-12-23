@@ -26,6 +26,7 @@ import type { GameState, Prompt, Unit } from '../src/engine/types';
 import { BoardScene } from './scene';
 import { AID } from './aid';
 import './menu.css';
+import { clearNet, dot, isHere, keepTable, myTables, net, tablePanel, whoIs, type Net, type OnlineCtx } from './online';
 import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, type BotSpeed, type MenuCtx } from './menu';
 import { markTerms, termHtml } from './terms';
@@ -54,7 +55,7 @@ type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => voi
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  openReqs: new Set<string>(), menu: false, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  openReqs: new Set<string>(), menu: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
@@ -70,13 +71,9 @@ const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], a
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
-let revision = -1, me: FactionId | undefined, sending = false, polling = false, canUndo = 0;
+let revision = -1, game = -1, me: FactionId | undefined, sending = false, polling = false, canUndo = 0;
 const token = localStorage.getItem('cw-seat') || crypto.randomUUID().replaceAll('-', '');
 localStorage.setItem('cw-seat', token);
-const lobby = document.createElement('dialog');
-lobby.className = 'onlineLobby';
-document.body.append(lobby);
-lobby.oncancel = e => { if (room) { e.preventDefault(); leaveRoom(); } };
 const netStatus = document.createElement('div');
 netStatus.className = 'netStatus';
 document.body.append(netStatus);
@@ -85,80 +82,132 @@ const isBot = (f?: FactionId | null) => !room && !!f && !!bots[f];
 const humans = () => s!.seats.filter((f) => !bots[f]);
 const seat = (): FactionId | undefined => (room ? me : humans().length === 1 || !ui.handed ? humans()[0] : ui.handed);
 const waitingOn = (p: Prompt | undefined) => (p?.faction && (room ? p.faction !== me : isBot(p.faction)) ? p.faction : null);
-function leaveRoom() { location.replace(location.pathname + '?home=1'); }
-async function invite() {
-  try {
-    await navigator.clipboard.writeText(location.href);
-    netStatus.textContent = 'Invite link copied';
-    setTimeout(() => { if (netStatus.textContent === 'Invite link copied') netStatus.textContent = ''; }, 2100);
-  } catch { window.prompt('Share this private table link', location.href); }
+/** Back to the list of tables. The seat stays yours. */
+function leaveRoom() {
+  const ws = line; line = null; live = false; ws?.close();
+  room = ''; heard = -1; me = undefined; revision = game = wanted = -1; canUndo = clockEnds = 0; note = ''; clearNet(); ui.table = false; netStatus.textContent = '';
+  window.history.replaceState(null, '', location.pathname + location.search);
+  toMenu(); menu.page = 'online'; menu.joinError = ''; render();
 }
-function showSeats(seats: FactionId[], taken: FactionId[] = []) {
-  const full = taken.length === seats.length;
-  lobby.innerHTML = `<h2>${!room ? 'Host a private table' : full ? 'Table full' : me ? 'Waiting for friends' : 'Choose your faction'}</h2>
-    <p>${!room ? 'Choose your seat. To change the roster, go back and select 2–4 factions.' :
-      full ? 'Reopen this link in the browser you joined with.' : 'Play begins when all seats are claimed.'}</p>
-    <div class="seatList">${seats.map(f => `<button class="plaque" data-seat="${f}" ${me || taken.includes(f) ? 'disabled' : ''}>${medal(f)} ${FACTIONS[f].name} ${f===me ? '· You' : taken.includes(f) ? '· Taken' : ''}</button>`).join('')}</div>
-    ${room && me ? '<button class="wax copyRoom">Copy invite link</button>' : ''}
-    <button class="plaque leaveRoom">${room ? 'Leave table' : 'Back'}</button><p role="status"></p>`;
-  if (!lobby.open) lobby.showModal();
-  lobby.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach(b => b.onclick = () =>
-    void syncRoom(room ? 'join' : 'create', {seat:b.dataset.seat,seats,options:{highPriests:ui.priests}}));
-  lobby.querySelector('.copyRoom')?.addEventListener('click', async () => {
-    await invite(); lobby.querySelector('.copyRoom')!.textContent = 'Link copied';
-  });
-  lobby.querySelector('.leaveRoom')!.addEventListener('click', () => room ? leaveRoom() : lobby.close());
+/** Sit down at a table by its code or its id. */
+function enterRoom(id: string) {
+  room = id; heard = -1; revision = game = wanted = -1; note = ''; clearNet(); menu.page = 'room'; retry = 0;
+  window.history.replaceState(null, '', `${location.pathname}#table=${id}`);
+  play('select'); render(); void syncRoom('poll'); listen();
+}
+let note = '', copied = '';
+const onlineCtx = (): OnlineCtx => ({
+  name: localStorage.getItem('cw-name') ?? '', note, copied, leave: leaveRoom, act: (a, extra) => void syncRoom(a, extra),
+  host: (seat, size) => void syncRoom('create', { seat, size, name: localStorage.getItem('cw-name') ?? '', options: { highPriests: ui.priests } }),
+  join: (text) => {
+    const id = text.match(/[a-f0-9]{32}/)?.[0] ?? text.toUpperCase().replace(/^.*#TABLE=/, '').replace(/[^A-Z0-9]/g, '');
+    if (!/^([a-f0-9]{32}|[A-HJ-NP-Z2-9]{6})$/.test(id)) { menu.joinError = 'That is not a table code. It has six letters and digits.'; play('error'); return render(); }
+    enterRoom(id);
+  },
+  copy: async (what) => {
+    const text = what === 'code' ? net.code : `${location.origin}${location.pathname}#table=${net.code || room}`;
+    try { await navigator.clipboard.writeText(text); copied = what; render(); setTimeout(() => { copied = ''; if (!s) render(); }, 2000); } catch { window.prompt('Copy this', text); }
+  },
+  say: async () => { const el = document.getElementById('sayIn') as HTMLInputElement | null, text = el?.value.trim(); if (!text) return; el!.value = ''; if (!await syncRoom('say', { text })) { const now = document.getElementById('sayIn') as HTMLInputElement | null; if (now) now.value = text; } else document.getElementById('sayIn')?.focus(); },
+  forget: (id) => { keepTable(id); render(); },
+});
+document.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement; if (el.id !== 'nameIn') return;
+  const name = el.value.trim().slice(0, 18); try { localStorage.setItem('cw-name', name); } catch { /* no storage */ }
+  if (room && me) void syncRoom('name', { name });
+});
+document.addEventListener('keydown', (e) => {
+  const el = e.target; if (e.key !== 'Enter' || !(el instanceof HTMLInputElement)) return;
+  if (el.id === 'nameIn') el.blur(); else if (el.id === 'codeIn') onlineCtx().join(el.value); else if (el.id === 'sayIn') onlineCtx().say();
+});
+/** Ask after the tables in the list: whose turn is it? */
+let looked = 0;
+async function lookAround() {
+  if (!tables || performance.now() - looked < 20000 && looked) return; looked = performance.now();
+  await Promise.all(myTables().map(async (t) => {
+    try {
+      const r = await fetch('/api/table', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ room: t.room, token, action: 'peek' }) }), d = await r.json();
+      if (r.status === 404) keepTable({ ...t, stage: 'gone' }); else if (r.ok) remember(d, t.at);
+    } catch { /* offline: show what we knew */ }
+  }));
+  if (!s && menu.page === 'online') render();
+}
+function remember(d: Net & { room: string; turn?: number; waiting?: FactionId }, at = Date.now()) {
+  if (!d.me) return;
+  keepTable({ room: d.room, seats: d.seats, me: d.me, stage: d.stage, turn: d.turn, mine: d.waiting === d.me, at, who: d.seats.map((f) => f === d.me ? 'You' : d.bots[f] && !d.taken.includes(f) ? 'a bot' : d.names[f] || FACTIONS[f].name) });
 }
 // The hosted server says at once when a table changes. Without that line (local play, a bad connection) the client asks every couple of seconds.
 let line: WebSocket | null = null, live = false, wanted = -1, retry = 0, beat = 0;
 function listen() {
   if (line || !room || Date.now() < retry) return;
   const ws = line = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws/${room}`);
-  ws.onopen = () => { live = true; void syncRoom('poll'); };
-  ws.onmessage = (e) => { const n = Number(e.data); if (n > revision) { wanted = n; void syncRoom('poll'); } };
-  ws.onclose = () => { line = null; live = false; retry = Date.now() + (import.meta.env?.DEV ? 6e5 : 4000); };
+  ws.onopen = () => { live = true; ws.send(`me:${token}`); void syncRoom('poll'); };
+  ws.onmessage = (e) => {
+    if (String(e.data).startsWith('{')) return setHere(JSON.parse(e.data).here);
+    const n = Number(e.data); if (n > revision) { wanted = n; void syncRoom('poll'); }
+  };
+  ws.onclose = () => { if (line !== ws) return; line = null; live = false; retry = Date.now() + (import.meta.env?.DEV ? 6e5 : 4000); };
 }
-async function syncRoom(action: string, extra = {}) {
-  const poll = action === 'poll';
-  if (sending || (poll && (polling || document.querySelector('dialog.reveal')))) return;
-  if (poll) polling = true; else sending = true;
+function setHere(here?: FactionId[]) { if (String(here) === String(net.here)) return; net.here = here; if (net.stage) render(); }
+let heard = -1;
+/** Keep what the server said about the table, and pass on new talk. */
+function absorb(d: Net & { room: string }) {
+  const { stage, size, seats, taken, host, names, wins, ready, bots: machines, here, priests, chat } = d;
+  Object.assign(net, { code: d.room.length === 6 ? d.room : '', stage, size, seats, taken, me: d.me, host, names, wins, ready, bots: machines, here, priests, chat });
+  me = d.me; remember(d);
+  const last = chat.at(-1)?.n ?? 0;
+  if (heard >= 0) for (const c of chat.filter((c) => c.n > heard && c.f !== me).slice(-3)) { play('click', .8); if (s && !ui.table) { ui.unread++; tellFeed(c.f, `<b>${esc(c.name || FACTIONS[c.f].name)}</b> ${esc(c.text)}`, 9000); } }
+  heard = last;
+}
+async function syncRoom(action: string, extra = {}): Promise<boolean> {
+  const poll = action === 'poll', talk = action === 'say' || action === 'name', at = room;
+  if (!talk && sending || (poll && (polling || document.querySelector('dialog.reveal')))) return false;
+  if (poll) polling = true; else if (!talk) sending = true;
   try {
     const response = await fetch('/api/table', {method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({room,token,action,revision,...extra}),signal:AbortSignal.timeout(10000)});
     const data = await response.json();
+    if (at !== room) return false;
     if (!response.ok) throw new Error(data.error);
-    if (poll && sending) return;
-    if (netStatus.textContent !== 'Invite link copied') netStatus.textContent = '';
-    if (data.unchanged || data.revision <= revision) return;
-    if (!room) {
-      room = data.room;
-      window.history.replaceState(null,'',location.pathname + '#table=' + room);
+    if ((poll || talk) && sending) return true;
+    netStatus.textContent = ''; if (note) { note = ''; if (!s) render(); }
+    if (data.unchanged) { setHere(data.here); return true; }
+    if (data.revision <= revision) return true;
+    if (talk && document.querySelector('dialog.reveal')) { net.chat = data.chat; heard = data.chat.at(-1)?.n ?? heard; render(); return true; }
+    if (action === 'create' || room !== data.room) { room = data.room; window.history.replaceState(null, '', `${location.pathname}#table=${room}`); }
+    if (action === 'create') play('select');
+    revision = data.revision; canUndo = data.undo ?? 0; clockEnds = data.left !== undefined ? performance.now() + data.left : 0;
+    absorb(data); listen();
+    if (!data.state) {
+      if (data.stage !== 'lobby') { leaveRoom(); menu.joinError = 'That game has already begun. If you were playing, open it in the browser you joined with.'; render(); return true; }
+      game = data.game; if (s) toMenu(); menu.page = 'room'; render(); return true;
     }
-    localStorage.setItem('cw-last-table',room);
-    const consecutive = revision + 1 === data.revision;
-    revision = data.revision; me = data.me; canUndo = data.undo ?? 0; if (data.left !== undefined) clockEnds = performance.now() + data.left; else clockEnds = 0;
-    if (!data.state) { showSeats(data.seats,data.taken); return; }
-    lobby.close();
-    if (!s || !consecutive || !data.event) {
-      const same = s && consecutive; s = data.state; history = []; resetUi(); if (!same) ui.sel = null; scene.rites = !same; render(); scene.rites = true; afterChange(null,s!);
-    } else {
+    const next = data.was === game && !!s && !!data.event, same = data.game === game && !!s; game = data.game;
+    if (same) render();
+    else if (next) {
       if (action !== 'play') document.querySelector<HTMLDialogElement>('dialog.folio[open]:has(section .wax)')?.close(); // an order sheet is about the old position; rulebook and ledgers stay open
+      const from = s!.log; if (data.event.f !== me) for (const l of fresh(from, data.state.log).slice(0, 3)) tellFeed(data.event.f, esc(l), 5200, l);
       acceptState(data.state,data.event.f,data.event.cmd);
+    } else {
+      const back = action === 'undo' && !!s; if (!s) { Object.assign(ui, { turnShown: 0, staged: null, handed: null }); markerPos.clear(); scene.home_(); }
+      s = data.state; history = []; resetUi(); if (!back) ui.sel = null; scene.rites = !back; render(); scene.rites = true; afterChange(null,s!);
     }
+    if (me && net.bots[me] && !document.hidden) setTimeout(() => { if (me && net.bots[me]) void syncRoom('sit'); }, 50); // welcome back: the bot gives your seat up
+    return true;
   } catch (err) {
-    const msg = err instanceof Error && !(err instanceof SyntaxError) ? err.message : 'Connection unavailable';
-    if (/Table not found|Invalid invitation/.test(msg) && !s) return deadLink(msg);
-    const label = lobby.open ? lobby.querySelector('[role=status]')! : netStatus;
-    label.textContent = msg + (poll ? ' · Retrying' : '');
-  } finally { if (poll) polling = false; else sending = false; }
+    if (at !== room) return false;
+    const msg = err instanceof Error && !/fetch|JSON|timed|abort/i.test(err.message) && !(err instanceof SyntaxError) ? err.message : '';
+    if (/Table not found|Invalid invitation/.test(msg) && !s) { leaveRoom(); menu.joinError = /found/.test(msg) ? 'There is no such table. Check the code, or ask for a new link.' : 'That link is incomplete. Ask your friend to send it again.'; render(); return false; }
+    if (action === 'step' || action === 'late') { wanted = revision + 1; return false; } // somebody else's browser was quicker
+    if (!s) { note = msg || 'No connection. Trying again…'; if (!poll) play('error'); if (menu.page === 'online') menu.joinError = note; render(); }
+    else { netStatus.textContent = msg || 'Connection lost. Reconnecting…'; if (!poll) play('error'); }
+    return false;
+  } finally { if (poll) polling = false; else if (!talk) sending = false; }
 }
-/** The invite leads nowhere: say so and offer the way back instead of retrying for ever. */
-let dead = false;
-function deadLink(msg: string) {
-  if (dead) return; dead = true; netStatus.textContent = '';
-  lobby.innerHTML = `<h2>${/found/.test(msg) ? 'This table is gone' : 'This link is not an invite'}</h2><p>${/found/.test(msg) ? 'It was closed or has expired. Ask your friend for a new link, or host a table yourself.' : 'Part of the address may be missing. Ask your friend to send it again.'}</p><button class="wax">Main menu</button>`;
-  lobby.querySelector('button')!.onclick = () => { try { if (localStorage.getItem('cw-last-table') === room) localStorage.removeItem('cw-last-table'); } catch { /* ignore */ } leaveRoom(); };
-  if (!lobby.open) lobby.showModal();
+/** The lines a move added to the Chronicle. The server keeps only the last 200. */
+function fresh(was: string[], now: string[]) {
+  let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
+  return now.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
 }
 window.addEventListener('hashchange', () => location.reload());
 const oathSeal = (f: FactionId) => `<button class="oathSeal" style="--c:${C(f)};--p:${P(f)}" ${on(() => chooseAction(f, { type: 'oath' }, 'Unspeakable Oath', null))} ${tipOf(`<h4>${FACTIONS[f].name}: Unspeakable Oath</h4><p>${fmt(OATH_TEXT)}</p>`)} aria-label="Unspeakable Oath, ${FACTIONS[f].name}">${seal(f)}</button>`;
@@ -349,7 +398,11 @@ function zoneOf(id: string) {
 function paint(id: string, build: () => string) {
   const z = zoneOf(id), prev = cur; cur = z; z.h = []; z.tips = [];
   const html = build(); cur = prev;
-  if (html !== z.html) { z.el.innerHTML = html; z.html = html; z.el.classList.toggle('empty', !html); juice(z.el); if (['reqs', 'overlay', 'orders'].includes(id)) markTerms(z.el); }
+  if (html !== z.html) {
+    const typed = [...z.el.querySelectorAll<HTMLInputElement>('input[type=text]')].map((x) => ({ id: x.id, v: x.value, was: x.defaultValue, at: x === document.activeElement ? x.selectionStart : null })); // half-written words survive a repaint
+    z.el.innerHTML = html; z.html = html; z.el.classList.toggle('empty', !html); juice(z.el);
+    for (const x of typed) { const el = document.getElementById(x.id) as HTMLInputElement | null; if (!el) continue; if (x.v !== x.was) el.value = x.v; if (x.at !== null) { el.focus(); el.setSelectionRange(x.at, x.at); } }
+    if (['reqs', 'overlay', 'orders'].includes(id)) markTerms(z.el); }
 }
 const on = (fn: () => void) => `data-h="${cur!.el.id}|${cur!.h.push(fn) - 1}"`;
 const hold = (fn: () => void, ms: number) => `data-hold="${cur!.el.id}|${cur!.h.push(fn) - 1}" style="--hold:${ms}ms"`;
@@ -595,17 +648,19 @@ scene.onFrame = () => { placeLabels(); placeRings(); botTick(); };
 
 // ---------------------------------------------------------------- render
 
+let shown = '', wasMine = true;
 function render() {
-  setMenuMusic(!s && !room); scene.asleep = !s;
+  setMenuMusic(!s); scene.asleep = !s;
   setBattleMusic(!!s?.battle);
   tip.style.display = 'none'; rite.classList.remove('show');
   if (!s) {
     for (const id of ['console', 'cartL', 'altar', 'cartR', 'boards', 'sys', 'reqs', 'folio', 'orders', 'seal', 'overlay', 'menu', 'drawer']) paint(id, () => '');
-    document.body.className = `title pg-${menu.page}`;
+    document.body.className = `title pg-${menu.page}${shown === menu.page ? ' same' : ''}`; shown = menu.page;
+    if (menu.page === 'online') void lookAround();
     const x = menuCtx();
     paint('mback', () => backdrop(x)); paint('setup', () => menuPage(x)); afterMenuPaint(); syncLabels(); syncTutor(); coach(undefined); return;
   }
-  paint('mback', () => ''); paint('setup', () => '');
+  paint('mback', () => ''); paint('setup', () => ''); shown = '';
   tutor?.check(view());
   const p = activePrompt(s);
   if (p?.kind === 'nexus' && !ui.aim) ui.sel = p.area;
@@ -618,14 +673,18 @@ function render() {
   slide('boards', () => ui.side ? boards(p) : '');
   paint('console', () => s!.battle || p?.kind === 'gameOver' ? '' : '<i class="crest"></i>');
   const waiting = waitingOn(p);
-  paint('sys', () => sys() + (room && me ? `<div class="roomBar" style="--c:${C(me)}">You · ${FACTIONS[me].name} · ${waiting ? FACTIONS[waiting].name + ' deciding' : p?.kind === 'gameOver' ? 'Finished' : 'Your decision'} ${B('Invite',invite,'plaque sm')} ${B('Leave',leaveRoom,'plaque sm')}</div>` : ''));
+  paint('sys', sys);
   paint('reqs', () => reqPanel(p));
   paint('folio', () => s!.battle ? '' : waiting ? folioHead(seat()!, 'Your faction') + (ui.sel ? roster(ui.sel,seat()!,false) : armies(seat()!)) : folio(p));
   paint('orders', () => s!.battle ? '' : waiting ? waitingOrders(waiting,p!) : orders(p));
-  paint('seal', () => waiting || s!.battle ? '' : sealZone(p));
+  paint('seal', () => s!.battle ? '' : waiting ? (room ? waitSeal(waiting) : '') : sealZone(p));
   paint('overlay', () => waiting && !s!.battle ? '' : overlay(p));
   paint('menu', pauseMenu);
   paint('drawer', drawer);
+  if (room) {
+    const mine = !!p?.faction && p.faction === me; document.title = p?.kind === 'gameOver' ? 'Game over · Cthulhu Wars' : mine ? '● Your turn · Cthulhu Wars' : 'Cthulhu Wars';
+    if (mine && !wasMine) play('turn', .55); wasMine = mine;
+  } else if (document.title !== 'Cthulhu Wars') document.title = 'Cthulhu Wars';
   moveMarkers();
   updateBoard();
   syncTutor(); coach(activePrompt(s));
@@ -639,10 +698,8 @@ function startLocal(seats: FactionId[], who: Partial<Record<FactionId, BotLevel>
   save(); render(); scene.home_(); afterChange(null, s);
 }
 function menuCtx(): MenuCtx {
-  const last = localStorage.getItem('cw-last-table');
   const x: MenuCtx = {
-    on, render, C, P, hasSave: hasSave(), web: tables, tips: tips.on, setTips, side: ui.side, setSide, facing: scene.facing, setFacing, models: (f) => showModels(f), quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, roster: ui.setup, handoff: ui.handoff,
-    lastTable: last && /^[a-f0-9]{32}$/.test(last) ? last : null,
+    on, render, C, P, hasSave: hasSave(), web: tables, tips: tips.on, setTips, side: ui.side, setSide, facing: scene.facing, setFacing, models: (f) => showModels(f), quality: () => scene.quality.choice, setQuality: (q) => { scene.quality.choose(q); render(); }, online: onlineCtx(), handoff: ui.handoff,
     get priests() { return ui.priests; }, set priests(v) { ui.priests = v; try { localStorage.setItem('cw-priests', v ? 'on' : 'off'); } catch { /* ignore */ } },
     get botSpeed() { return ui.botSpeed; }, set botSpeed(v) { ui.botSpeed = v; },
     resume: () => { load(); tutor = null; Object.assign(ui, { handed: null, turnShown: 0, staged: null }); render(); scene.home_(); if (s) afterChange(null, s); },
@@ -651,12 +708,6 @@ function menuCtx(): MenuCtx {
       const who: Partial<Record<FactionId, BotLevel>> = {};
       for (const f of ALL) if (menu.seats[f] === 'bot') who[f] = menu.level;
       startLocal(ALL.filter((f) => menu.seats[f] !== 'out'), who);
-    },
-    host: () => showSeats(ALL.filter((f) => ui.setup.has(f))),
-    join: (text) => {
-      const id = text.match(/[a-f0-9]{32}/)?.[0];
-      if (!id) { menu.joinError = 'That does not look like an invite link.'; play('error'); return render(); }
-      location.hash = `table=${id}`; // the hashchange listener reloads into the room
     },
   };
   return x;
@@ -757,12 +808,13 @@ void fetch('/api/table', { method: 'POST', headers: { 'Content-Type': 'applicati
 let botAt = 0;
 /** One bot decision at a time, only while nothing is covering the table. */
 function botTick() {
-  const p = s && !room ? activePrompt(s) : undefined;
-  if (!p?.faction || !isBot(p.faction) || ui.menu || scene.summoning || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
+  const p = s ? activePrompt(s) : undefined, machine = room ? !!p?.faction && !!net.bots[p.faction] && !!me && !net.bots[me] : isBot(p?.faction);
+  if (!p?.faction || !machine || ui.menu || scene.summoning || tutor?.reading || document.querySelector('dialog[open]') || cer.classList.contains('show')) { botAt = 0; return; }
   const now = performance.now();
-  if (!botAt) { botAt = now + (tutor ? 1100 : PACE[ui.botSpeed]); return; }
+  if (!botAt) { botAt = now + (tutor ? 1100 : PACE[ui.botSpeed]) + (room && net.here && net.taken.find((f) => net.here!.includes(f) && !net.bots[f]) !== me ? 4000 : 0); return; } // online, one browser sets the pace and the others stand by
   if (now < botAt) return;
   botAt = 0;
+  if (room) { void syncRoom('step'); return; }
   const f = p.faction, from = s!.log.length;
   let cmd = tutor ? Tutorial.rival(s!, tutor.course) : botMove(s!, bots[f]), r = apply(s!, f, cmd);
   for (let i = 0; i < 6 && !r.ok && !tutor; i++) { console.warn('bot', f, cmd, r.error); cmd = botMove(s!, 'easy'); r = apply(s!, f, cmd); } // never leave the table waiting on a bot
@@ -770,12 +822,16 @@ function botTick() {
   if (!r.ok) { console.error('bot', f, cmd, r.error); if (p.kind === 'action') send(f, { type: 'pass' }); return; }
   const lines = r.state.log.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
   send(f, cmd);
-  for (const l of lines.slice(0, 3)) {
-    const el = document.createElement('p'); const who = s?.seats.find((x) => l.startsWith(FACTIONS[x].name)) ?? f; el.style.setProperty('--c', C(who)); el.innerHTML = `${seal(who)}<span>${esc(l)}</span>`;
-    feed.append(el); setTimeout(() => el.remove(), 5200);
-  }
+  for (const l of lines.slice(0, 3)) tellFeed(f, esc(l), 5200, l);
+}
+/** A short note at the side: what a rival just did, or said. */
+function tellFeed(f: FactionId, html: string, ms: number, line = '') {
+  const el = document.createElement('p'), who = s?.seats.find((x) => line.startsWith(FACTIONS[x].name)) ?? f; el.style.setProperty('--c', C(who)); el.style.animationDuration = `${ms}ms`; el.innerHTML = `${seal(who)}<span>${html}</span>`;
+  feed.append(el); setTimeout(() => el.remove(), ms);
   while (feed.children.length > 4) feed.firstChild!.remove();
 }
+/** Online, while someone else decides: who the table is waiting for. */
+const waitSeal = (f: FactionId) => `<div class="waitSeal" style="--c:${C(f)};--p:${P(f)}"><span class="ws">${seal(f)}</span><div><small>${isHere(f) ? 'Waiting for' : 'Away'}</small><b>${whoIs(f)}</b><em>${FACTIONS[f].name}</em></div></div>`;
 
 // ---------------------------------------------------------------- cartouches and the Doom Altar
 
@@ -830,7 +886,7 @@ function boards(p: Prompt | undefined) {
   const active = p?.kind === 'action' ? p.faction : null, deciding = p && 'faction' in p && p.kind !== 'action' ? p.faction : null;
   return `<div class="bHead">${order.length > 2 ? `Turn order ${S.direction === 1 ? '↻' : '↺'}` : 'Turn order'}</div>` + order.map((f, i) => {
     const st = S.f[f], six = st.spellbooks.length === 6, free = unlimitedBattle(S, f), caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length, sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length;
-    const notes = [f === deciding ? 'deciding…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
+    const notes = [room ? `<span class="who">${dot(f)}${f === me ? 'You' : whoIs(f)}</span>` : '', f === deciding ? 'deciding…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
     const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${tipOf(`<h4>${title}: ${n}</h4><p>${text}</p>`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
     const about = `<h4>${FACTIONS[f].name}</h4><p>${fmt(FACTION_TEXT[f].ability)}</p><p class="mini"><b>Spellbooks ${st.spellbooks.length}/6:</b> ${st.spellbooks.map(bookName).join(', ') || 'none yet'}</p><ul class="mini">${FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('')}</ul>`;
     return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
@@ -879,9 +935,11 @@ function moveMarkers() {
 
 function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
-    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; render(); })}>${medal('log')}</button></div>`;
+    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; ui.table = false; render(); })}>${medal('log')}</button>${room ? `<button class="medal-btn ${ui.unread ? 'news' : ''}" title="Players and chat (T)" ${on(toggleTable)}>${medal('cult')}${ui.unread ? `<b class="badge">${ui.unread}</b>` : ''}</button>` : ''}</div>`;
 }
+function toggleTable() { ui.table = !ui.table; ui.unread = 0; ui.chron = false; render(); if (ui.table) document.getElementById('sayIn')?.focus(); }
 function drawer() {
+  if (room && ui.table && s) return tablePanel(on, C, onlineCtx(), waitingOn(activePrompt(s)), toggleTable);
   if (!ui.chron || !s) return '';
   return `<aside class="chron"><header><b>Chronicle</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header><div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
 }
@@ -894,12 +952,12 @@ function pauseMenu() {
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="sl">${label}<input type="range" min="0" max="1" step="0.05" value="${v}" data-set="${k}"></label>`;
   const item = (label: string, fn: () => void) => B(label, () => { ui.menu = false; fn(); }, 'mi');
   return `<div class="pauseVeil" ${on(() => { ui.menu = false; render(); })}></div><div class="pause"><h2>Paused</h2>
-    ${item('Resume', () => render())}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); startTutorial(); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
+    ${item('Resume', () => render())}${room ? item('Players and Chat', () => { ui.menu = false; ui.table = false; toggleTable(); }) : ''}${item('Rulebook', () => openCodex())}${item('Player Aid', () => { ui.menu = false; toggleAid(true); })}${item('Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('View the models', () => { render(); showModels(); })}${tutor ? '' : item('Start the tutorial', () => { if (room) return leaveRoom(); startTutorial(); })}${item('Reset camera', () => { scene.home_(); render(); })}${room ? '' : item(tutor ? 'Leave the tutorial' : 'Save and return to the main menu', () => toMenu())}
     <div class="settings"><h3>Table light <small>C</small></h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}
       <h3>Table</h3><label class="chk"><input type="checkbox" data-set="side" ${ui.side ? 'checked' : ''}> Faction boards down the right side</label><label class="chk"><input type="checkbox" data-set="facing" ${scene.facing === 'camera' ? 'checked' : ''}> Models always face the camera</label><label class="chk"><input type="checkbox" data-set="motion" ${reduced.matches ? 'checked' : ''}> Reduce animations</label>
       <label class="chk"><input type="checkbox" data-set="muted" ${a.muted ? 'checked' : ''}> Mute</label>
       <h3>Hand-off</h3><label class="chk"><input type="checkbox" data-set="handoff" ${ui.handoff === 'click' ? 'checked' : ''}> Wait for a click between players (hotseat privacy)</label></div>
-    ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave table' : 'Hold to abandon this game'}</button>`}</div>`;
+    ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave. Your seat is kept' : 'Hold to abandon this game'}</button>`}</div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return;
@@ -1520,13 +1578,14 @@ function results() {
   const S = s!, w = S.winners ?? [], win = w[0];
   const rows = S.seats.slice().sort((a, b) => S.f[b].doom - S.f[a].doom).map((f) => {
     const st = S.f[f], goos = FACTIONS[f].units.filter((t) => UNIT_DEFS[t].kind === 'goo' && st.awakened[t]).map((t) => UNIT_DEFS[t].name).join(', ') || '—';
-    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b></td><td class="n">${st.doom}</td><td class="n">${st.revealed}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${gateCount(S, f)}</td><td>${goos}</td></tr>`;
+    return `<tr style="--c:${C(f)}"><td>${seal(f)}<b>${FACTIONS[f].name}</b>${room ? `<small class="who">${whoIs(f)}</small>` : ''}</td><td class="n">${st.doom}</td><td class="n">${st.revealed}</td><td>${Array.from({ length: 6 }, (_, i) => `<i class="pip ${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</td><td class="n">${gateCount(S, f)}</td><td>${goos}</td></tr>`;
   }).join('');
   return `<div class="resultsVeil"></div><div class="results" style="--c:${win ? C(win) : '#e8dcc0'}">
     ${win ? `<img class="victor" src="./units/${patron[win]}.webp" alt="">` : ''}
     <div class="rbody"><h1>${w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} rules the Earth` : 'Humanity survives'}</h1><p class="sub">${w.length ? 'The stars are right.' : 'No faction gathered all six Spellbooks. Everyone loses.'}</p>
     <table><tr><th>Faction</th><th>Doom</th><th>From Elder Signs</th><th>Spellbooks</th><th>Gates</th><th>Great Old Ones awakened</th></tr>${rows}</table>
-    <button class="sealBtn lit" style="--c:#f0d590" ${on(() => (room ? leaveRoom() : toMenu(true)))}><span class="in"><b>Return</b><small>to the title</small></span></button></div></div>`;
+    ${room ? `<div class="after"><button class="plaque" ${on(leaveRoom)}>Leave the table</button><button class="sealBtn lit" style="--c:#f0d590" ${on(() => void syncRoom('again'))}><span class="in"><b>Again</b><small>same table</small></span></button></div>`
+      : `<button class="sealBtn lit" style="--c:#f0d590" ${on(() => toMenu(true))}><span class="in"><b>Return</b><small>to the title</small></span></button>`}</div></div>`;
 }
 
 // ---------------------------------------------------------------- battle staging
@@ -1791,7 +1850,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'F1' || (e.key === '?' && !(e.target instanceof HTMLInputElement))) { e.preventDefault(); openCodex(); return; }
   if (document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
   if (cer.classList.contains('show') && (e.key === ' ' || e.key === 'Enter' || e.key === 'Escape')) { e.preventDefault(); endCeremony(); return; }
-  if (!s) { if (menuKey(e, render)) e.preventDefault(); return; }
+  if (!s) { if (e.key === 'Escape' && menu.page === 'room') return leaveRoom(); if (menuKey(e, render)) e.preventDefault(); return; }
+  if (room && (e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey) { e.preventDefault(); toggleTable(); return; }
   const p = activePrompt(s);
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
@@ -1894,14 +1954,14 @@ function chooseAction(f: FactionId, cmd: Command, title: string, cost: number | 
 
 // dev hooks for screenshots and debugging
 if (import.meta.env.DEV && !room) Object.assign(window, { __scene: scene, __cw: { get: () => s, set: (st: GameState) => { const old = s && String(s.seats) === String(st.seats) ? s : null; if (old) history.push(old); s = st; resetUi(); render(); afterChange(old, s); } } });
+const older = localStorage.getItem('cw-last-table'); if (older) { localStorage.removeItem('cw-last-table'); if (/^[a-f0-9]{32}$/.test(older)) keepTable({ room: older, seats: [], who: ['An earlier table'], stage: 'play', at: 1 }); }
 if (room) {
-  netStatus.textContent = 'Joining private table…';
-  void syncRoom('poll');
+  menu.page = 'room'; render(); void syncRoom('poll');
 } else {
   render(); // always open on the main menu; Continue resumes the autosave
 }
 if (/^https?:$/.test(location.protocol)) setInterval(() => {
-  if (!room || dead || s?.phase === 'over') return;
+  if (!room) return;
   listen(); beat++; if (live && beat % 14 === 0) line?.send('ping');
   if (!live || wanted > revision || beat % 6 === 0) void syncRoom('poll');
 }, 1800);

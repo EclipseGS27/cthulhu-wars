@@ -1,14 +1,23 @@
 # Online tables
 
-Open https://cthulhu-wars.georgesowidan013.workers.dev. Choose Online Play, pick two to four factions, host and choose your seat. Copy the invite link and send it. Each friend opens it and takes a free faction. The last claim starts the game. Nobody needs an account.
+Open https://cthulhu-wars.georgesowidan013.workers.dev and choose Online Play. Pick two, three or four players and your faction, then open the table. It gets a six-letter code. Send the code or the invite link. Friends pick their own faction and press Ready, and the host begins. Nobody needs an account.
 
-Reopen the link in the same browser to rejoin. The link holds the table's id, never your seat key. Anyone with the link can claim an open seat. Closing a tab keeps the seat; clearing site data loses it. There is no undo at a shared table. A table nobody touches for 60 days is cleared.
+- **The table before the game.** The host can change the number of players and the High Priest rule, add bots, set their level, and remove a player. If the host leaves, the next player takes over.
+- **Your seat is kept in this browser.** Close the tab and come back through Your Tables in Online Play. Clearing site data loses the seat. Anyone with the link can take an open seat.
+- **Players and Chat** (T, or the last round button at the top right) shows who is connected. If somebody is gone, the host can let a bot play for them. They get the seat back when they return.
+- **Undo** takes back your own last move while your turn is open, but never dice or a drawn Elder Sign.
+- **Again** on the last screen returns everyone to the same table. It keeps count of the wins.
+- A table nobody touches for 60 days is cleared.
 
 ## How it works
 
-`server/worker.js` runs on Cloudflare. Each table is a room of its own (a Durable Object) with its own small database and the players' live connections. `server/index.js` holds the table logic: it runs the same rules engine as the client, refuses illegal moves, and sends each seat only what that seat may see. When a table changes, the room sends every browser the new revision number and each asks for its own view. If the live connection drops, the client asks every 1.8 seconds instead (`syncRoom` and `listen` in `client/main.ts`).
+`server/worker.js` runs on Cloudflare. Each table is a room of its own (a Durable Object) with its own small database and the players' live connections. `server/index.js` holds the table logic: it runs the same rules engine as the client, refuses illegal moves, and sends each seat only what that seat may see. A table's id is worked out from its code, so there is no list of codes anywhere.
 
-`npm run dev` under Node 24 gives the same tables locally, without the live connection. `npm test` covers the engine and the table logic.
+Each browser holds a secret seat key and sends it with every request. It is never put in a link or shown to the other players. When a table changes, the room sends every browser the new revision number and each asks for its own view. The same line tells the room who is connected. If it drops, the client asks every 1.8 seconds instead.
+
+Bots think on the server, one decision per `step` request. The first connected player's browser sets the pace, and the others stand by in case it stops. Chat and names raise the revision but not `game`, so they never cancel a move somebody is making.
+
+The screens are in `client/online.ts`. The connection is in `client/main.ts` (`syncRoom`, `listen`). `npm run dev` under Node 24 gives the same tables locally, without the live connection. `npm test` covers the engine and the table logic.
 
 ## Hosting
 
