@@ -20,20 +20,23 @@ const TERMS: Record<string, Entry> = {
   pool: [/Pool/, 'Pool', 'Your Units that are not on the map. Bring them back by Recruiting, Summoning or Awakening.'],
   retreat: [/[Rr]etreat(?:s|ed|ing)?/, 'Retreat', 'Pained Units move to an adjacent Area that holds none of the enemy\'s Units. If there is no such Area, one of them dies and the others stay.'],
 };
-const ANY = new RegExp(`\\b(?:${Object.entries(TERMS).map(([k, [r]]) => `(?<${k}>${r.source})`).join('|')})\\b`, 'g');
+const WORDS = Object.entries(TERMS).map(([k, [r]]) => `(?<${k}>${r.source})`), any = (first: string[]) => new RegExp(`\\b(?:${[...first, ...WORDS].join('|')})\\b`, 'g'), ANY = any([]);
+/** Units that explain themselves too: how each is named in the rules, and the entry it opens. Longer names go first, so that a Spawn of Yog-Sothoth is not taken for Yog-Sothoth. */
+export interface UnitWord { words: string; term: string }
 export const termHtml = (k: string) => (TERMS[k] ? `<h4>${TERMS[k][1]}</h4><p>${TERMS[k][2]}</p>` : '');
 
-/** Underline each game word once per paragraph. */
-export function markTerms(root: HTMLElement) {
+/** Underline each game word once per paragraph, and the names of these units. */
+export function markTerms(root: HTMLElement, units: UnitWord[] = []) {
+  const words = units.length ? any(units.map((u, i) => `(?<unit${i}>${u.words})`)) : ANY;
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n: Text) => (n.parentElement!.closest('.kw, a, h1, h2, h3, h4, button:not(.bookCard), select, .noTerms, .chip, .dhd, header') || !/[A-Za-z]/.test(n.data) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) } as unknown as NodeFilter);
   const nodes: Text[] = []; while (walk.nextNode()) nodes.push(walk.currentNode as Text);
   const done = new Map<Element, Set<string>>();
   for (const n of nodes) {
     const block = n.parentElement!.closest('p, li, td, .db, .bookCard, .say') ?? n.parentElement!, seen = done.get(block) ?? done.set(block, new Set()).get(block)!;
     const out = document.createDocumentFragment(); let at = 0, hit = false;
-    for (const m of n.data.matchAll(ANY)) {
+    for (const m of n.data.matchAll(words)) {
       const k = Object.keys(m.groups!).find((x) => m.groups![x])!; if (seen.has(k)) continue; seen.add(k); hit = true;
-      out.append(n.data.slice(at, m.index)); const w = document.createElement('span'); w.className = 'kw'; w.dataset.term = k; w.textContent = m[0]; out.append(w); at = m.index + m[0].length;
+      out.append(n.data.slice(at, m.index)); const w = document.createElement('span'); w.className = 'kw'; w.dataset.term = k.startsWith('unit') ? units[+k.slice(4)].term : k; w.textContent = m[0]; out.append(w); at = m.index + m[0].length;
     }
     if (hit) { out.append(n.data.slice(at)); n.replaceWith(out); }
   }

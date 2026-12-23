@@ -19,7 +19,7 @@ import { cineLeft, hold as holdCards, moments, titleCard } from './fx';
 import { MOODS, type Mood } from './candles';
 import { juice, burst } from './juice';
 import { seal } from './seals';
-import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, spentTurn, stranded, summonCost, unlimitedBattle, unspent, type Command } from '../src/engine/engine';
+import { activePrompt, moveTargets, apply, combatOf, createGame, gateCount, hasAbility, iceTax, M, preOptions, priestOf, promotable, ritualCostFor, spentTurn, stranded, summonCost, unlimitedBattle, unspent, type Command, unitTypes } from '../src/engine/engine';
 import { bookName, FACTIONS, UNIT_DEFS, type FactionId, type SpellbookId, type UnitType } from '../src/engine/data';
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState, Prompt, Unit } from '../src/engine/types';
@@ -29,7 +29,7 @@ import './menu.css';
 import { clearNet, dot, isHere, keepTable, myTables, net, tablePanel, whoIs, type Net, type OnlineCtx } from './online';
 import { botMove, type BotLevel } from '../src/engine/bot';
 import { afterMenuPaint, ALL, backdrop, go, menu, menuKey, menuPage, seg, type BotSpeed, type MenuCtx } from './menu';
-import { markTerms, termHtml } from './terms';
+import { markTerms, termHtml, type UnitWord } from './terms';
 import { PHASES, phaseCards, rail } from './phases';
 import { wakings } from './awaken';
 import { drop, held, hurry, perform, plan, showing, type Hooks } from './shows';
@@ -481,9 +481,9 @@ document.addEventListener('pointerover', (e) => {
   const el = (e.target as HTMLElement).closest('[data-term], [data-tip]') as HTMLElement | null;
   if (!el || document.querySelector('.replayTray')) { rite.classList.remove('show'); return; }
   if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
-  const html = el.dataset.term ? termHtml(el.dataset.term) : (() => { const { z, i } = zoneFor(el.dataset.tip!); return z?.tips[i]; })(); if (!html) return;
+  const html = el.dataset.term?.startsWith('unit:') ? unitCard(el.dataset.term) : el.dataset.term ? termHtml(el.dataset.term) : (() => { const { z, i } = zoneFor(el.dataset.tip!); return z?.tips[i]; })(); if (!html) return;
   const host = el.closest('dialog') ?? document.body; if (rite.parentElement !== host) host.append(rite); // a tooltip outside an open dialog would sit under it
-  rite.innerHTML = html; rite.scrollTop = 0; rite.classList.add('show');
+  rite.innerHTML = html; rite.classList.toggle('unitCard', !!el.dataset.term?.startsWith('unit:')); rite.scrollTop = 0; rite.classList.add('show');
   const r = el.getBoundingClientRect(), w = rite.offsetWidth, h = rite.offsetHeight;
   const beside = r.top < h + 20 && innerHeight - r.bottom < h + 20;
   if (beside) {
@@ -1094,7 +1094,7 @@ document.addEventListener('click', (e) => {
   const a = (e.target as HTMLElement).closest('[data-path]') as HTMLElement | null;
   if (a) { e.preventDefault(); openCodex(a.dataset.path!); }
 });
-function sheet(title: string, html: string, color: string) {
+function sheet(title: string, html: string, color: string, units: UnitWord[] = []) {
   const dialog = document.createElement('dialog');
   dialog.className = 'folio';
   dialog.style.setProperty('--c', color);
@@ -1103,7 +1103,7 @@ function sheet(title: string, html: string, color: string) {
   document.body.append(dialog);
   dialog.querySelector('button')!.onclick = () => dialog.close();
   dialog.onclose = () => dialog.remove();
-  markTerms(dialog); dialog.showModal();
+  markTerms(dialog, units); dialog.showModal();
 }
 function privateSigns(f: FactionId) {
   if (room ? f !== me : isBot(f)) return; const passed = !room && humans().length > 1;
@@ -1134,17 +1134,28 @@ addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'e') peekSigns(fa
 addEventListener('pointerdown', (e) => { const f = (e.target as HTMLElement).closest?.<HTMLElement>('[data-signs]')?.dataset.signs; if (f && f === signOwner()) { e.preventDefault(); peekSigns(true); } });
 for (const x of ['pointerup', 'pointercancel', 'blur']) addEventListener(x, () => peekSigns(false));
 let fpTab = 'Overview';
+/** How the rules name this faction's Units, so that the faction sheet can underline them. */
+const NAMED: Partial<Record<UnitType, string>> = { Acolyte: 'Acolyte Cultists?|Acolytes?', Cthulhu: 'Great Cthulhu(?!.s)|(?<!Great )Cthulhu', Fungi: 'Fungi(?: from Yuggoth)?', KingInYellow: '(?:The )?King [Ii]n Yellow', SpawnOfYog: 'Spawns? of Yog-Sothoth', SerpentMan: 'Serpent M[ae]n', GnophKeh: 'Gnoph[- ]Keh', RhanTegoth: 'Rhan[- ]Tegoth' };
+const unitWords = (f: FactionId): UnitWord[] => unitTypes(s!, f).map((t) => ({ words: NAMED[t] ?? `${UNIT_DEFS[t].name}s?`, term: `unit:${f}:${t}` })).sort((a, b) => b.words.length - a.words.length);
+/** What one Unit can do, in short: how it fights, its powers, and the Spellbooks that change it. */
+function unitCard(term: string) {
+  const [, x, y] = term.split(':'), f = x as FactionId, t = y as UnitType, d = UNIT_DEFS[t], { combat, books, innate } = traits(f, t), own = s!.f[f].spellbooks;
+  const row = (icon: string, line: string, note = '', off = false) => { const r = rule(line); return `<div class="ucRow ${off ? 'off' : ''}">${icon}<p><b>${r.name || FACTIONS[f].name}</b>${[r.when, note].filter(Boolean).map((w) => ` <i>${w}</i>`).join(' ·')}${r.text.length < 4 ? ' ' : '<br>'}${r.text}</p></div>`; };
+  const powers = innate.filter((l) => l !== UNIT_COST_TEXT[t]), sorted = [...books].sort((a, b) => Number(own.includes(b)) - Number(own.includes(a)));
+  return `<h4>${esc(d.name)}</h4><div class="rc">${d.kind === 'goo' ? 'Great Old One' : d.kind === 'monster' ? 'Monster' : 'Cultist'} · costs ${summonCost(s!, f, t)} Power</div>${row(medal('battle'), combat)}${powers.map((l) => row('', l)).join('')}
+    ${sorted.length ? `<h5>Spellbooks</h5>${sorted.map((b) => row(medal(b), BOOK_TEXT[b], own.includes(b) ? 'active' : 'not taken yet', !own.includes(b))).join('')}` : ''}${powers.length || books.length ? '' : '<p>No special powers.</p>'}`;
+}
 function inspect(f: FactionId) {
   const S = s!;
   const canReveal = (room ? me === f : !isBot(f)) && !tutor && S.phase !== 'over' && S.f[f].elderSigns.length > 0;
   const page = () => ledger(s ?? S, f, BOOK, fpTab, (t) => traits(f, t).combat, (id) => reqProgress(f, id), (t) => summonCost(s ?? S, f, t)).replace('</aside>', `${canReveal ? '<button class="plaque" data-reveal>Reveal Elder Signs</button>' : ''}</aside>`);
-  sheet('Faction', page(), C(f));
+  const words = unitWords(f); sheet('Faction', page(), C(f), words);
   const d = document.querySelector<HTMLDialogElement>('dialog[open]')!;
   d.classList.add('sheet'); d.style.setProperty('--p', P(f));
   d.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tab], [data-seat], [data-reveal]'); if (!b) return;
     if (b.dataset.seat) { if (b.dataset.seat !== f) { d.close(); inspect(b.dataset.seat as FactionId); } return; }
-    if (b.dataset.tab) { fpTab = b.dataset.tab; play('book', .4); const box = document.createElement('div'); box.innerHTML = page(); d.querySelector('.fp')!.replaceWith(box.querySelector('.fp')!); markTerms(d); d.querySelector<HTMLElement>(`[data-tab="${fpTab}"]`)?.focus(); return; }
+    if (b.dataset.tab) { fpTab = b.dataset.tab; play('book', .4); const box = document.createElement('div'); box.innerHTML = page(); d.querySelector('.fp')!.replaceWith(box.querySelector('.fp')!); markTerms(d, words); d.querySelector<HTMLElement>(`[data-tab="${fpTab}"]`)?.focus(); return; }
     d.close(); chooseAction(f, { type: 'revealElderSigns' }, 'Reveal Elder Signs', 0);
   });
 }

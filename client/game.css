@@ -423,6 +423,8 @@ dialog.reveal .trayIn { width: min(760px, 76vw); text-align: center; background:
 /* ---------- rite tooltip and board tip */
 #rite { position: fixed; z-index: 70; width: min(430px, 96vw); max-height: min(calc(100vh - 16px), max(56vh, 340px)); overflow: auto; padding: 38px 48px 36px; pointer-events: none; color: #2b1d10; border-image: url(../hud/ui/parchment.webp) 200 fill / 46px stretch; filter: drop-shadow(0 10px 20px #000c); opacity: 0; transform: translateY(6px); transition: opacity var(--t-s), transform var(--t-s) var(--e-out); }
 #rite.show { opacity: 1; transform: none; }
+#rite.unitCard { width: min(600px, 96vw); max-height: calc(100vh - 16px); } #rite.unitCard h4 { font-size: 25px; } #rite.unitCard .rc { font-size: 15px; } #rite h5 { margin: 8px 0 2px; padding-top: 7px; border-top: 1px solid #57371966; font: 700 15px var(--f-label); color: #67451c; }
+.ucRow { display: flex; gap: 10px; margin-top: 5px; } .ucRow > img + p { align-self: center; } .ucRow > img { flex: none; width: 34px; height: 34px; } #rite .ucRow p { margin: 0; font-size: 16px; line-height: 1.32; } .ucRow i { color: #7a4a1c; } .ucRow.off { opacity: .82; }
 #rite h4 { font: 20px/1.1 var(--f-title); margin: 0 0 4px; color: #3a210e; }
 #rite .rc { font: 700 13px var(--f-label); color: #6a4a22; display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
 #rite .rc img.medal { width: 16px; height: 16px; }
