@@ -10,6 +10,9 @@ George's fan digital version of the board game, played in a browser. TypeScript 
 - Don't use Tripo for animations. Animate by hand in code. Read `docs/animation-and-vfx.md` first.
 - "Incantation" by Scott Buckley must stay credited in the menu and the README.
 - Panels, buttons and frames use the painted art in `client/public/hud/ui` (frame, plaque, leather, socket, buttons). No plain coloured boxes. New art must match that style.
+- Announcements go through `titleCard` in `client/fx.ts` (framed plate, or a band with the god for big moments). Never bare text over the map.
+- Coloured light and tints are soft halos that fade to nothing by themselves, behind art and in every panel. Never a tint that a box or frame edge cuts off.
+- Text never leaves its frame. Run `tools/overflow.js` in the browser console on every screen you change, at 1920x1080 and 1280x720.
 - Only start helper agents when George asks for them.
 - Keep replies short and direct. No filler, no em dashes.
 
@@ -32,6 +35,7 @@ George's fan digital version of the board game, played in a browser. TypeScript 
 - The cloud workspace has no graphics card, so its frame rates mean nothing. Ask George for numbers from his PC.
 
 ## Going live
+- Don't update the private Claude copy (the artifact) until George says the game is done. Only the live site.
 - Work on a `claude/<name>` branch, open a pull request, merge it to `main`. George has approved merging finished work to `main`.
 - Every push to `main` makes Cloudflare build and publish https://cthulhu-wars.georgesowidan013.workers.dev in a minute or two. Its settings are in `wrangler.jsonc`.
 - Check the live site after a merge: the `assets/index-*.js` name should match `host/client/assets`.
