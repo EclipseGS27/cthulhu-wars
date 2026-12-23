@@ -13,6 +13,7 @@ George's fan digital version of the board game, played in a browser. TypeScript 
 - Panels, buttons and frames use the painted art in `client/public/hud/ui` (frame, plaque, leather, socket, buttons). No plain coloured boxes. New art must match that style.
 - Announcements go through `titleCard` in `client/fx.ts` (framed plate, or a band with the god for big moments). Never bare text over the map.
 - Coloured light and tints are soft halos that fade to nothing by themselves, behind art and in every panel. Never a tint that a box or frame edge cuts off.
+- The light on the table never trembles or flashes, still or while the camera moves. In shaders, clamp anything read from a `varying` before squaring it or using it in `exp`: edge pixels get values from far outside the model.
 - Framed panels use the hollow frame (`--frame`, `rail.webp`) with the background running under it (`border-box`). No bar or box inside may touch or cross the frame.
 - Text never leaves its frame. Run `tools/overflow.js` in the browser console on every screen you change, at 1920x1080 and 1280x720.
 - Only start helper agents when George asks for them.
