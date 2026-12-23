@@ -4,6 +4,7 @@ import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
 import { play, sting, duck } from './audio';
 import { burst } from './juice';
+import { added } from './shows';
 
 export interface Stage { flyTo: (a: AreaId, zoom?: number) => void; punch: () => void; flare: (color: string) => void; rite?: () => boolean; omen?: (kind: 'ice' | 'curse' | 'beyond', a: AreaId, from?: AreaId) => void; gateAt: (a: AreaId) => { x: number; y: number }; marker: (f: FactionId) => HTMLElement | null; pip: (f: FactionId) => HTMLElement | null }
 
@@ -19,8 +20,8 @@ export function titleCard(text: string, sub: string, color: string, kind = '') {
   el.style.setProperty('--c', color);
   el.innerHTML = `<div class="veil"></div><div class="words"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
   void el.offsetWidth; el.classList.add('show');
-  clearTimeout(cineTimer); cineEnd = performance.now() + (kind === 'big' ? 2600 : 1700) + 250;
-  cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'big' ? 2600 : 1700);
+  clearTimeout(cineTimer); cineEnd = performance.now() + (kind === 'doom' ? 3300 : kind === 'big' ? 2600 : 1700) + 250;
+  cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'doom' ? 3300 : kind === 'big' ? 2600 : 1700);
 }
 
 export function moments(prev: GameState, cur: GameState, st: Stage) {
@@ -42,14 +43,10 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     else if (b.loc === 'submerged') submerged++;
   }
   const newBooks = cur.seats.flatMap((f) => cur.f[f].spellbooks.filter((x) => !prev.f[f].spellbooks.includes(x)).map((x) => ({ f, x })));
-  const ritual = cur.ritual.pos !== prev.ritual.pos || cur.ritual.instantDeath !== prev.ritual.instantDeath;
-  const ritualist = ritual ? cur.seats.find((f) => cur.f[f].power < prev.f[f].power && cur.f[f].doom > prev.f[f].doom) : undefined;
+  const ritual = added(prev.log, cur.log).some((l) => l.includes(' performs a Ritual of Annihilation'));
 
   if (cur.phase === 'over' && prev.phase !== 'over') {
-    play('victory');
-    const w = cur.winners ?? [];
-    titleCard(w.length ? `${w.map((x) => FACTIONS[x].name).join(' & ')} triumphs` : 'Humanity endures', w.length ? 'The stars are right' : 'No god held all six Spellbooks', w.length ? FACTIONS[w[0]].color : '#e8e2d4', 'big');
-    return;
+    return; // the world ends on the board itself
   }
   if (awakened.length && st.rite?.()) return; // the board plays the awakening itself
   if (awakened.length) {
@@ -59,11 +56,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
     return;
   }
-  if (ritual) {
-    play('ritual');
-    titleCard('Ritual of Annihilation', ritualist ? `${FACTIONS[ritualist].name} · the next Ritual costs more` : '', ritualist ? FACTIONS[ritualist].color : '#a3242b', 'big');
-    return;
-  }
+  if (ritual) return; // shows.ts scores it, Gate by Gate
   if (newBooks.length) {
     play('book');
     const b = newBooks[0];

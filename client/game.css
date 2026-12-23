@@ -968,3 +968,27 @@ dialog.folio.sheet { width: min(1240px, 95vw); height: min(960px, 94vh); max-hei
 .fp aside .plaque { align-self: center; margin-top: 12px; }
 .fp { grid-template-rows: minmax(0, 1fr); } .fp aside { min-height: 0; overflow: hidden; } .fp aside > :not(.fpGod) { flex: none; } .fp aside .fpGod { flex: 0 1 auto; min-height: 0; }
 @media (max-height: 800px) { .fp aside { padding-bottom: 14px; } .fp aside h2 { margin: 6px 0; font-size: 32px; } }
+
+/* ================================================================ scoring shows: Rituals and Elder Signs */
+#shows { position: fixed; inset: 0; z-index: 58; pointer-events: none; overflow: hidden; }
+body[data-show] #z-overlay { opacity: 0; visibility: hidden; }
+.tally { position: absolute; left: 50%; bottom: 34px; translate: -50% 0; display: flex; align-items: center; gap: 22px; padding: 12px 54px 14px 40px; border: 22px solid transparent; border-image: url(../hud/ui/frame.webp) 62 / 26px stretch; background: linear-gradient(90deg, color-mix(in srgb, var(--c) 30%, #050808), #050808 75%) padding-box; filter: drop-shadow(0 0 34px color-mix(in srgb, var(--c) 55%, #0000)) drop-shadow(0 14px 22px #000); animation: slamIn 320ms var(--e-out); white-space: nowrap; }
+.tally .orb img { width: 92px; height: 92px; display: block; filter: drop-shadow(0 0 16px var(--c)); } .tally h2 { margin: 0; font: 42px/1.05 var(--f-title); color: #fff3cf; text-shadow: 0 3px 8px #000; } .tally p { margin: 4px 0 0; font: 600 20px var(--f-label); color: var(--c); }
+.tally strong { min-width: 118px; text-align: right; font: 700 96px/.9 var(--f-num); color: color-mix(in srgb, var(--c) 40%, #fff); text-shadow: 0 0 26px var(--c), 0 4px 8px #000; }
+.tally.gone, .signWords.gone { opacity: 0; transition: opacity 300ms; }
+.soul { position: absolute; left: 0; top: 0; width: 84px; height: 84px; } .soul img { width: 100%; height: 100%; filter: brightness(1.35) drop-shadow(0 0 10px var(--c)) drop-shadow(0 0 26px var(--c)); }
+.mote { position: absolute; width: 7px; height: 7px; margin: -3px; border-radius: 50%; background: radial-gradient(circle, #fff, var(--c) 55%, #0000 75%); box-shadow: 0 0 9px var(--c); animation: dust .7s var(--e-out) forwards; }
+.signBig { position: absolute; left: 0; top: 0; width: var(--size); height: var(--size); display: grid; place-items: center; } .signBig > *, .signBig .ghost img { grid-area: 1 / 1; } .signBig img { width: 100%; height: 100%; filter: brightness(1.2) drop-shadow(0 0 12px #ffc65a) drop-shadow(0 12px 16px #000); }
+.signBig .aura { width: 250%; height: 250%; margin: -75%; background: radial-gradient(circle closest-side, color-mix(in srgb, #ffcf70 60%, #0000), color-mix(in srgb, var(--c) 34%, #0000) 38%, #0000 100%); animation: auraIn 900ms var(--e-out) both; }
+.signBig .ghost { width: 100%; height: 100%; animation: signGhost 900ms 700ms var(--e-out) both; } .signBig .ghost img { filter: brightness(2) blur(1px); } .signBig.off .aura { opacity: 0; transition: opacity 180ms; }
+@keyframes auraIn { from { opacity: 0; transform: scale(.2); } } @keyframes signGhost { 0% { opacity: 0; transform: none; } 12% { opacity: .85; } 100% { opacity: 0; transform: scale(2.1); } }
+.signWords { position: absolute; left: 50%; top: calc(40% + 124px); translate: -50% 0; animation: slamIn 320ms 420ms var(--e-out) backwards; white-space: nowrap; } .signWords h2 { margin: 0; font: 46px/1 var(--f-title); color: color-mix(in srgb, var(--c) 45%, #fff); text-shadow: 0 0 24px color-mix(in srgb, var(--c) 70%, #0000), 0 3px 4px #000, 0 0 14px #000; }
+
+/* ================================================================ the end of the world */
+body[data-ending] #hud, body[data-ending] #labels, body[data-ending] #aid, body[data-ending] #tip, body[data-ending] #tutor, body[data-ending] #rings, body[data-ending] #tutDim, body[data-ending] #coach { opacity: 0; pointer-events: none; } body[data-ending] #hud * { pointer-events: none !important; }
+body[data-ending='late'] #skipRite { opacity: .6; }
+#cine.doom { place-items: end center; padding-bottom: 7vh; transition-duration: 700ms; } #cine.doom .veil { background: linear-gradient(#0000 55%, #000b); } #cine.doom h1 { font-size: 118px; } #cine.doom p { font-size: 24px; }
+body.over.ruined .resultsVeil { background: linear-gradient(90deg, #0000 30%, #030405c0 62%, #030405e8); }
+body.over.ruined .results { inset: auto 44px auto auto; top: 50%; translate: 0 -50%; width: min(1020px, 56%); padding: 22px 34px 26px; border: 24px solid transparent; border-image: url(../hud/ui/frame.webp) 62 / 28px stretch; background: linear-gradient(#050808b8, #050808dc) padding-box, url(../hud/ui/leather.webp) center/cover padding-box; }
+body.over.ruined .results .victor, body.over.ruined #z-altar, body.over.ruined #z-boards, body.over.ruined #z-cartL, body.over.ruined #z-cartR, body.over.ruined #z-console { display: none; } body.over.ruined .results h1 { font-size: 58px; } body.over.ruined .results table { width: 100%; }
+body.over.ruined .results .sealBtn { display: block; margin: 6px auto 0; }
