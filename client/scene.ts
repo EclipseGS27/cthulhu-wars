@@ -21,6 +21,7 @@ const TWINS: Partial<Record<AreaId, [number, number]>> = { NorthPacific: [779, 9
 const BOARD_IMG: Record<MapId, string> = { '3p': board3, '4p': board4 };
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
+const DEEP = '#0c6b55', SINK = 1.9, SWELL = .85, LEAP = .95; // seconds: Cthulhu going under, the water rising before him, and his leap out of it
 import {zone,formation,height,areaAt,spread,type Stand} from './formation';
 import { Summoning, RITES } from './summon';
 import {isArea} from '../src/engine/map';
@@ -149,7 +150,7 @@ function iceAge() {
   return g;
 }
 
-interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; yaw?: number; flight?: { start: THREE.Vector3; elapsed:number }; hop?: number; hue?: string }
+interface Fig { obj: THREE.Group; target: THREE.Vector3; area: string; dying: boolean; linger?: number; born: number; kind: string; emerge?: THREE.Vector3; size: number; rite?: Summoning; death?: number; landed?: boolean; name: string; ash?: number; yaw?: number; flight?: { start: THREE.Vector3; elapsed:number }; hop?: number; hue?: string; /** Going under, or coming up: seconds, below zero while it waits its turn. */ dive?: number; rise?: number; wet?: number }
 // Safe rect for the board (screen px at 1920x1080, scaled to the canvas): HUD bands live above and below it.
 export const SAFE = { x0: 20 / 1920, x1: 1900 / 1920, y0: 128 / 1080, y1: 796 / 1080 };
 const SIDE = { x0: 14 / 1920, x1: 1612 / 1920, y0: 180 / 1080, y1: 806 / 1080 }; // faction boards down the right edge
@@ -640,7 +641,7 @@ export class BoardScene {
       if (s.iceAge) { this.ice = iceAge(); this.ice.userData.area = s.iceAge; this.ice.position.copy(this.toWorld(s.iceAge)).add(new THREE.Vector3(-.5, .02, -.42)); this.scene.add(this.ice); }
     }
     // units
-    const live = new Set<string>();
+    const live = new Set<string>(), surfacing: string[] = [];
     const byArea = new Map<string, string[]>();
     const slotOf = new Map<string, [number, number]>(), stands: Stand[] = [];
     for (const u of Object.values(s.units)) if (isArea(u.loc)) (byArea.get(u.loc) ?? byArea.set(u.loc, []).get(u.loc)!).push(u.id);
@@ -675,24 +676,73 @@ export class BoardScene {
         let f = this.figs.get(id);
         if (f?.dying) { const body = `${id}\u2020${++this.graves}`; this.kinds.set(body, s.units[id].type); this.figs.set(body, f); this.figs.delete(id); f = undefined; } // it came back while its fallen body still lay there: that body burns away, and a fresh model stands up
         if (!f) {
-          const u = s.units[id];
+          const u = s.units[id], up = this.rites && !this.reduced.matches && this.deep.has(id);
           const obj = sculpt(u.type, u.faction); obj.position.copy(pos);
-          const goo = UNIT_DEFS[u.type].kind === 'goo', fresh = arrivals;
+          const goo = UNIT_DEFS[u.type].kind === 'goo', fresh = arrivals && !this.deep.has(id);
           const emerge = fresh && gate?.controller && s.units[gate.controller].faction === u.faction &&
             UNIT_DEFS[u.type].kind !== 'cultist' ? this.toWorld(area as AreaId) : undefined;
           if (emerge) obj.position.copy(emerge);
           obj.scale.setScalar(emerge ? .02 : 1);
           obj.userData.area = area; obj.userData.id = id;
           this.scene.add(obj); f = { obj, emerge, target: pos, area, dying: false, name: face(u.faction, u.type), born: fresh ? 0 : 9, kind: goo ? 'goo' : 'x', size: at.scale }; this.figs.set(id, f);
-          if (goo && fresh && this.rites) this.awaken(f, u.type, u.faction, area as AreaId);
+          if (up) surfacing.push(id);
+          else if (goo && fresh && this.rites) this.awaken(f, u.type, u.faction, area as AreaId);
           else if (emerge && !this.reduced.matches) { const c = FACTIONS[u.faction].color, p = emerge.clone().setY(.3), h = HUES[u.faction]; this.v.gather(p, c, 1.1, .3, 40, 5); this.v.after(.05, () => { for (let i = 0; i < 3; i++) this.v.smoke('ink', p.clone().setY(.5), { size: 1.5, life: 1, color: h?.dark, alpha: .6, heat: c, power: 1.8, turn: i * 2.1, rise: .6 }); this.v.sparks(p, { n: 50, color: c, speed: 4, up: 1.4, life: .7 }); this.v.light(p.clone().setY(1), c, 40, .6); this.v.ripple(p, 1.6, .7); }); }
         }
         if (f.area!==area) { f.flight={start:f.obj.position.clone(),elapsed:0}; const d=pos.clone().sub(f.obj.position); if (d.lengthSq()>.04) f.yaw=Math.atan2(d.x,d.z); }
         f.target = pos; f.size = at.scale; f.area = area; f.dying = false; f.obj.userData.area = area;
       });
     }
+    const sinking = [...this.figs].filter(([id, f]) => !live.has(id) && !f.dying && s.units[id]?.loc === 'submerged').map(([id]) => id);
+    if (sinking.length) { if (this.rites && !this.reduced.matches) this.submerge(sinking); else for (const id of sinking) this.kill(id, false); }
+    if (surfacing.length) this.surface(surfacing);
+    this.deep = new Set(Object.values(s.units).filter((u) => u.loc === 'submerged').map((u) => u.id));
     for (const [id, f] of this.figs) if (!live.has(id) && !f.dying) { f.dying = true; f.death = 0; f.linger = (f.obj.userData.model as Creature | undefined)?.die() ?? 0; if (!this.reduced.matches && f.linger) this.wound(id, f); }
     this.layTokens();
+  }
+
+  // ------------------------------------------------------------ Submerge: the sea takes Cthulhu and everyone with him, and gives them back
+  private deep = new Set<string>();
+  /** Water thrown up at a spot. Size in world units. */
+  private splash(p: THREE.Vector3, size: number, up = 0) {
+    this.v.smoke('splash', new THREE.Vector3(p.x, size * .42, p.z), { size, grow: 1.3, life: .95, color: '#5f9c92', alpha: .95, heat: HUES.GC.e, power: .8, vel: new THREE.Vector3(0, up, 0), drag: 2, turn: (Math.random() - .5) * .3 });
+    this.v.sparks(new THREE.Vector3(p.x, .1, p.z), { n: Math.round(26 * size), color: '#9fe6d6', speed: size * 2.6 + up, up: 1.3, fall: 9, life: .85, size: .032, power: 1.1, stretch: .6, from: size * .3 });
+  }
+  /** Spray that hangs over the water and hides the hard edges of the splashes. */
+  private spray(p: THREE.Vector3, size: number, n: number) {
+    for (let i = 0; i < n; i++) { const a = i / n * 6.28 + Math.random(), d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)); this.v.smoke('blast', p.clone().addScaledVector(d, size * .25).setY(size * (.12 + .3 * Math.random())), { size: size * (.5 + .4 * Math.random()), grow: 1.8, life: .7 + .4 * Math.random(), color: '#5d8f86', alpha: .2, vel: d.multiplyScalar(size * 1.1).setY(.9), drag: 2.6, turn: Math.random() * 6.3, spin: Math.random() - .5 }); }
+  }
+  private submerge(ids: string[]) {
+    const god = ids.find((id) => this.figs.get(id)!.kind === 'goo') ?? ids[0], g = this.figs.get(god)!, p = g.target.clone().setY(0), v = this.v, tall = height[this.kinds.get(god)!] * g.size, rest = ids.filter((id) => id !== god), last = .75 + Math.min(.6, rest.length * .11);
+    rest.forEach((id, i) => { const f = this.figs.get(id)!; f.dying = true; f.dive = -.35 - i * Math.min(.11, .6 / rest.length); }); g.dying = true; g.dive = -last;
+    v.ground('water', p, tall * 1.25, DEEP, last + 3.4); v.ground('water', p, tall * .8, DEEP, last + 2.4); v.gather(p.clone().setY(.15), '#2f8f78', tall * 1.05, last + .4, 60, 7);
+    v.after(.15, () => v.spikes('tentacle', p, { n: 11, r: tall * .62, tall: tall * .62, color: '#17483a', glow: '#0f7a52', life: last + 1.7, lean: -.35 })); v.light(p.clone().setY(tall * .4), HUES.GC.c, 16, last + 1.6, 8);
+    v.after(last + SINK * .93, () => { this.splash(p, tall * .95, 1.6); this.spray(p, tall * .7, 4); v.ground('water', p, tall * 1.1, DEEP, 2.6); v.ripple(p.clone().setY(.2), tall * 1.7, 1, .7); v.quake(.45); v.sparks(p.clone().setY(.1), { n: 60, color: '#c9fff0', dir: new THREE.Vector3(0, 1, 0), spread: .3, speed: 6.5, fall: 8, life: 1.1, size: .035, power: 1.2, stretch: .6 }); });
+  }
+  private surface(ids: string[]) {
+    const god = ids.find((id) => this.figs.get(id)!.kind === 'goo') ?? ids[0], g = this.figs.get(god)!, p = g.target.clone().setY(0), v = this.v, type = this.kinds.get(god)!, tall = height[type] * g.size;
+    for (const id of ids) { const f = this.figs.get(id)!, i = ids.indexOf(id); f.born = 9; f.emerge = undefined; f.rise = id === god ? -SWELL : -SWELL - .45 - i * Math.min(.13, .8 / ids.length); f.obj.position.y = -height[this.kinds.get(id)!] * f.size * 1.2; f.obj.scale.setScalar(FIG * f.size); }
+    // the ground floods and boils first, wherever it is
+    v.ground('water', p, tall * 1.3, DEEP, 4.4); v.gather(p.clone().setY(.1), '#2f8f78', tall * 1.05, SWELL, 60, 6); v.light(p.clone().setY(.4), HUES.GC.c, 16, SWELL + .5, 8);
+    for (let i = 0; i < 7; i++) v.after(.1 + i * SWELL / 8, () => { const a = Math.random() * 6.28, r = tall * .5 * Math.random(); this.splash(new THREE.Vector3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r), tall * (.16 + .035 * i)); v.quake(.12 + .03 * i); });
+    v.after(SWELL, () => {
+      this.splash(p, tall * 1.1, 2.6); for (let i = 0; i < 4; i++) { const a = i / 4 * 6.28 + Math.random(), r = tall * (.3 + .25 * Math.random()); v.after(i * .06, () => this.splash(new THREE.Vector3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r), tall * (.35 + .35 * Math.random()), 1.2)); } this.spray(p, tall * .8, 4);
+      v.ground('water', p, tall * 1.5, DEEP, 3.2); v.ripple(p.clone().setY(tall * .3), tall * 2.1, 1.4, .7); v.quake(.8); v.light(p.clone().setY(tall * .5), HUES.GC.c, 60, .8, 10); v.sparks(p.clone().setY(.2), { n: 150, color: '#bff7e6', dir: new THREE.Vector3(0, 1, 0), spread: .55, speed: 8.5, fall: 8.5, life: 1.3, size: .04, power: 1.3, stretch: .6 });
+      v.spikes('tentacle', p, { n: 12, r: tall * .72, tall: tall * .7, color: '#17483a', glow: '#0f7a52', life: 1.9, lean: .5 }); this.flare(FACTIONS.GC.color, 2.4);
+    });
+    v.after(SWELL + LEAP * .95, () => { if (this.figs.get(god) === g && !g.dying) this.perform(g, type, 'GC'); });
+  }
+  /** One frame of a body in the water. True while it is still there. */
+  private water(f: Fig, id: string, dt: number) {
+    const o = f.obj, tall = height[this.kinds.get(id)!] * f.size, big = f.kind === 'goo', down = f.dive !== undefined, t = down ? (f.dive! += dt) : (f.rise! += dt); if (t < 0) return true;
+    const k = Math.min(1, t / (down ? big ? SINK : .85 : big ? LEAP : .6));
+    if (down) { // a last heave upward, then the whirl drags it under
+      o.position.y = f.target.y + tall * (.07 * Math.sin(Math.PI * Math.min(1, k / .3)) - 1.2 * Math.pow(Math.max(0, k - .12) / .88, 1.7)); o.rotation.y += dt * (big ? .5 : 2.6) * k * 2; o.rotation.z = Math.sin(t * 9) * .05 * (1 - k);
+    } else { const e = k - 1; o.position.y = f.target.y + tall * 1.2 * (2.3 * e * e * e + 1.3 * e * e); o.rotation.z = 0; } // past the mark, then settles
+    // water breaks round it where it cuts the surface, and runs off it as it comes up
+    f.wet = (f.wet ?? 0) + dt; const at = o.position; if (f.wet > (big ? .1 : .19) && (k < .94 || !down)) { f.wet = 0; const a = Math.random() * 6.28, r = tall * (big ? .24 : .16); this.splash(new THREE.Vector3(at.x + Math.cos(a) * r, 0, at.z + Math.sin(a) * r), tall * (big ? .2 + .16 * Math.random() : .4)); if (big && Math.random() < .5) this.spray(at.clone().setY(0), tall * .34, 1);
+      if (!down) this.v.sparks(new THREE.Vector3(at.x + Math.cos(a) * r, Math.max(.1, at.y + tall * (.35 + Math.random() * .55)), at.z + Math.sin(a) * r), { n: big ? 16 : 5, color: '#a9eedd', dir: new THREE.Vector3(0, -1, 0), spread: .5, speed: 1.2, fall: 7, life: .7, size: .028, power: 1.1, stretch: 1.2 }); }
+    if (k < 1) return true; if (!down) { f.rise = undefined; return true; } return false;
   }
 
   /** A Desecration Token lies on open ground in its Area, clear of the Gate and of everyone standing there. It only moves when somebody takes its place. */
@@ -848,6 +898,7 @@ export class BoardScene {
     const crowd = this.figs.size > 16 && this.seat.distanceToSquared(this.camera.position) < 1e-6; this.seat.copy(this.camera.position); let n = 0;
     for (const [id, f] of this.figs) {
       const o = f.obj;
+      if (f.dive !== undefined) { const model = o.userData.model as Creature | undefined; model?.tick(life); if (!this.water(f, id, life)) { model?.dispose(); this.scene.remove(o); this.figs.delete(id); } continue; }
       if (f.dying) {
         // Killed: topple backwards, sink and fade
         f.death = (f.death ?? 0) + dt; const model = o.userData.model as Creature | undefined;
@@ -864,6 +915,7 @@ export class BoardScene {
       }
       if (f.rite && !f.rite.over) o.position.copy(f.target);
       else if (calm) { f.flight = undefined; o.position.copy(f.target); }
+      else if (f.rise !== undefined) this.water(f, id, life);
       else if (f.emerge) {
         const k = Math.min(1, (f.born += dt) / .68);
         const slide = Math.max(0, (k - .22) / .78);

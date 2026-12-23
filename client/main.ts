@@ -59,6 +59,8 @@ const ui = {
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, gateAsk: null as Command | null, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
   openReqs: new Set<string>(), menu: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
+  /** A power aimed at an Area with several victims: only the choice between them is shown. */
+  whom: '' as Command['type'] | '',
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
   handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click',
@@ -67,7 +69,7 @@ let bots: Partial<Record<FactionId, BotLevel>> = {}; // computer-run factions in
 let tutor: Tutorial | null = null;
 function save() { if (tutor) return; try { localStorage.setItem(SAVE, JSON.stringify({ s, bots, history: history.slice(-60) })); } catch { /* no storage */ } }
 function load() { const d = saved(); if (d) { s = d.s; bots = d.bots ?? {}; history = Array.isArray(d.history) ? d.history : []; } }
-const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null, gateAsk: null }); ui.picked.clear(); };
+const resetUi = () => { Object.assign(ui, { err: '', moving: false, moves: [], assign: {}, retreat: {}, peek: false, arm: '', aim: null, gateAsk: null, whom: '' }); ui.picked.clear(); };
 
 // The room link is an invitation. The seat key never goes in the URL.
 let room = location.hash.startsWith('#table=') ? location.hash.slice(7) : '';
@@ -904,7 +906,7 @@ function carts(list: FactionId[], p: Prompt | undefined) {
     return `<button class="cart ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''}" aria-label="${FACTIONS[f].name}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}" ${on(() => inspect(f))}>
       <span class="cseal">${seal(f)}</span>
       <span class="ord">${ROMAN[order.indexOf(f)]}${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}</span>
-      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${powerNow(f)}" data-key="pw-${f}" data-float>${powerNow(f)}</b></span><span title="Doom">${glyph('doom')}<b data-num="${doomNow(f)}" data-key="dm-${f}">${doomNow(f)}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" title="Hidden Elder Signs">${glyph('sign')}<b data-num="${signsNow(f)}" data-key="sg-${f}">${signsNow(f)}</b></span>` : ''}</span>
+      <span class="stats"><span title="Power">${glyph('power')}<b data-num="${powerNow(f)}" data-key="pw-${f}" data-float>${powerNow(f)}</b></span><span title="Doom">${glyph('doom')}<b data-num="${doomNow(f)}" data-key="dm-${f}">${doomNow(f)}</b></span><span class="sm" title="Controlled Gates">${glyph('gate')}<b>${gateCount(S, f)}</b></span>${st.elderSigns.length ? `<span class="sm" data-signs="${f}" title="Hidden Elder Signs${signOwner() === f ? '. Hold E to look at yours' : ''}">${glyph('sign')}<b data-num="${signsNow(f)}" data-key="sg-${f}">${signsNow(f)}</b></span>` : ''}</span>
       <span class="pips">${Array.from({ length: 6 }, (_, i) => `<i class="${i < st.spellbooks.length ? 'got' : ''}"></i>`).join('')}</span>
       ${sub || caps || f === deciding || notes.length ? `<span class="tags">${f === deciding ? '<em>deciding…</em> ' : ''}${sub ? `${sub} submerged` : ''}${sub && caps ? ' · ' : ''}${caps ? `${caps} captive${caps > 1 ? 's' : ''}` : ''}${(sub || caps) && notes.length ? ' · ' : ''}${notes.join(' · ')}</span>` : ''}
       <span class="reqdrop"><b>${FACTIONS[f].name} · Spellbook requirements ${st.reqsMet.length}/6</b><ul>${reqs}</ul></span></button>`;
@@ -936,12 +938,13 @@ function boards(p: Prompt | undefined) {
   return `<div class="bHead">${order.length > 2 ? `Turn order ${S.direction === 1 ? '↻' : '↺'}` : 'Turn order'}</div>` + order.map((f, i) => {
     const st = S.f[f], six = st.spellbooks.length === 6, free = unlimitedBattle(S, f), caps = all.filter((u) => u.loc === 'captured' && u.capturedBy === f).length, sub = all.filter((u) => u.faction === f && u.loc === 'submerged').length;
     const notes = [room ? `<span class="who">${dot(f)}${f === me ? 'You' : whoIs(f)}</span>` : '', f === deciding ? 'deciding…' : '', st.hibernating ? 'hibernating' : '', sub ? `${sub} submerged` : '', caps ? pl(caps, 'captive') : '', f === 'SL' && S.slumber ? 'Gate asleep' : '', ...(f === 'SL' ? Object.values(S.sorcery ?? {}).map((x) => `borrows ${FACTIONS[x].name}`) : [])].filter(Boolean);
-    const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${tipOf(`<h4>${title}: ${n}</h4><p>${text}</p>`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
+    const mine = signOwner(), passed = !room && humans().length > 1;
+    const stat = (icon: string, n: number, title: string, text: string, key = '') => `<span class="st" ${key === 'sg' ? `data-signs="${f}"` : ''} ${tipOf(`<h4>${title}: ${n}</h4>${text.startsWith('<') ? text : `<p>${text}</p>`}`)}>${glyph(icon)}<b ${key ? `data-num="${n}" data-key="${key}-${f}"${key === 'pw' ? ' data-float' : ''}` : ''}>${n}</b></span>`;
     const about = `<h4>${FACTIONS[f].name}</h4><p>${fmt(FACTION_TEXT[f].ability)}</p><p class="mini"><b>Spellbooks ${st.spellbooks.length}/6:</b> ${st.spellbooks.map(bookName).join(', ') || 'none yet'}</p><ul class="mini">${FACTIONS[f].reqs.map((r) => `<li class="${st.reqsMet.includes(r.id) ? 'met' : ''}">${r.text}</li>`).join('')}</ul>`;
     return `<div class="cart board ${f === active ? 'on' : ''} ${f === deciding ? 'deciding' : ''} ${st.power ? '' : 'spent'} ${six ? 'six' : ''}" data-f="${f}" style="--c:${C(f)};--p:${P(f)}">
       <button class="cseal" aria-label="${FACTIONS[f].name}: open the faction sheet" ${on(() => inspect(f))} ${tipOf(about)}>${seal(f)}</button>
       <div class="bTop"><b class="bName">${FACTIONS[f].name}</b><span class="bOrd">${S.first === f ? '<i class="firstTok" title="First Player"></i>' : ''}${ROMAN[i]}</span></div>
-      <div class="stats">${stat('power', powerNow(f), 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', doomNow(f), 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', signsNow(f), 'Hidden Elder Signs', `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`, 'sg')}</div>
+      <div class="stats">${stat('power', powerNow(f), 'Power', st.power ? 'What this faction can still spend this turn.' : 'Out of Power: this faction does nothing until the next turn.', 'pw')}${stat('doom', doomNow(f), 'Doom', 'Victory points everyone can see. 30 ends the game.', 'dm')}${stat('gate', gateCount(S, f), 'Gates controlled', 'Each gives 2 Power and 1 Doom every turn.')}${stat('sign', signsNow(f), 'Hidden Elder Signs', mine === f && st.elderSigns.length ? passed ? '<p>Press and hold here, or hold <b>E</b>, to look at yours.</p>' : `${signsHtml(f)}<p class="mini">Only you see this. Hold <b>E</b> to look from anywhere.</p>` : `Secret Doom, worth 1 to 3 each: ${st.elderSigns.length ? `between ${st.elderSigns.length} and ${st.elderSigns.length * 3} more Doom` : 'none held'}.`, 'sg')}</div>
       <div class="pips">${Array.from({ length: 6 }, (_, k) => { const b = st.spellbooks[k]; return b ? `<i class="got" style="background-image:url(./hud/${b}.png)" ${tipOf(bookTip(f, b))}></i>` : `<i ${tipOf('<h4>Empty Spellbook slot</h4><p>Earned by meeting one of this faction\'s requirements.</p>')}></i>`; }).join('')}</div>
       ${free ? `<div class="unl" ${tipOf(`<h4>Unlimited Battle</h4><p>${UNLIMITED}</p>${six ? '<p>With all six Spellbooks it can also win the game.</p>' : '<p>In a two-player game, either player\'s six Spellbooks unlock this for both.</p>'}`)}>${glyph('battle')}<b>Unlimited Battle</b></div>` : ''}
       ${notes.length ? `<div class="bNotes">${notes.join(' · ')}</div>` : ''}</div>`;
@@ -1076,6 +1079,20 @@ function privateSigns(f: FactionId) {
   if (room || humans().length === 1) show(); else d.querySelector('section button')!.addEventListener('click', show);
   window.addEventListener('blur', () => d.close(), { once: true });
 }
+/** Whose Elder Signs this screen may show right now: yours online, the only human's, or whoever's turn it is when a screen is passed round. */
+const signOwner = (): FactionId | null => { if (!s || s.phase === 'over') return null; if (room) return me ?? null; const h = humans(); if (h.length === 1) return h[0]; const p = activePrompt(s), f = p && 'faction' in p ? p.faction as FactionId : null; return f && !isBot(f) ? f : ui.handed ?? null; };
+const signsHtml = (f: FactionId) => { const v = s!.f[f].elderSigns, sum = v.reduce((a, b) => a + b, 0), d = s!.f[f].doom;
+  return v.length ? `<div class="mySigns">${v.map((n, i) => `<span style="--i:${i}">${glyph('sign')}<b>${n}</b></span>`).join('')}</div><p><b>${sum}</b> hidden Doom. With your ${d}, you really have <b>${d + sum}</b>.</p>` : '<p>You hold no Elder Signs yet.</p>'; };
+/** The quick look: hold E anywhere, or press and hold your own star. */
+const signPeek = document.createElement('div'); signPeek.id = 'signPeek'; signPeek.popover = 'manual'; document.body.append(signPeek);
+function peekSigns(on: boolean) {
+  const f = on ? signOwner() : null; if (!f) { if (signPeek.matches(':popover-open')) signPeek.hidePopover(); return; } if (signPeek.matches(':popover-open')) return;
+  tip.style.display = 'none'; rite.classList.remove('show'); signPeek.style.setProperty('--c', C(f)); signPeek.innerHTML = `<h4>${FACTIONS[f].name}: your Elder Signs</h4>${signsHtml(f)}`; signPeek.showPopover(); play('select', .4);
+}
+addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'e' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement) && s && !ui.menu) peekSigns(true); });
+addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'e') peekSigns(false); });
+addEventListener('pointerdown', (e) => { const f = (e.target as HTMLElement).closest?.<HTMLElement>('[data-signs]')?.dataset.signs; if (f && f === signOwner()) { e.preventDefault(); peekSigns(true); } });
+for (const x of ['pointerup', 'pointercancel', 'blur']) addEventListener(x, () => peekSigns(false));
 let fpTab = 'Overview';
 function inspect(f: FactionId) {
   const S = s!;
@@ -1269,7 +1286,12 @@ const iconFor = (t: string, f: FactionId, piece?: UnitType) => piece ? `<img cla
 /** Start choosing an Area for an order. */
 function takeAim(f: FactionId, o: Order) {
   const aim = o.aim!;
-  const go = (a: AreaId) => { if (o.look) { ui.sel = a; ui.err = ''; return render(); } chooseAction(f, aim.make(a), o.title, o.cost); }; // Battle and Capture open the Area first, so the odds are seen
+  const go = (a: AreaId) => {
+    const cmd = aim.make(a), foes = 'enemy' in cmd && cmd.type !== 'battle' ? s!.seats.filter((enemy) => enemy !== f && apply(s!, f, { ...cmd, enemy } as Command).ok) : [];
+    if (foes.length === 1) return chooseAction(f, { ...cmd, enemy: foes[0] } as Command, o.title, o.cost); // only one victim there: the click is the order
+    if (o.look) { ui.sel = a; ui.err = ''; ui.whom = foes.length > 1 ? cmd.type : ''; return render(); } // Battle opens the Area first, so the odds are seen
+    chooseAction(f, cmd, o.title, o.cost);
+  };
   if (aim.areas.length === 1) return go(aim.areas[0]);
   ui.aim = { title: o.title, say: aim.say, areas: aim.areas, go }; ui.err = ''; ui.moving = false; ui.picked.clear(); play('select', 0.6); render();
 }
@@ -1432,7 +1454,9 @@ function orders(p: Prompt | undefined): string {
   if (ui.aim) return aimBar();
   if (!acting(p)) return decisionOrders(p, f, err);
   if (ui.moving) return marchBar(f, err);
-  const { here, anywhere, off } = buildOrders(f);
+  const { here, anywhere, off } = buildOrders(f), whom = ui.sel && ui.whom ? here.filter((o) => o.cmd.type === ui.whom) : [];
+  if (whom.length > 1) return `<p class="ctx"><b>${esc(whom[0].title.split(/ on | [A-Z][a-z]+ [A-Z]|: /)[0])}</b> in ${AREAS[ui.sel!].name}: choose whose</p>${err}<div class="meds">${whom.map((o, i) => medallion(o, i + 1, f)).join('')}${choice('Cancel', () => { ui.whom = ''; ui.sel = null; render(); }, glyph('undo'))}</div>`;
+  ui.whom = '';
   if (!ui.sel && !tutor && p.kind === 'action') here.push(...boardOrders(f, off));
   let n = 1;
   const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? 'Action taken. <b>Undo</b> it if you changed your mind, or press <b>End Turn</b>.' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : tutor ? 'Click a Unit to move it, or an Area to see its Actions' : '<b>Choose an Action</b>, or click an Area or a Unit on the map';
@@ -1484,14 +1508,16 @@ function sendPained(units: string[], a: AreaId) {
 function choice(label: string, fn: () => void, icon = '', cls = '', tip = '') {
   return `<button class="med ${cls}" ${on(fn)} ${tipOf(tip)}><span class="sock">${icon || glyph('book')}</span><span class="lb">${label}</span></button>`;
 }
+/** Units nobody can tell apart are one choice: same kind, and not holding the Gate. */
+const alike = (us: Unit[]) => { const m = new Map<string, Unit[]>(); for (const u of us) { const k = s!.gates.some((g) => g.controller === u.id) ? u.id : u.type; m.set(k, [...m.get(k) ?? [], u]); } return [...m.values()]; };
 const captives = (p: Prompt & { kind: 'chooseCaptive' }) => unitsAt(p.area, p.faction).filter((u) => (p.reason === 'avatar' ? UNIT_DEFS[u.type].kind !== 'goo' : p.reason === 'captureMonster' ? UNIT_DEFS[u.type].kind === 'monster' : p.reason === 'capture' ? UNIT_DEFS[u.type].kind === 'cultist' : u.type === 'Acolyte'));
 function decisionOrders(p: Prompt, f: FactionId, err: string) {
   const S = s!;
   switch (p.kind) {
     case 'chooseCaptive': {
-      const us = captives(p);
+      const us = alike(captives(p)).map((q) => q[0]), many = (u: Unit) => alike(captives(p)).find((q) => q[0] === u)!.length;
       if (us.length === 1) { const only = us[0].id; queueMicrotask(() => send(f, { type: 'chooseCaptive', unit: only })); }
-      return `<p class="ctx">${decisionText(p)}</p>${err}<div class="ports pickRow">${us.map((u) => `<button class="port" ${on(() => send(f, { type: 'chooseCaptive', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${esc(name(u))}</span></button>`).join('')}</div>`;
+      return `<p class="ctx">${decisionText(p)}</p>${err}<div class="ports pickRow apart">${us.map((u) => `<button class="port" ${on(() => send(f, { type: 'chooseCaptive', unit: u.id }))} ${tipOf(unitTip(u))}><img src="${art(u)}" alt=""><span class="to">${esc(name(u))}${many(u) > 1 ? ` ×${many(u)}` : ''}</span></button>`).join('')}</div>`;
     }
     case 'ghrothPlace': {
       const owners = S.seats.filter((x) => Object.values(S.units).some((u) => u.faction === x && u.type === 'Acolyte' && u.loc === 'pool'));
@@ -1510,7 +1536,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 // ---------------------------------------------------------------- the Seal (End Turn), Pass, Undo (bottom-right)
 
 /** A choice with a single answer plays itself, so Undo must go back past it. */
-const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && captives(p).length === 1;
+const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && alike(captives(p)).length === 1;
 function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (!tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
@@ -1563,7 +1589,7 @@ function sealZone(p: Prompt | undefined): string {
       ? sealButton('<b>End<br>Turn</b>', nextName(f), () => finishTurn(f, { type: 'endTurn' }), C(f))
       : sealButton('<b>End<br>Turn</b>', 'take an Action first', null, C(f));
     side = (f === 'GC' && S.f.GC.spellbooks.includes('Devolve') && mapUnits('GC').some((u) => u.type === 'Acolyte') && Object.values(S.units).some((u) => u.faction === 'GC' && u.type === 'DeepOne' && u.loc === 'pool') ? B(medal('Devolve') + 'Devolve now', () => chooseAction('GC', { type: 'devolve', units: [] }, 'Devolve', 0), 'plaque sm') : '')
-      + (st.elderSigns.length ? B(`${glyph('sign')}Elder Signs (${st.elderSigns.length})`, () => privateSigns(f), 'plaque sm') : '')
+      + (st.elderSigns.length ? `<button class="plaque sm" ${on(() => privateSigns(f))} ${tipOf(!room && humans().length > 1 ? '<h4>Elder Signs</h4><p>Hold <b>E</b> for a quick look at yours. Click to reveal them to everyone.</p>' : `<h4>Your Elder Signs</h4>${signsHtml(f)}<p class="mini">Hold <b>E</b> to look from anywhere. Click to reveal them to everyone.</p>`)}>${glyph('sign')}Elder Signs (${st.elderSigns.length})</button>` : '')
       + anytime(room ? [f] : humans(), f)
       + oaths(room ? [f] : humans())
       + ((S.opts?.duel && !stranded(S, f)) || S.turnState.mainDone || st.hibernating ? '' : `<button class="plaque pass" ${hold(() => finishTurn(f, { type: 'pass' }), 800)} title="Hold to pass: your remaining Power drops to zero">Hold to pass<small>lose ${st.power} Power</small></button>`);
