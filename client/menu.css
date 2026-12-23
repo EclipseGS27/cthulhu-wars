@@ -182,26 +182,43 @@ body.same .pg { animation: none; } body.same .facGod { animation: none; }
 .rRow { display: grid; grid-template-columns: 40px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid #b89a5e2e; font-size: 17px; }
 .rRow > b { font: 400 30px/1 'IM Fell English SC', Georgia, serif; color: var(--c); text-align: center; }
 
-/* ---------- tutorial */
-#tutor { position: fixed; z-index: 60; left: 18px; top: 108px; width: 400px; zoom: var(--hud-scale, 1); }
-#tutor:not(:empty) { padding: 32px 38px 46px; color: #2b1d10; font: 18px/1.42 var(--f-body); border: 0; background: url(../hud/ui/vellum.webp) center/100% 100% no-repeat; filter: drop-shadow(0 12px 26px #000); }
-body.tutoring #z-reqs { display: none; }
-body.tutoring .decree.wide { translate: 80px -50%; }
+/* ---------- learn to play */
+.lessons { position: absolute; left: 60px; right: 60px; top: 180px; height: 610px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px; }
+.lesson { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; padding: 14px 18px 20px; text-align: center; border: 24px solid transparent; border-image: var(--frame) 64 / 24px stretch; background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; box-shadow: 0 16px 40px #000a; transition: transform var(--t-m) var(--e-out), filter var(--t-m); filter: brightness(.86) saturate(.9); }
+.lesson img { flex: 1; min-height: 0; width: 100%; object-fit: contain; object-position: bottom; filter: drop-shadow(0 10px 16px #000); }
+.lesson b { font: 400 31px/1.1 'IM Fell English SC', Georgia, serif; color: var(--bronze-hi); } .lesson p { margin: 0; min-height: 52px; font: 19px/1.35 var(--f-body); color: var(--ink); } .lesson small { font: 700 17px var(--f-label); color: #cbbf9f; }
+.lNo { position: absolute; left: 50%; top: -46px; width: 76px; height: 76px; margin-left: -38px; display: grid; place-items: center; font: 700 27px var(--f-num); color: #fff1c9; background: url(../hud/ui/socket.webp) center/contain no-repeat; z-index: 1; }
+.lesson:hover { transform: translateY(-8px); filter: none; } .lesson.done { filter: none; } .lesson.done .lNo { color: var(--ok); }
+.lesson.next { filter: drop-shadow(0 0 22px #6fd0b877); } .lesson.next small { color: var(--ok); font-size: 19px; }
+.learnBar { position: absolute; left: 60px; right: 60px; bottom: 34px; height: 170px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 40px; } .learnBar .wax { height: 70px; min-width: 300px; font-size: 21px; } .learnBar p { margin: 0; font: 19px/1.4 var(--f-body); text-align: right; } .learnBar a, .learnA { color: var(--bronze-hi); text-decoration: underline; text-underline-offset: 4px; }
+.lessonX { justify-self: start; display: flex; align-items: center; gap: 18px; text-align: left; filter: brightness(.85); transition: filter var(--t-m); } .lessonX:hover { filter: brightness(1.15); } .lessonX img { height: 150px; filter: drop-shadow(0 8px 12px #000); } .lessonX b { display: block; font: 400 27px 'IM Fell English SC', Georgia, serif; color: var(--bronze-hi); } .lessonX small { font: 17px var(--f-body); }
+
+/* ---------- inside a lesson: your Acolyte speaks, and the goal hangs below */
+#tutor { position: fixed; z-index: 60; left: 18px; top: 168px; width: 450px; zoom: var(--hud-scale, 1); }
+.tTalk { position: relative; padding-left: 62px; }
+.tFace { position: absolute; z-index: 1; left: 0; top: 6px; width: 112px; height: 112px; background: url(../hud/ui/ring.webp) center/contain no-repeat; filter: drop-shadow(0 6px 10px #000); } .tFace::before { content: ''; position: absolute; z-index: -1; inset: 12px; border-radius: 50%; background: url(../units/GC-Acolyte.webp) 50% 4%/190% no-repeat, radial-gradient(circle, #2f7d62, #0a1512); }
+.tPage { min-height: 128px; padding: 24px 34px 26px 68px; color: #2b1d10; background: url(../hud/ui/vellum.webp) center/100% 100% no-repeat; filter: drop-shadow(0 12px 22px #000); }
+.tLine { margin: 0; font: 21px/1.35 var(--f-body); } #tutor.turn .tTalk { animation: noteIn 340ms var(--e-out); }
+@keyframes noteIn { from { opacity: 0; transform: translateX(-26px) rotate(-1.2deg); } }
+.tMore { margin-top: 10px; padding-top: 10px; background: url(../hud/ui/divider.webp) center top/90% 10px no-repeat; font: 17px/1.4 var(--f-body); }
+.tBtns { display: flex; align-items: center; gap: 18px; margin-top: 12px; } .tBtns:empty { display: none; } #tutor .tBtns .wax { min-width: 150px; height: 48px; } .tAsk { font: 700 16px var(--f-label); color: #6d1c14; border-bottom: 1px solid currentColor; }
+.tDice { display: block; margin-top: 8px; font: 700 17px var(--f-label); white-space: nowrap; } .tDice i { display: inline-grid; place-items: center; width: 27px; height: 27px; margin-right: 3px; font: 700 17px var(--f-num); color: #2b1d10; background: #efe2c0; border-radius: 5px; box-shadow: inset 0 0 0 1.5px #6a4a2a, 0 1px 3px #0007; } .tDice i.k { background: #8e1f26; color: #fff; } .tDice i.p { background: #c9862b; }
+.tGoal { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 10px 0 0 40px; padding: 5px 12px; border: 18px solid transparent; border-image: var(--frame) 64 / 18px stretch; background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; filter: drop-shadow(0 8px 16px #000); }
+.tGoal b { font: 400 23px/1.15 'IM Fell English SC', Georgia, serif; color: #fff1c9; } .tGoal p { margin: 5px 0 0; font: 18px/1.35 var(--f-body); color: var(--ink); } .tGoal p b { font: 700 18px var(--f-body); } #tutor .tGoal .tHint { color: #ffb3a0; } .tGoal .plaque { flex: none; min-width: 96px; }
+.tWait { margin: 10px 0 0 74px; font: italic 18px var(--f-body); color: var(--ink); text-shadow: 0 1px 4px #000, 0 0 10px #000; }
+.tFoot { display: flex; align-items: center; gap: 18px; margin: 9px 0 0 60px; font: 700 15px var(--f-label); text-shadow: 0 1px 4px #000, 0 0 8px #000; } .tFoot button { color: #cbbf9f; border-bottom: 1px solid currentColor; } .tDots { display: flex; gap: 5px; } .tDots i { width: 13px; height: 13px; border-radius: 50%; background: #0a0d0e; box-shadow: 0 0 0 1.5px #b89a5e; } .tDots .f { background: var(--bronze-hi); } .tDots .n { box-shadow: 0 0 0 1.5px #fff1c9, 0 0 9px #f0d590; }
+#tutor .tGoal .kw, #tutor .tFin .kw { color: #ffd98a; }
+/* the end of a lesson */
+#tutor.fin { left: 50%; top: 50%; width: 900px; transform: translate(-50%, -54%); animation: pageIn 420ms var(--e-out) backwards; } body.over #tutor.fin { animation-delay: 5s; }
+.tFin { display: grid; grid-template-columns: 290px 1fr; gap: 24px; align-items: end; padding: 16px 30px 26px 14px; border: 30px solid transparent; border-image: var(--frame) 64 / 30px stretch; background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; box-shadow: 0 30px 90px #000; }
+.tFin img { width: 290px; height: 330px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 0 26px #2f7d62) drop-shadow(0 12px 18px #000); } .tFin small { font: 700 18px var(--f-label); color: var(--ok); } .tFin h2 { margin: 0 0 10px; font: 400 46px/1.05 'IM Fell English SC', Georgia, serif; color: #f3e2b4; } .tFin ul { margin: 0; padding: 0; list-style: none; } .tFin li { position: relative; padding: 4px 0 6px 34px; font: 20px/1.35 var(--f-body); } .tFin li::before { content: '✓'; position: absolute; left: 4px; top: 4px; font: 700 20px var(--f-label); color: var(--ok); } .tFin li b { color: var(--bronze-hi); } .tFin .tBtns { margin-top: 20px; } #tutor .tFin .wax { height: 60px; min-width: 270px; font-size: 19px; }
+/* the screen fills up as it is explained */
+body.tutoring :is(#z-boards, #z-cartL, #z-cartR, .phaseBox, .altarArt, .ritBox, .board .pips, .cart .pips, .bOrd, .bHead, .stats > :nth-child(2), .stats > :nth-child(4)) { transition: opacity 900ms, filter 900ms; }
+html[data-see]:not([data-see~=boards]) :is(#z-boards, #z-cartL, #z-cartR), html[data-see]:not([data-see~=turn]) :is(.phaseBox, .bOrd, .bHead), html[data-see]:not([data-see~=doom]) :is(.altarArt, .stats > :nth-child(2), .stats > :nth-child(4)), html[data-see]:not([data-see~=ritual]) .ritBox, html[data-see]:not([data-see~=books]) .cart .pips { opacity: 0 !important; pointer-events: none; }
+body.tutoring:not(.ttasks) #z-reqs { display: none; } body.tutoring.tclear:not(.over) #z-overlay { display: none; }
+body.tutoring .decree.wide { translate: -165px -50%; }
 /* let a title card finish before asking for a choice */
 body:has(#cine.show) .decree { visibility: hidden; }
-#tutor.turn { animation: noteIn 340ms var(--e-out); }
-@keyframes noteIn { from { opacity: 0; transform: translateX(-26px) rotate(-1.2deg); } }
-#tutor h2 { margin: 10px 0 6px; font: 400 32px/1.05 'IM Fell English SC', Georgia, serif; color: #4a1a12; }
-#tutor p { margin: 0 0 10px; } #tutor ul { margin: 0 0 10px; padding-left: 20px; }
-.tHead { display: flex; justify-content: space-between; padding: 0 26px; font: 700 15px var(--f-label); color: #5d4a33; }
-.tHead button { font: inherit; text-decoration: underline; text-underline-offset: 3px; }
-.tBar { height: 4px; margin-top: 5px; background: #2b1d1033; } .tBar i { display: block; height: 100%; background: #8e1f26; transition: width 400ms var(--e-out); }
-#tutor a { color: #6d1c14; font-weight: 700; }
-#tutor .tTodo { margin: 12px 0 0; padding: 9px 12px; background: #2b1d10; color: #ffe9b8; font-size: 19px; }
-#tutor .tTodo b { color: #fff; }
-#tutor .tHint { margin: 8px 0 0; color: #8e1f26; font-weight: 700; }
-#tutor .tNote { margin: 8px 0 0; font-size: 16px; }
-#tutor .plaque { margin: 10px 0 0 10px; filter: none; }
 #rings { position: fixed; inset: 0; z-index: 58; pointer-events: none; }
 #rings i { position: absolute; border-radius: 10px; box-shadow: 0 0 0 3px #ffd66b, 0 0 22px 5px #ffb92e99, inset 0 0 16px #ffb92e55; animation: ringPulse 1.3s ease-in-out infinite; }
 #rings i.dot { border-radius: 50%; }

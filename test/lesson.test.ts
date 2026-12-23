@@ -1,45 +1,58 @@
-// The High Priest lesson is scripted on the real rules: every step must stay reachable when the rules or the script change.
+// Every lesson is scripted on the real rules, so each step must stay reachable when the rules or the script change.
 import { expect, it } from 'vitest';
 import { activePrompt, apply, type Command } from '../src/engine/engine';
-import { Tutorial, type View } from '../client/tutorial';
+import { LESSONS, PRIEST_LESSON, Tutorial, type Course, type View } from '../client/tutorial';
 
-it('the High Priest lesson can be finished', () => {
-  let s = Tutorial.start('priests'); const t = new Tutorial(0, 'priests'), v = (): View => ({ s, sel: null, picked: new Set(), moves: [] });
-  const play = (f: 'GC' | 'CC', cmd: Command) => { const r = apply(s, f, cmd); if (!r.ok) throw new Error(`${f} ${cmd.type}: ${r.error}`); s = r.state; t.check(v()); };
-  const rival = () => { for (let i = 0; i < 9 && activePrompt(s)!.faction === 'CC' && !t.reading; i++) play('CC', Tutorial.rival(s, 'priests')); };
-  t.check(v()); t.next(); t.check(v());
-  const mine: Command[] = [
-    { type: 'recruit', area: 'SouthPacific', unit: 'HighPriest' },
-    { type: 'move', moves: [{ unit: 'GC-HighPriest-1', to: 'IndianOcean' }, { unit: 'GC-Acolyte-3', to: 'IndianOcean' }] },
-    { type: 'buildGate', area: 'IndianOcean' }, { type: 'oath' }, { type: 'summon', unit: 'Shoggoth', area: 'IndianOcean' }];
-  for (const cmd of mine) { expect(t.allows(v(), cmd)).toBe(true); play('GC', cmd); if (cmd.type !== 'oath' && activePrompt(s)!.faction === 'GC' && s.turnState.mainDone) play('GC', { type: 'endTurn' }); rival(); }
-  expect(t.last).toBe(true); expect(s.turn).toBe(1);
-});
-
-it('the main lesson can be finished', () => {
-  let s = Tutorial.start(); const t = new Tutorial(), v = (): View => ({ s, sel: null, picked: new Set(), moves: [] }), seen: string[] = [];
-  const play = (f: 'GC' | 'CC', cmd: Command) => { const r = apply(s, f, cmd); if (!r.ok) throw new Error(`${t.step.title}: ${f} ${cmd.type}: ${r.error}`); s = r.state; settle(); };
-  const settle = () => { for (let i = 0; i < 9; i++) { t.check(v()); if (t.why) seen.push(t.why[0]); if (!t.reading || t.last) return; t.next(); } };
-  settle();
-  const spare = () => Object.values(s.units).filter((u) => u.faction === 'GC' && u.type === 'Acolyte' && u.loc === 'SouthPacific' && !s.gates.some((g) => g.controller === u.id)).at(-1)!.id;
-  const answer = (): Command => {
-    const p = activePrompt(s)!, book = () => ({ type: 'chooseSpellbook', spellbook: (['Dreams', 'Absorb', 'Regenerate', 'YhaNthlei', 'Devolve', 'Submerge'] as const).find((b) => !s.f.GC.spellbooks.includes(b))! }) as Command;
-    if (p.kind === 'chooseSpellbook') return book();
-    if (p.kind === 'ritual') return { type: 'ritual', perform: s.turn === 3 };
-    if (p.kind === 'assign') return { type: 'assign', results: { [spare()]: ['pain'] } };
-    if (p.kind === 'retreat') { return { type: 'retreat', dest: { [spare()]: 'SouthAmerica' } } as Command; }
-    if (p.kind !== 'action') return s.battle!.preUsed.GC?.includes('devour') ? { type: 'preDone' } : { type: 'devour' };
-    if (s.turnState.mainDone) return { type: 'endTurn' };
-    return ({
-      'March a Cultist': { type: 'move', moves: [{ unit: spare(), to: 'IndianOcean' }] }, 'Build a Gate': { type: 'buildGate', area: 'IndianOcean' }, 'Summon a guard': { type: 'summon', unit: 'Starspawn', area: 'SouthPacific' },
-      'Capture the intruder': { type: 'capture', enemy: 'CC', area: 'SouthPacific' }, 'Awaken Cthulhu': { type: 'awaken', unit: 'Cthulhu', area: 'SouthPacific' }, 'They dare to attack': { type: 'battle', enemy: 'CC', area: 'SouthPacific' },
-      'One march, two Areas': { type: 'move', moves: [{ unit: spare(), to: 'NorthPacific' }, { unit: 'GC-Starspawn-1', to: 'IndianOcean' }] }, 'The third Gate': { type: 'buildGate', area: 'NorthPacific' },
-    } as Record<string, Command>)[t.step.title];
-  };
-  for (let i = 0; i < 90 && !t.last; i++) {
+function run(course: Course, moves: (s: View['s']) => Command[]) {
+  let s = Tutorial.start(course); const t = new Tutorial(course), v = (): View => ({ s, sel: null, picked: new Set(), moves: [] }), said: string[] = [];
+  const settle = () => { for (let i = 0; i < 9; i++) { t.check(v()); const c = t.card(v()); if (c?.say) said.push(c.say); if (t.over || !c?.next) return; t.next(); } };
+  const play = (f: 'GC' | 'CC', cmd: Command) => { const r = apply(s, f, cmd); if (!r.ok) throw new Error(`${course} ${t.index}: ${f} ${cmd.type}: ${r.error}`); s = r.state; settle(); };
+  settle(); const queue = moves(s);
+  for (let i = 0; i < 80 && !t.over && s.phase !== 'over'; i++) {
     const p = activePrompt(s)!;
-    if (p.faction === 'CC') { const c = Tutorial.rival(s); t.note(s, c); play('CC', c); continue; }
-    const cmd = answer(); expect([t.step.title, t.allows(v(), cmd)]).toEqual([t.step.title, true]); play('GC', cmd);
+    if (p.faction === 'CC' && !t.reading) { const c = Tutorial.rival(s, course); t.note(s, c); play('CC', c); continue; }
+    const cmd: Command = p.faction === 'GC' && s.turnState.mainDone && p.kind === 'action' ? { type: 'endTurn' } : queue.shift()!;
+    expect([course, t.index, !!t.card(v())?.goal]).toEqual([course, t.index, true]); // there is always something on the panel to do
+    expect([course, t.index, cmd?.type, t.allows(v(), cmd)]).toEqual([course, t.index, cmd?.type, true]); play('GC', cmd);
   }
-  expect(t.last).toBe(true); expect(s.f.GC.spellbooks.length).toBe(5); expect(new Set(seen).size).toBe(7);
+  t.check(v()); expect([course, t.over, queue.length]).toEqual([course, true, 0]);
+  return { s, said };
+}
+const spare = (s: View['s']) => Object.values(s.units).filter((u) => u.faction === 'GC' && u.type === 'Acolyte' && u.loc === 'SouthPacific' && !s.gates.some((g) => g.controller === u.id)).at(-1)!.id;
+const book = (spellbook: string) => ({ type: 'chooseSpellbook', spellbook }) as Command;
+
+it('The First Gate', () => {
+  const { s, said } = run('gate', (s) => [{ type: 'move', moves: [{ unit: spare(s), to: 'IndianOcean' }] }, { type: 'buildGate', area: 'IndianOcean' }, { type: 'summon', unit: 'Starspawn', area: 'SouthPacific' }, { type: 'capture', enemy: 'CC', area: 'SouthPacific' }]);
+  expect(s.turn).toBe(2); expect(s.f.GC.power).toBe(11); expect(said.join()).toContain('your</b> waters');
+});
+it('The Sleeper Wakes', () => {
+  const { s } = run('awaken', () => [book('Submerge'), { type: 'awaken', unit: 'Cthulhu', area: 'SouthPacific' }, book('Devolve')]);
+  expect(s.f.GC.awakened.Cthulhu).toBe(true);
+});
+it('Blood in the Water', () => {
+  const { s } = run('battle', (s) => [{ type: 'battle', enemy: 'CC', area: 'SouthPacific' }, { type: 'devour' }, { type: 'assign', results: { [spare(s)]: ['pain'] } }, { type: 'retreat', dest: { [spare(s)]: 'SouthAmerica' } } as Command, book('Devolve'), book('Submerge')]);
+  expect(s.f.GC.spellbooks).toHaveLength(4);
+});
+it('Annihilation, and refuses a march that leaves too little for the Gate', () => {
+  const { s } = run('ritual', (s) => [{ type: 'ritual', perform: true }, { type: 'move', moves: [{ unit: spare(s), to: 'NorthPacific' }, { unit: 'GC-Starspawn-1', to: 'IndianOcean' }] }, { type: 'buildGate', area: 'NorthPacific' }, book('Devolve')]);
+  expect(s.f.GC.spellbooks).toHaveLength(5);
+  let g = Tutorial.start('ritual'); const t = new Tutorial('ritual'), v = () => ({ s: g, sel: null, picked: new Set<string>(), moves: [] }), go = (f: 'GC' | 'CC', c: Command) => { const r = apply(g, f, c); if (!r.ok) throw new Error(r.error); g = r.state; t.check(v()); };
+  t.check(v()); t.next(); t.check(v()); go('GC', { type: 'ritual', perform: true }); while (activePrompt(g)!.faction === 'CC') go('CC', Tutorial.rival(g, 'ritual'));
+  const ids = Object.values(g.units).filter((u) => u.faction === 'GC' && u.loc === 'SouthPacific' && !g.gates.some((x) => x.controller === u.id)).slice(0, 3);
+  expect(t.allows(v(), { type: 'move', moves: ids.map((u) => ({ unit: u.id, to: 'NorthPacific' })) })).toContain('Keep 3 Power');
+});
+it('The Last Night is lost without the Gate and won with it', () => {
+  const { s } = run('end', () => [{ type: 'capture', enemy: 'CC', area: 'SouthAtlantic' }, { type: 'controlGate', area: 'SouthAtlantic' }, { type: 'recruit', area: 'SouthPacific' }, { type: 'ritual', perform: true }, book('Submerge')]);
+  expect(s.winners).toEqual(['GC']);
+  let t = Tutorial.start('end'); // the same night, but the Power is wasted
+  const go = (f: 'GC' | 'CC', c: Command) => { const r = apply(t, f, c); if (!r.ok) throw new Error(r.error); t = r.state; };
+  go('GC', { type: 'pass' }); for (let i = 0; i < 9 && t.phase !== 'over'; i++) { const p = activePrompt(t)!; if (t.turn === 8 && t.phase === 'action') break; go(p.faction as 'GC', p.kind === 'ritual' ? { type: 'ritual', perform: p.faction === 'GC' } : p.kind === 'chooseSpellbook' ? book('Submerge') : Tutorial.rival(t, 'end')); }
+  expect(t.f.CC.doom).toBeGreaterThan(t.f.GC.doom - 1);
+});
+it('The High Priest', () => {
+  run('priests', () => [{ type: 'recruit', area: 'SouthPacific', unit: 'HighPriest' }, { type: 'move', moves: [{ unit: 'GC-HighPriest-1', to: 'IndianOcean' }, { unit: 'GC-Acolyte-3', to: 'IndianOcean' }] }, { type: 'buildGate', area: 'IndianOcean' }, { type: 'oath' }, { type: 'summon', unit: 'Shoggoth', area: 'IndianOcean' }]);
+});
+it('speaks briefly', () => {
+  const words = (x: string) => x.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length;
+  for (const l of [...LESSONS, PRIEST_LESSON]) for (const st of l.steps) expect([st.say, words(st.say) <= 36]).toEqual([st.say, true]);
 });
