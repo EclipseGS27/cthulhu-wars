@@ -7,7 +7,7 @@
   --bronze: #b89a5e; --bronze-hi: #f0d590; --ink: #e8dcc0; --dim: #a89c80; --danger: #e0614f; --ok: #6fd08c; --plan: #c9aa6e;
   --e-out: cubic-bezier(.2,.8,.2,1); --e-inout: cubic-bezier(.65,0,.35,1); --e-back: cubic-bezier(.34,1.56,.64,1);
   --t-micro: 90ms; --t-s: 160ms; --t-m: 280ms; --t-l: 450ms;
-  --frame: url(../hud/ui/frame.webp);
+  --frame: url(../hud/ui/rail.webp); --frame-solid: url(../hud/ui/frame.webp);
 }
 * { box-sizing: border-box; font-synthesis: none; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #050607; color: var(--ink); font: 15px/1.45 var(--f-body); -webkit-font-smoothing: antialiased; }
@@ -83,7 +83,7 @@ body.handoff #labels, body.paused #labels, body.over #labels { opacity: .2; }
 .cart .tags { position: absolute; right: 4px; bottom: -14px; font: 500 11px var(--f-label); color: var(--dim); text-shadow: 0 1px 2px #000; }
 .cart .reqdrop { position: absolute; left: 20px; top: calc(100% + 12px); width: 320px; padding: 12px 14px; text-align: left; visibility: hidden; opacity: 0; transform: translateY(-4px);
   transition: opacity var(--t-s) var(--e-out) 0s, transform var(--t-s) var(--e-out) 0s, visibility 0s linear var(--t-s);
-  border: 16px solid transparent; border-image: var(--frame) 64 fill / 16px stretch; font: 14px/1.4 var(--f-body); color: var(--ink); box-shadow: 0 10px 30px #000b; }
+  border: 16px solid transparent; border-image: var(--frame-solid) 64 fill / 16px stretch; font: 14px/1.4 var(--f-body); color: var(--ink); box-shadow: 0 10px 30px #000b; }
 #z-cartR .cart:last-child .reqdrop { left: auto; right: 0; }
 #hud:has(.cart:hover) #z-drawer { visibility: hidden; }
 .cart:hover .reqdrop { visibility: visible; opacity: 1; transform: none; transition-delay: 150ms, 150ms, 0s; }
@@ -115,7 +115,7 @@ body.doomPhase #z-altar { transform: scale(1.25); }
 
 /* Log drawer */
 #z-drawer { right: 0; top: 96px; bottom: 300px; }
-.chron { width: 420px; height: 100%; display: flex; flex-direction: column; border: 18px solid transparent; border-image: var(--frame) 64 fill / 18px stretch; animation: slideIn var(--t-m) var(--e-out); box-shadow: -10px 0 30px #000a; }
+.chron { width: 420px; height: 100%; display: flex; flex-direction: column; border: 18px solid transparent; border-image: var(--frame-solid) 64 fill / 18px stretch; animation: slideIn var(--t-m) var(--e-out); box-shadow: -10px 0 30px #000a; }
 @keyframes slideIn { from { transform: translateX(60px); opacity: 0; } }
 .chron header { display: flex; justify-content: space-between; font: 700 16px var(--f-title); color: var(--bronze-hi); padding-bottom: 6px; background: url(../hud/ui/divider.webp) center bottom/90% 12px no-repeat; }
 .chron .x { font-size: 20px; color: var(--dim); }
@@ -124,7 +124,7 @@ body.doomPhase #z-altar { transform: scale(1.25); }
 .chron .lines div:first-child { color: var(--ink); }
 
 /* ---------- Command Folio (bottom-left) */
-#z-folio { left: 16px; bottom: 16px; width: 600px; height: 252px; border: 18px solid transparent; border-image: var(--frame) 64 / 18px stretch; background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; padding: 2px 10px 6px; box-shadow: 0 10px 40px #000c; overflow: hidden; display: flex; flex-direction: column; transition: opacity var(--t-m), transform var(--t-m) var(--e-out); }
+#z-folio { left: 16px; bottom: 16px; width: 600px; height: 252px; border: 18px solid transparent; border-image: var(--frame) 64 / 18px stretch; background: url(../hud/ui/leather.webp) center/cover; background-clip: border-box; background-origin: border-box; padding: 2px 10px 6px; box-shadow: 0 10px 40px #000c; overflow: hidden; display: flex; flex-direction: column; transition: opacity var(--t-m), transform var(--t-m) var(--e-out); }
 .fh { display: flex; align-items: center; gap: 10px; height: 46px; flex: none; }
 .fh .fseal { width: 40px; height: 40px; padding: 6px; border-radius: 50%; background: radial-gradient(circle, #0b0f11 56%, transparent 58%), url(../hud/ui/ring.webp) center/contain no-repeat; box-shadow: 0 0 0 2px var(--p); }
 .fh .fn { font: 24px var(--f-title); color: var(--c); text-shadow: 0 2px 4px #000; }
@@ -157,9 +157,6 @@ button.tiny { font: 600 11px var(--f-label); color: var(--bronze); text-decorati
 .rh .rn { font: 20px var(--f-title); color: var(--ink); }
 .rh .rk { font: 13px var(--f-body); color: var(--dim); }
 .here { flex: 1; min-height: 0; display: flex; gap: 14px; } .here .roster { flex: 1; min-width: 0; }
-.facts { width: 156px; flex: none; align-self: stretch; padding: 4px 12px; border: 1px solid #b89a5e55; background: #0a0d0ccc; box-shadow: inset 0 0 12px #000; overflow: hidden; }
-.facts div { display: flex; justify-content: space-between; align-items: baseline; padding: 5px 0; border-bottom: 1px solid #ffffff12; font: 600 13px var(--f-label); color: var(--c, var(--dim)); } .facts div:last-child { border: 0; }
-.facts b { font: 700 18px var(--f-num); color: var(--ink); }
 .roster { overflow: auto; display: flex; flex-direction: column; gap: 4px; }
 .rg { display: flex; align-items: center; gap: 8px; }
 .rgn { font: 700 12px var(--f-label); color: var(--c); width: 92px; flex: none; }
@@ -382,7 +379,7 @@ body.rolling #hud .zone { opacity: 0; }
 .tallies b { font: 700 40px/1 var(--f-num); color: var(--ink); }
 .tallies img.medal { width: 30px; height: 30px; }
 @keyframes slamIn { from { opacity: 0; transform: scale(1.8); } }
-.replayTray { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); width: min(860px, 95vw); z-index: 75; padding: 6px 14px 16px; border: 18px solid transparent; border-image: var(--frame) 64 fill / 18px stretch; cursor: pointer; }
+.replayTray { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); width: min(860px, 95vw); z-index: 75; padding: 6px 14px 16px; border: 18px solid transparent; border-image: var(--frame-solid) 64 fill / 18px stretch; cursor: pointer; }
 
 /* results */
 .results { position: absolute; inset: 80px 120px; display: flex; align-items: center; gap: 40px; animation: decreeIn var(--t-l) var(--e-out); }
@@ -405,8 +402,7 @@ dialog.reveal {
   --size: 66px; outline: none; color: var(--ink); text-align: center;
   border: 20px solid transparent; border-image: var(--frame) 64 / 20px stretch;
   background: linear-gradient(#0a1010aa, #050808ad), url(../hud/ui/leather.webp) center/cover;
-  padding: 16px 30px; font: 18px var(--f-body); box-shadow: 0 10px 48px #000b;
-}
+  padding: 16px 30px; font: 18px var(--f-body); box-shadow: 0 10px 48px #000b; background-origin: border-box; background-clip: border-box; }
 .reveal::backdrop { background: #02050966; }
 .reveal h3 { color: var(--bronze-hi); margin: 6px 0 22px; }
 .reveal p { margin-bottom: 4px; }
@@ -439,7 +435,7 @@ dialog.reveal .trayIn { width: min(760px, 76vw); text-align: center; background:
 #rite .why { color: #a3242b; font-weight: 700; }
 #rite .odds { display: flex; gap: 14px; border-top: 1px solid #8a6a3c55; padding-top: 6px; font: 13px var(--f-num); color: #4b3a26; }
 #rite .odds .big { font: 700 32px/1 var(--f-num); color: #2b1d10; }
-#tip { position: fixed; z-index: 65; display: none; pointer-events: none; max-width: 280px; padding: 10px 12px; font: 14px var(--f-body); border: 12px solid transparent; border-image: var(--frame) 64 fill / 12px stretch; box-shadow: 0 8px 20px #000a; }
+#tip { position: fixed; z-index: 65; display: none; pointer-events: none; max-width: 280px; padding: 10px 12px; font: 14px var(--f-body); border: 12px solid transparent; border-image: var(--frame-solid) 64 fill / 12px stretch; box-shadow: 0 8px 20px #000a; }
 #tip b { font: 17px var(--f-title); color: var(--bronze-hi); }
 
 /* ---------- turn change: a strip of the god's portrait cuts across the table */
@@ -473,14 +469,21 @@ dialog.reveal .trayIn { width: min(760px, 76vw); text-align: center; background:
 body.handoff #hud .zone:not(#z-overlay) { opacity: .25; transition: opacity var(--t-m); }
 
 /* ---------- title card (fx.ts) */
-#cine { position: fixed; inset: 0; pointer-events: none; z-index: 45; display: grid; place-items: center; opacity: 0; transition: opacity 400ms; }
-#cine.show { opacity: 1; }
-#cine .veil { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--c) 18%, transparent), transparent 60%); }
-#cine .words { position: relative; text-align: center; }
-#cine h1 { font: 64px/1 var(--f-title); color: color-mix(in srgb, var(--c) 45%, white); margin: 0; text-shadow: 0 0 30px color-mix(in srgb, var(--c) 60%, transparent), 0 4px 10px #000; }
-#cine.big h1 { font-size: 96px; }
-#cine p { font: 600 18px var(--f-label); letter-spacing: .12em; color: var(--ink); text-shadow: 0 2px 6px #000; }
-#cine.show h1 { animation: spacing 700ms var(--e-out); }
+#cine { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity 320ms; } #cine.show { opacity: 1; }
+.notice .words, .herald .words { position: relative; } .notice small, .herald small { display: block; font: 600 18px/1.2 var(--f-label); color: var(--c); } .notice h1, .herald h1 { margin: 2px 0 0; font: 400 44px/1.02 'IM Fell English SC', Georgia, serif; color: #fff1cf; text-shadow: 0 3px 6px #000; white-space: nowrap; } .notice p, .herald p { margin: 5px 0 0; font: 20px/1.35 var(--f-body); color: #d9ccaa; }
+/* everyday news: a framed plate that unfolds under the Doom track */
+.notice { display: flex; align-items: center; gap: 20px; width: max-content; min-width: 430px; max-width: 900px; padding: 4px 34px 8px 16px; zoom: var(--hud-scale, 1); border: 24px solid transparent; border-image: url(../hud/ui/rail.webp) 62 / 30px stretch; background: radial-gradient(ellipse 62% 78% at 50% 50%, #0000 40%, #030505d0), linear-gradient(#060909e0, #060909e0), url(../hud/ui/leather.webp) center/cover; background-origin: border-box; background-clip: border-box; background-origin: border-box; filter: drop-shadow(0 10px 26px #000d); }
+.notice.plain { justify-content: center; text-align: center; padding: 4px 34px 10px; } #cine .notice { position: absolute; left: 50%; top: 208px; translate: -50% 0; }
+.notice .ico { position: relative; flex: none; display: grid; place-items: center; width: 108px; height: 108px; background: url(../hud/ui/ring.webp) center/contain no-repeat; } .notice .ico::before { content: ''; position: absolute; inset: 17%; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--c) 42%, #0a0f0f), #060909 78%); } .notice .ico img { position: relative; width: 60px; height: 60px; object-fit: contain; filter: brightness(1.25) drop-shadow(0 0 7px color-mix(in srgb, var(--c) 70%, #0000)); }
+.pipRow { display: flex; gap: 7px; margin-top: 9px; } .pipRow i { position: relative; width: 25px; height: 25px; background: url(../hud/ui/socket.webp) center/contain no-repeat; filter: grayscale(1) brightness(.55); } .pipRow .f { filter: none; } .pipRow .f::after { content: ''; position: absolute; inset: 25%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff, var(--c) 55%); box-shadow: 0 0 9px var(--c); }
+#cine.show .notice { animation: plateIn 420ms var(--e-out); } #cine.show .notice .ico { animation: icoIn 520ms 130ms var(--e-back) backwards; } #cine.show .notice .words { animation: wordsIn 380ms 200ms var(--e-out) backwards; } #cine.show .pipRow .new { animation: icoIn 420ms 620ms var(--e-back) backwards; }
+@keyframes plateIn { from { clip-path: inset(-30px 50%); transform: translateY(-14px); } to { clip-path: inset(-30px -30px); } } @keyframes icoIn { from { transform: scale(1.7); opacity: 0; } } @keyframes wordsIn { from { transform: translateX(-22px); opacity: 0; } }
+/* a god, or a turning point: a band across the table */
+.herald { position: absolute; left: 0; right: 0; top: 46%; height: 250px; translate: 0 -50%; display: flex; align-items: center; justify-content: center; gap: 10px; zoom: var(--hud-scale, 1); background: linear-gradient(90deg, #0000, #040707e8 20%, #040707f2 50%, #040707e8 80%, #0000), linear-gradient(90deg, #0000 8%, color-mix(in srgb, var(--c) 34%, #0000) 38%, #0000 72%); }
+.herald::before, .herald::after { content: ''; position: absolute; left: 50%; width: 1240px; max-width: 96%; height: 26px; translate: -50% 0; background: url(../hud/ui/divider.webp) center/100% 100% no-repeat; } .herald::before { top: -13px; } .herald::after { bottom: -13px; }
+.herald small { font-size: 24px; } .herald h1 { font-size: 92px; color: color-mix(in srgb, var(--c) 32%, #fff6dd); } .herald p { font-size: 25px; } .herald .pipRow i { width: 34px; height: 34px; } .herald.plain { text-align: center; } .herald.plain .words { display: grid; justify-items: center; }
+.herald .god { flex: none; width: 400px; height: 330px; margin: -60px 0 -20px; padding: 30px 30px 0; object-fit: cover; object-position: 50% 6%; filter: brightness(1.3) drop-shadow(0 0 14px color-mix(in srgb, var(--c) 60%, #0000)); -webkit-mask: linear-gradient(#0000, #000 14%, #000 62%, #0000 94%), linear-gradient(90deg, #0000, #000 18%, #000 82%, #0000); -webkit-mask-composite: source-in; mask: linear-gradient(#0000, #000 14%, #000 62%, #0000 94%), linear-gradient(90deg, #0000, #000 18%, #000 82%, #0000); mask-composite: intersect; }
+#cine.show .herald { animation: bandIn 380ms var(--e-out); } #cine.show .herald .god { animation: bandGod 2800ms var(--e-out); } #cine.show .herald .words { animation: wordsIn 520ms 140ms var(--e-out) backwards; } @keyframes bandIn { from { clip-path: inset(50% 0); } to { clip-path: inset(-80px 0); } } @keyframes bandGod { from { transform: translateX(-90px) scale(1.06); opacity: 0; } 20% { opacity: 1; } }
 
 /* ---------- juice */
 .slam { display: inline-block; animation: slam 180ms var(--e-back); }
@@ -502,11 +505,12 @@ body.handoff #hud .zone:not(#z-overlay) { opacity: .25; transition: opacity var(
 .option b { font: 700 17px var(--f-label); letter-spacing: .04em; } .option small { font: 14px var(--f-body); color: var(--dim); }
 
 /* ---------- folio dialogs: faction sheet, confirmations, Codex */
-dialog.folio { padding: 0; color: var(--ink); background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; border: 26px solid transparent; border-image: var(--frame) 64 / 26px stretch; box-shadow: 0 20px 100px #000; width: 860px; max-height: 88vh; font: 15px/1.45 var(--f-body); }
+dialog.folio { padding: 0; color: var(--ink); background: url(../hud/ui/leather.webp) center/cover; background-clip: border-box; background-origin: border-box; border: 26px solid transparent; border-image: var(--frame) 64 / 26px stretch; box-shadow: 0 20px 100px #000; width: 860px; max-height: 88vh; font: 15px/1.45 var(--f-body); }
 dialog.folio::backdrop { background: #000b; backdrop-filter: blur(3px); }
 dialog.folio[open] { animation: decreeIn var(--t-m) var(--e-out); }
-.folio > header { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 6px 18px; font: 700 14px var(--f-label); letter-spacing: .12em; color: var(--bronze-hi); background: #0a0c0cf0; border-bottom: 1px solid #b89a5e44; }
-.folio > header button { font: 700 13px var(--f-label); color: var(--dim); letter-spacing: .08em; }
+.folio > header { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; padding: 8px 26px 12px; font: 400 25px/1 'IM Fell English SC', Georgia, serif; color: var(--bronze-hi); background: url(../hud/ui/divider.webp) center bottom/92% 11px no-repeat; }
+.folio > header::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(#080b0bf5 78%, #080b0b00); -webkit-mask: linear-gradient(90deg, #0000, #000 40px calc(100% - 40px), #0000); mask: linear-gradient(90deg, #0000, #000 40px calc(100% - 40px), #0000); } dialog.sheet > header::before { content: none; }
+.folio > header button { padding: 5px 14px 6px; font: 700 17px var(--f-label); color: #d9ccaa; } .folio > header button:hover { color: #fff3cf; }
 .folio section { padding: 14px 24px; }
 .folio h2 { font: 32px var(--f-title); color: var(--c); margin: 0 0 6px; }
 .folio h3 { font: 20px var(--f-title); color: var(--bronze-hi); margin: 16px 0 6px; display: flex; align-items: center; gap: 6px; }
@@ -660,7 +664,7 @@ body.battle #z-reqs, body.over #z-reqs, body.handoff #z-reqs { display: none; }
 .waitSeal .ws { position: relative; width: 132px; height: 132px; padding: 36px; background: url(../hud/ui/ring.webp) center/contain no-repeat; } .waitSeal .ws .seal { width: 100%; height: 100%; animation: thinking 2.6s ease-in-out infinite; } @keyframes thinking { 50% { opacity: .45; filter: drop-shadow(0 0 12px var(--c)); } }
 .waitSeal small { display: block; font: 600 16px var(--f-label); color: #e6d9b8; } .waitSeal b { display: block; font: 30px/1.1 var(--f-title); color: #fff1c9; white-space: nowrap; } .waitSeal em { font: 600 17px var(--f-label); color: var(--c); }
 .medal-btn { position: relative; } .medal-btn.news { filter: drop-shadow(0 0 9px var(--bronze-hi)); } .badge { position: absolute; right: -5px; top: -5px; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 11px; background: #8e1f26; color: #fff; font: 700 14px/21px var(--f-num); text-align: center; }
-body.side #botFeed { right: 336px; } .tableP { width: 420px; background: url(../hud/ui/leather.webp) center/cover; background-clip: padding-box; border-image: var(--frame) 64 / 18px stretch; } .tpSeats { display: grid; gap: 4px; padding: 8px 0 12px; background: url(../hud/ui/divider.webp) center bottom/90% 12px no-repeat; } .tpSeats > div { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; min-height: 46px; } .tpSeats .seal { width: 36px; height: 36px; } .tpSeats b { display: block; font: 700 18px/1.15 var(--f-label); color: var(--c); } .tpSeats small { font: 15px var(--f-label); color: #cbbf9f; } .tpSeats .plaque { min-width: 0; }
+body.side #botFeed { right: 336px; } .tableP { width: 420px; background: url(../hud/ui/leather.webp) center/cover; background-clip: border-box; background-origin: border-box; border-image: var(--frame) 64 / 18px stretch; } .tpSeats { display: grid; gap: 4px; padding: 8px 0 12px; background: url(../hud/ui/divider.webp) center bottom/90% 12px no-repeat; } .tpSeats > div { display: grid; grid-template-columns: 38px 1fr auto; gap: 10px; align-items: center; min-height: 46px; } .tpSeats .seal { width: 36px; height: 36px; } .tpSeats b { display: block; font: 700 18px/1.15 var(--f-label); color: var(--c); } .tpSeats small { font: 15px var(--f-label); color: #cbbf9f; } .tpSeats .plaque { min-width: 0; }
 .tableP .talk { flex: 1; padding-top: 8px; } .chron.tableP .talk .lines { font-size: 17px; } .chron .lines p { border: 0; }
 #hud#hud:has(.tableP) #z-boards { visibility: visible; } #hud:has(.sysR button:nth-child(4)) .bHead { right: 200px; } .side #hud:has(.tableP) #z-drawer, .side #z-drawer:has(.tableP) { right: 318px; }
 .results .who { display: block; font: 600 16px var(--f-label); color: var(--ink); } .after { display: flex; align-items: center; justify-content: center; gap: 26px; }
@@ -671,7 +675,7 @@ body.summoning #hud, body.summoning #aid, body.summoning #labels, body.summoning
 body.summoning #hud *, body.summoning #aid * { pointer-events: none !important; }
 #skipRite { position: fixed; right: 28px; bottom: 22px; z-index: 46; font: 600 15px var(--f-label); letter-spacing: .08em; color: var(--ink); opacity: 0; text-shadow: 0 2px 4px #000; pointer-events: none; transition: opacity 500ms; }
 body.summoning #skipRite { opacity: .55; }
-body.summoning #cine { place-items: end center; padding-bottom: 7vh; }
+body.summoning #cine .herald, #cine.doom .herald { top: auto; bottom: 7vh; translate: none; }
 
 /* ---------- seven factions: title row, Ice Age, Dread Curse, promotions */
 .rl.frozen .an { color: #c4ecf7; }
@@ -862,7 +866,7 @@ body.phasing #tutor, body.phasing #z-folio { visibility: hidden; } .side #tutor:
 .sealBtn.lit { filter: drop-shadow(0 8px 12px #000); animation: none; } .sealBtn.lit::before { content: ''; position: absolute; z-index: -1; inset: -34px; border-radius: 50%; background: radial-gradient(circle closest-side, #0000 71%, var(--c) 73%, color-mix(in srgb, var(--c) 40%, #0000) 84%, #0000 100%); animation: sealGlow 1.6s ease-in-out infinite; pointer-events: none; } .sealBtn.lit { isolation: isolate; } @keyframes sealGlow { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
 
 /* ================================================================ trimmed: thinner metal, nothing under a border, calmer corners */
-.zone#z-console { height: 264px; border-width: 24px; border-image-width: 24px; background: linear-gradient(90deg, #0000 21%, #0007 22%, #0007 39.5%, #0000 40.5%) padding-box, linear-gradient(#060909a8, #060909e6) padding-box, url(../hud/ui/leather.webp) center/cover padding-box; } #z-console .crest { top: -52px; width: 480px; height: 60px; margin-left: -240px; }
+.zone#z-console { height: 264px; border-width: 24px; border-image-width: 24px; background: linear-gradient(90deg, #0000 21%, #0007 22%, #0007 39.5%, #0000 40.5%) border-box, linear-gradient(#060909a8, #060909e6) border-box, url(../hud/ui/leather.webp) center/cover border-box; } #z-console .crest { top: -52px; width: 480px; height: 60px; margin-left: -240px; }
 .cart.board { border-width: 15px; border-image-width: 15px; padding: 2px 6px 4px 82px; min-height: 124px; width: 300px; } #z-boards { width: 300px; } .board .bTop { height: 26px; }
 .board .cseal { left: 0; top: 8px; width: 74px; height: 74px; padding: 15px; } .board .cseal::after { filter: none; } .board .cseal > .seal { position: static; width: 100%; height: 100%; padding: 0; background: none; box-shadow: none; } .board .cseal { background: radial-gradient(circle, #0a0d0e 60%, #0000 62%); } .board .unl { margin: 6px 0 0 -78px; } .cart.board.on::after { bottom: -13px; }
 .reqBody { border-width: 16px; border-image-width: 16px; width: 290px; padding: 4px 8px 6px; }
@@ -912,7 +916,7 @@ body.rolling .ws .pool:not(:has(.well:nth-child(9))) { --size: 40px; gap: 9px; p
 /* an empty Gate asks to be taken */
 .plate.take { height: 50px; padding: 0 30px 3px 22px; font: 700 18px var(--f-label); color: #2b1a0b; text-shadow: none; pointer-events: auto; cursor: pointer; background: url(../hud/ui/plaque.webp) center/100% 100% no-repeat; border: 0; box-shadow: none; animation: takeMe 1.3s ease-in-out infinite; } .plate.take img.g { width: 28px; height: 28px; filter: drop-shadow(0 1px 1px #0009); } .plate.take:hover { filter: brightness(1.2); }
 @keyframes takeMe { 0%, 100% { filter: drop-shadow(0 0 5px #6fd0b8); } 50% { filter: drop-shadow(0 0 17px #6fd0b8) brightness(1.12); } }
-.claim { position: absolute; right: 0; bottom: 246px; display: flex; align-items: center; gap: 14px; min-width: 330px; padding: 4px 22px 6px 12px; text-align: left; color: #f3e2b4; border: 20px solid transparent; border-image: var(--frame) 64 / 20px stretch; background: url(../hud/ui/leather.webp) center/cover padding-box; font: 17px/1.25 var(--f-body); animation: takeMe 1.6s ease-in-out infinite; } .claim b { display: block; font: 400 26px/1.1 'IM Fell English SC', Georgia, serif; color: #fff1c9; } .claim img { width: 50px; height: 50px; } .claim:hover { filter: brightness(1.25); }
+.claim { position: absolute; right: 0; bottom: 246px; display: flex; align-items: center; gap: 14px; min-width: 330px; padding: 4px 22px 6px 12px; text-align: left; color: #f3e2b4; border: 20px solid transparent; border-image: var(--frame) 64 / 20px stretch; background: url(../hud/ui/leather.webp) center/cover border-box; font: 17px/1.25 var(--f-body); animation: takeMe 1.6s ease-in-out infinite; } .claim b { display: block; font: 400 26px/1.1 'IM Fell English SC', Georgia, serif; color: #fff1c9; } .claim img { width: 50px; height: 50px; } .claim:hover { filter: brightness(1.25); }
 .decree .choices { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px; margin-top: 18px; }
 /* the far piece of an ocean that wraps around the board */
 .rl.far .farTag { padding: 1px 8px 2px; font: italic 600 14px/1.2 var(--f-label); color: #d6efe5; text-shadow: 0 0 3px #000, 0 1px 2px #000, 0 0 8px #000; opacity: 0; transition: opacity 160ms; } .rl.far.show .farTag { opacity: 1; }
@@ -926,7 +930,7 @@ body.rolling .ws .pool:not(:has(.well:nth-child(9))) { --size: 40px; gap: 9px; p
 /* choosing where to run */
 .war footer:has(.runTo) { align-items: stretch; flex-wrap: wrap; } .war footer:has(.runTo) > .seal { align-self: flex-start; } .war footer:has(.runTo) .say { display: contents; } .war footer:has(.runTo) .say > b, .war footer:has(.runTo) .say > p { width: 100%; }
 .war footer:has(.runTo) { display: grid; grid-template-columns: 52px 1fr auto; gap: 2px 16px; } .war footer:has(.runTo) > .seal { grid-row: 1 / 3; } .war footer:has(.runTo) .say > b { grid-column: 2; } .war footer:has(.runTo) .say > p { grid-column: 2; font-size: 18px; } .war footer:has(.runTo) .acts { grid-column: 3; grid-row: 1 / 3; } .runTo { grid-column: 1 / 4; }
-.dests.runTo { flex-wrap: nowrap; gap: 10px; margin-top: 10px; } .dests.runTo button { flex: 1 1 0; min-width: 0; height: 118px; padding: 0 4px; display: flex; flex-direction: column; align-items: center; text-align: center; text-decoration: none; border: 14px solid transparent; border-image: var(--frame) 64 / 14px stretch; background: url(../hud/ui/leather.webp) center/cover padding-box; box-shadow: none; transition: transform var(--t-s) var(--e-out), filter var(--t-s); }
+.dests.runTo { flex-wrap: nowrap; gap: 10px; margin-top: 10px; } .dests.runTo button { flex: 1 1 0; min-width: 0; height: 118px; padding: 0 4px; display: flex; flex-direction: column; align-items: center; text-align: center; text-decoration: none; border: 14px solid transparent; border-image: var(--frame) 64 / 14px stretch; background: url(../hud/ui/leather.webp) center/cover border-box; box-shadow: none; transition: transform var(--t-s) var(--e-out), filter var(--t-s); }
 .dests.runTo button b { font: 400 21px/1.05 'IM Fell English SC', Georgia, serif; color: #fff1c9; } .dests.runTo button small { margin-top: 2px; font: 600 14px/1.15 var(--f-label); color: #bdf3e0; } .dests.runTo button span { flex: 1; min-height: 0; display: flex; justify-content: center; } .dests.runTo button span img { height: 100%; max-width: 44px; margin: 0 -5px; object-fit: contain; filter: drop-shadow(0 0 7px #e8a441); }
 .dests.runTo button:not(.no) { filter: drop-shadow(0 0 7px #6fd08c88); } .dests.runTo button:not(.no):hover { transform: translateY(-4px); filter: drop-shadow(0 0 13px #6fd08c) brightness(1.2); } .dests.runTo button.on { filter: drop-shadow(0 0 13px #f0d590); } .dests.runTo button.no { opacity: .5; filter: grayscale(.7); } .dests.runTo button.no small { color: #ffb3a0; }
 .wu.runs .to { padding: 2px 8px; font-size: 15px; } .wu.runs .to.ask { color: #ffc46b; } .wu.runs.picked .wart { box-shadow: 0 0 0 2px #e8a441, 0 0 20px #e8a441aa; }
@@ -943,7 +947,7 @@ dialog.folio.sheet { width: min(1240px, 95vw); height: min(960px, 94vh); max-hei
 .fpBody { flex: 1; min-height: 0; overflow: auto; padding: 14px 14px 20px 4px; user-select: text; font: 18px/1.4 var(--f-body); } .fpBody p { margin: 4px 0 0; } .fpBody h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; font: 400 27px/1.1 'IM Fell English SC', Georgia, serif; color: var(--bronze-hi); } .fpBody h3 img { width: 34px; height: 34px; } .fpBody h3 em { margin-left: auto; font: 700 20px var(--f-num); color: var(--c); } .fpBody h4 { margin: 0; font: 400 23px/1.1 'IM Fell English SC', Georgia, serif; color: #fff1c9; } .fpBody small { font: 600 15px var(--f-label); color: #cbbf9f; } .fpNote { margin: 0 0 8px !important; font-size: 16px; font-style: italic; color: #cbbf9f; }
 .fpOver { display: grid; grid-template-columns: 1.35fr 1fr; gap: 34px; } .fpTasks { margin: 0; padding: 0; list-style: none; } .fpTasks li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid #b89a5e33; } .fpTasks i { width: 32px; height: 32px; display: grid; place-items: center; font: 700 18px var(--f-label); color: var(--ok); background: url(../hud/ui/socket.webp) center/contain no-repeat; } .fpTasks b { font: 700 18px/1.3 var(--f-label); } .fpTasks p { margin: 2px 0 0; font-size: 16px; line-height: 1.35; color: #d8ccb0; } .fpTasks small { color: #8fe0bc; } .fpTasks .done { opacity: .62; }
 .fpOver table { width: 100%; margin-bottom: 26px; border-collapse: collapse; } .fpOver td { padding: 7px 0; border-bottom: 1px solid #b89a5e33; } .fpOver td:last-child { text-align: right; font: 700 20px var(--f-num); color: #fff1c9; } .fpOver .none { opacity: .5; } .fpGates { display: flex; flex-wrap: wrap; gap: 6px; } .fpGates span { padding: 1px 6px 2px; font: 700 16px var(--f-label); color: #22160a; border: 7px solid transparent; border-image: url(../hud/ui/plaque.webp) 52 72 fill / 8px 14px stretch; border-width: 5px 12px; }
-.fpBooks, .fpUnits { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .fpBooks article, .fpUnits article { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-content: start; padding: 4px 6px 6px; border: 16px solid transparent; border-image: var(--frame) 64 / 16px stretch; background: linear-gradient(#0a0e0ecc, #0a0e0ecc) padding-box; } .fpBooks article > img { width: 60px; height: 60px; } .fpBooks p, .fpUnits p { font-size: 17px; line-height: 1.35; } .fpBooks article:not(.has) > img { filter: grayscale(.9) brightness(.6); } .fpBooks article:not(.has) { color: #c4b795; } .fpBooks .has { background: linear-gradient(color-mix(in srgb, var(--p) 34%, #060909), #0a0e0e) padding-box; } .fpBooks .has small { color: #8fe0bc; }
+.fpBooks, .fpUnits { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .fpBooks article, .fpUnits article { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-content: start; padding: 4px 6px 6px; border: 16px solid transparent; border-image: var(--frame) 64 / 16px stretch; background: linear-gradient(#0a0e0ecc, #0a0e0ecc) border-box; } .fpBooks article > img { width: 60px; height: 60px; } .fpBooks p, .fpUnits p { font-size: 17px; line-height: 1.35; } .fpBooks article:not(.has) > img { filter: grayscale(.9) brightness(.6); } .fpBooks article:not(.has) { color: #c4b795; } .fpBooks .has { position: relative; } .fpBooks .has small { color: #8fe0bc; }
 .fpUnits article { grid-template-columns: 92px 1fr; } .fpUnits article > img { width: 92px; height: 128px; object-fit: contain; object-position: bottom; filter: drop-shadow(0 6px 8px #000); } .fpNums b { margin-right: 5px; font: 700 21px var(--f-num); color: #fff1c9; } .fpNums b:not(:first-child) { margin-left: 14px; } .fpUnits p:last-child b { color: var(--bronze-hi); }
 .fpPowers section { margin-bottom: 26px; } .fpPowers p { padding: 7px 0; border-bottom: 1px solid #b89a5e33; } .fpPowers p b { font: 700 18px var(--f-label); color: #fff1c9; } .fpPowers i { color: #cbbf9f; font-size: 16px; }
 #z-seal .side { bottom: -2px; } #z-seal .side .plaque.pass { height: 52px; padding: 0; font-size: 15px; line-height: 1; } #z-seal .side .plaque.pass small { font-size: 12px; }
@@ -962,12 +966,12 @@ body[data-show] #z-overlay { opacity: 0; visibility: hidden; }
 .signBig .aura { width: 250%; height: 250%; margin: -75%; background: radial-gradient(circle closest-side, color-mix(in srgb, #ffcf70 60%, #0000), color-mix(in srgb, var(--c) 34%, #0000) 38%, #0000 100%); animation: auraIn 900ms var(--e-out) both; }
 .signBig .ghost { width: 100%; height: 100%; animation: signGhost 900ms 700ms var(--e-out) both; } .signBig .ghost img { filter: brightness(2) blur(1px); } .signBig.off .aura { opacity: 0; transition: opacity 180ms; }
 @keyframes auraIn { from { opacity: 0; transform: scale(.2); } } @keyframes signGhost { 0% { opacity: 0; transform: none; } 12% { opacity: .85; } 100% { opacity: 0; transform: scale(2.1); } }
-.signWords { position: absolute; left: 50%; top: calc(40% + 124px); translate: -50% 0; animation: slamIn 320ms 420ms var(--e-out) backwards; white-space: nowrap; } .signWords h2 { margin: 0; font: 46px/1 var(--f-title); color: color-mix(in srgb, var(--c) 45%, #fff); text-shadow: 0 0 24px color-mix(in srgb, var(--c) 70%, #0000), 0 3px 4px #000, 0 0 14px #000; }
+#shows .signWords { position: absolute; left: 50%; top: calc(40% + 124px); translate: -50% 0; animation: plateIn 420ms 380ms var(--e-out) backwards; }
 
 /* ================================================================ the end of the world */
 body[data-ending] #hud, body[data-ending] #labels, body[data-ending] #aid, body[data-ending] #tip, body[data-ending] #tutor, body[data-ending] #rings, body[data-ending] #tutDim, body[data-ending] #coach { opacity: 0; pointer-events: none; } body[data-ending] #hud * { pointer-events: none !important; }
 body[data-ending='late'] #skipRite { opacity: .6; }
-#cine.doom { place-items: end center; padding-bottom: 7vh; transition-duration: 700ms; } #cine.doom .veil { background: linear-gradient(#0000 55%, #000b); } #cine.doom h1 { font-size: 118px; } #cine.doom p { font-size: 24px; }
+#cine.doom { transition-duration: 700ms; }
 body.over.ruined .resultsVeil { background: linear-gradient(90deg, #0000 30%, #030405c0 62%, #030405e8); }
 body.over.ruined .results { inset: auto 44px auto auto; top: 50%; translate: 0 -50%; width: min(1020px, 56%); padding: 22px 34px 26px; border: 24px solid transparent; border-image: url(../hud/ui/rail.webp) 62 / 28px stretch; background: linear-gradient(#050808b8, #050808dc) border-box, url(../hud/ui/leather.webp) center/cover border-box; }
 body.over.ruined .results .victor, body.over.ruined #z-altar, body.over.ruined #z-boards, body.over.ruined #z-cartL, body.over.ruined #z-cartR, body.over.ruined #z-console { display: none; } body.over.ruined .results h1 { font-size: 58px; } body.over.ruined .results table { width: 100%; }
@@ -1033,6 +1037,20 @@ body.over.ruined .results .sealBtn { display: block; margin: 6px auto 0; }
 #rite .mySigns { gap: 6px; margin: 8px 0; justify-content: flex-start; } #rite .mySigns span { width: 66px; height: 66px; } #rite .mySigns b { font-size: 32px !important; } [data-signs] { cursor: help; }
 @keyframes signTurn { from { transform: rotateY(90deg) scale(.8); opacity: 0; } }
 
+/* the light behind a god always dies away before its picture ends: room for the glow, and a mask on every side */
+.decree .who { box-sizing: border-box; height: 480px; max-width: 420px; bottom: 0; padding: 52px 46px 18px; right: calc(100% - 84px); -webkit-mask: linear-gradient(#0000, #000 13%, #000 80%, #0000 98%), linear-gradient(90deg, #0000, #000 13%, #000 87%, #0000); -webkit-mask-composite: source-in; mask: linear-gradient(#0000, #000 13%, #000 80%, #0000 98%), linear-gradient(90deg, #0000, #000 13%, #000 87%, #0000); mask-composite: intersect; } .decree.wide .who { right: calc(100% - 90px); }
+.vs .god { box-sizing: border-box; height: 380px; padding: 44px 40px 0; -webkit-mask: linear-gradient(#0000, #000 13%, #000 60%, #0000 98%), linear-gradient(90deg, #0000, #000 12%, #000 88%, #0000); -webkit-mask-composite: source-in; mask: linear-gradient(#0000, #000 13%, #000 60%, #0000 98%), linear-gradient(90deg, #0000, #000 12%, #000 88%, #0000); mask-composite: intersect; } .vs .god.a { right: calc(50% - 34px); } .vs .god.d { left: calc(50% - 34px); }
+.fp aside { overflow: visible; }
+.rDice { margin-left: auto; display: inline-flex; gap: 10px; cursor: help; } .rDice i { display: inline-flex; align-items: center; gap: 4px; font-style: normal; } .rDice .seal { width: 21px; height: 21px; } .rDice .seal img { width: 100%; height: 100%; } .rDice b { font: 700 20px/1 var(--f-num); font-variant-numeric: lining-nums; color: var(--c); }
+.here .roster { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-content: center; align-items: center; gap: 6px; } .here .roster .rg, .here .roster .ports { display: contents; } .here .roster .rgn:not(:first-child), .here .roster .rg + .rg .rgn { margin-left: 8px; }
+
+/* tints are halos: round, strongest behind the picture, and gone by themselves. Never a tinted box that a frame has to cut off */
+.notice .ico::after, .tally .orb::before, .fpBooks .has::before { content: ''; position: absolute; z-index: 0; left: 50%; top: 50%; width: 270px; height: 270px; translate: -50% -50%; border-radius: 50%; pointer-events: none; background: radial-gradient(circle closest-side, color-mix(in srgb, var(--c) 34%, #0000), color-mix(in srgb, var(--c) 21%, #0000) 30%, color-mix(in srgb, var(--c) 9%, #0000) 58%, color-mix(in srgb, var(--c) 2%, #0000) 82%, #0000); }
+.notice .ico::after { z-index: -1; } .notice .ico { isolation: isolate; } .notice .words, .tally > div, .tally strong { z-index: 1; position: relative; } .tally .orb { position: relative; } .tally .orb img { position: relative; }
+.fpBooks .has::before { left: 34px; top: 34px; width: 230px; height: 230px; --c: var(--p); opacity: 1; } .fpBooks .has > * { position: relative; z-index: 1; }
+.tally { background: linear-gradient(#050808e8, #050808e8) border-box; }
+.sealBtn { background-image: url(../hud/ui/seal-thin.webp); } .sealBtn .in { width: 76%; height: 76%; } .sealBtn .in b { font-size: 35px; } .sealBtn .in small { max-width: 122px; font-size: 15px; }
+.fp::before { background: radial-gradient(ellipse 205px 44% at 165px 40%, color-mix(in srgb, var(--p) 78%, #0000), color-mix(in srgb, var(--p) 58%, #0000) 25%, color-mix(in srgb, var(--p) 28%, #0000) 50%, color-mix(in srgb, var(--p) 8%, #0000) 75%, #0000), radial-gradient(ellipse 460px 46% at 165px 100%, #000a, #0006 45%, #0000); }
 /* nothing under the active faction's board: its light is enough */
 .cart.on::after, .cart.board.on::after { content: none; }
 
@@ -1090,3 +1108,7 @@ dialog.signs p { text-wrap: balance; max-width: 560px; margin: 6px auto 18px; fo
 .altarDock::before { content: ''; position: absolute; z-index: -2; inset: 0; background: radial-gradient(ellipse 40% 90% at 9% 50%, color-mix(in srgb, var(--c) 46%, #0000), color-mix(in srgb, var(--c) 26%, #0000) 35%, color-mix(in srgb, var(--c) 8%, #0000) 70%, #0000); mask: linear-gradient(90deg, #0000, #000 130px), linear-gradient(#0000, #0008 22%, #000 40% 60%, #0008 78%, #0000); mask-composite: intersect; }
 /* every choice in the pause menu is the same button */
 .pause nav { gap: 8px; } .pause nav > .wax { height: 58px; margin: 0; font-size: 22px; } .pause nav > .abandon { height: 62px; margin-top: 14px; padding: 0; }
+/* the Rulebook's list: plain lines on the dark page, so every faction's colour can be read */
+.codex .spread { height: calc(100% - 46px); } .codex .cxtabs { border-right: 0; background: linear-gradient(#0000, #0006 12% 88%, #0000); -webkit-mask: linear-gradient(90deg, #000 88%, #0000); mask: linear-gradient(90deg, #000 88%, #0000); }
+.codex .cxtabs .chip, .codex .cxtabs .chip:hover, .codex .cxtabs .chip.on { height: auto; min-height: 0; margin-right: 26px; padding: 9px 12px; border: 0; border-image: none; background: linear-gradient(90deg, #b89a5e40, #0000) left bottom/100% 1px no-repeat; font: 600 20px/1.2 var(--f-label); letter-spacing: 0; color: color-mix(in srgb, var(--c, #e6d9b8) 80%, #fff); text-shadow: 0 1px 3px #000; }
+.codex .cxtabs .chip:hover { padding-left: 20px; color: #fff3cf; } .codex .cxtabs .chip.on { padding-left: 20px; color: #fff3cf; background: linear-gradient(90deg, color-mix(in srgb, var(--c, #f0d590) 34%, #0000), #0000); }

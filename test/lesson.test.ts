@@ -1,6 +1,7 @@
 // Every lesson is scripted on the real rules, so each step must stay reachable when the rules or the script change.
 import { expect, it } from 'vitest';
 import { activePrompt, apply, type Command } from '../src/engine/engine';
+import { botMove } from '../src/engine/bot';
 import { LESSONS, PRIEST_LESSON, Tutorial, type Course, type View } from '../client/tutorial';
 
 function run(course: Course, moves: (s: View['s']) => Command[]) {
@@ -23,7 +24,7 @@ const book = (spellbook: string) => ({ type: 'chooseSpellbook', spellbook }) as 
 
 it('The First Gate', () => {
   const { s, said } = run('gate', (s) => [{ type: 'move', moves: [{ unit: spare(s), to: 'IndianOcean' }] }, { type: 'buildGate', area: 'IndianOcean' }, { type: 'summon', unit: 'Starspawn', area: 'SouthPacific' }, { type: 'capture', enemy: 'CC', area: 'SouthPacific' }]);
-  expect(s.turn).toBe(2); expect(s.f.GC.power).toBe(11); expect(said.join()).toContain('your</b> waters');
+  expect(s.turn).toBe(2); expect(s.f.GC.power).toBe(11); expect(said.join()).toContain('into your waters');
 });
 it('The Sleeper Wakes', () => {
   const { s } = run('awaken', () => [book('Submerge'), { type: 'awaken', unit: 'Cthulhu', area: 'SouthPacific' }, book('Devolve')]);
@@ -52,7 +53,16 @@ it('The Last Night is lost without the Gate and won with it', () => {
 it('The High Priest', () => {
   run('priests', () => [{ type: 'recruit', area: 'SouthPacific', unit: 'HighPriest' }, { type: 'move', moves: [{ unit: 'GC-HighPriest-1', to: 'IndianOcean' }, { unit: 'GC-Acolyte-3', to: 'IndianOcean' }] }, { type: 'buildGate', area: 'IndianOcean' }, { type: 'oath' }, { type: 'summon', unit: 'Shoggoth', area: 'IndianOcean' }]);
 });
+it('The Test Round lets the player do anything, and ends with the turn', () => {
+  let s = Tutorial.start('free'); const t = new Tutorial('free'), v = (): View => ({ s, sel: null, picked: new Set(), moves: [] }); t.check(v()); t.next(); t.check(v());
+  for (let i = 0; i < 90 && s.turn < 2; i++) {
+    const f = activePrompt(s)!.faction as 'GC' | 'CC', cmd = f === 'CC' ? Tutorial.rival(s, 'free') : botMove(s, 'hard', () => 0); if (f === 'CC') t.note(s, cmd); else expect(t.allows(v(), cmd)).toBe(true);
+    const r = apply(s, f, cmd); if (!r.ok) throw new Error(r.error); s = r.state; t.check(v());
+  }
+  expect(s.turn).toBe(2); expect(t.card(v())?.next).toBeTruthy(); t.next(); expect(t.over).toBe(true);
+});
+it('the first lesson says who you are, how you win and why it is fun before any rule', () => { const [a, b] = LESSONS[0].steps; expect(a.intro?.win).toContain('Spellbooks'); expect(a.goal ?? b.goal).toBeUndefined(); });
 it('speaks briefly', () => {
   const words = (x: string) => x.replace(/<[^>]+>/g, ' ').trim().split(/\s+/).length;
-  for (const l of [...LESSONS, PRIEST_LESSON]) for (const st of l.steps) expect([st.say, words(st.say) <= 36]).toEqual([st.say, true]);
+  for (const l of [...LESSONS, PRIEST_LESSON]) for (const st of l.steps) { expect([st.say, words(st.say) <= 36]).toEqual([st.say, true]); for (const [q, a] of st.ask ?? []) expect([q, words(a) <= 36]).toEqual([q, true]); }
 });

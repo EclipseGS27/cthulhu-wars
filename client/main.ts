@@ -36,7 +36,7 @@ import { drop, held, hurry, perform, plan, showing, type Hooks } from './shows';
 import { openViewer } from './viewer';
 import { SHORT } from './short';
 import { type Course, Tutorial, type View } from './tutorial';
-import { finish, finishedCard } from './learn';
+import { finish, finishedCard, introCard } from './learn';
 
 const BOOK: Record<SpellbookId, string> = BOOK_TEXT; // full card text, never shortened
 const PHASE: Record<string, string> = { first: 'First Player', doom: 'Doom Phase', action: 'Action Phase', over: 'Game Over' };
@@ -596,7 +596,7 @@ scene.onRite = (beat, type, f, a) => {
     scene.flare(C(f), 5.2);
   }
   if (beat === 'bolt') play('battle', .5, undefined, .9 + Math.random() * .3);
-  if (beat === 'roar') { { const [name, rate] = roars[type] ?? ['roar', .95]; play(name, 1.2, undefined, rate); } sting(f, .8); titleCard(UNIT_DEFS[type].name, `awakens in ${AREAS[a].name}`, C(f), 'big'); holdCards(3400); }
+  if (beat === 'roar') { { const [name, rate] = roars[type] ?? ['roar', .95]; play(name, 1.2, undefined, rate); } sting(f, .8); titleCard(UNIT_DEFS[type].name, `in ${AREAS[a].name}`, C(f), 'big', { over: 'A Great Old One awakens', god: type }); holdCards(3400); }
   if (beat === 'end') { document.body.classList.remove('summoning'); delete document.body.dataset.rise; holdCards(cineLeft() > 900 ? 900 : cineLeft()); }
 };
 scene.onEnd = (beat) => {
@@ -807,7 +807,7 @@ function startTutorial(course: Course) {
   s = Tutorial.start(course); bots = { CC: 'easy' }; tutor = new Tutorial(course); history = []; Object.assign(ui, { handed: null, turnShown: s.turn, sel: null, staged: null, menu: false, chron: false }); resetUi(); markerPos.clear(); said = '';
   endCeremony(); scene.unstage(); play('book'); render(); scene.home_();
 }
-let said = '', told = false, at = -1;
+let said = '', told = -1, at = -1; const askedQ = new Set<string>();
 /** The panel your Acolyte speaks from: what he says, what to do, and how, if you need it. */
 function syncTutor() {
   const body = document.body; body.classList.toggle('tutoring', !!tutor && !!s);
@@ -815,13 +815,13 @@ function syncTutor() {
   const t = tutor, c = t.card(view());
   document.documentElement.dataset.see = t.see().join(' '); body.classList.toggle('tclear', t.clear); body.classList.toggle('ttasks', t.tasks(view()));
   if (t.index !== at) { if (t.index > at && at >= 0 && !t.over) play('select', .7); at = t.index; }
-  if (c && c.say !== said) { said = c.say; told = false; }
-  const html = !c ? finishedCard(t.lesson) : `${c.say ? `<div class="tTalk"><span class="tFace"></span><div class="tPage"><p class="tLine">${c.say}</p>${c.more && told ? `<div class="tMore">${c.more}</div>` : ''}<div class="tBtns">${c.next ? `<button class="wax" data-t="next">${c.next}</button>` : ''}${c.more ? `<button class="tAsk" data-t="more">${told ? 'Less' : 'Tell me more'}</button>` : ''}</div></div></div>` : ''}
-    ${c.goal ? `<div class="tGoal"><div><b>${c.goal}</b>${c.todo ? `<p>${c.todo}</p>` : ''}${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}</div>${c.todo ? '' : '<button class="plaque sm" data-t="help">Show me</button>'}</div>` : !c.say || !c.next ? '<p class="tWait">Crawling Chaos is taking its turn.</p>' : ''}
-    <div class="tFoot"><span class="tDots">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.index ? 'f' : i === t.index ? 'n' : ''}"></i>`).join('')}</span><button data-t="quit">Leave lesson</button></div>`;
+  if (c && c.say !== said) { said = c.say; told = -1; }
+  const html = !c ? finishedCard(t.lesson) : c.intro ? introCard(c.intro, c.next!) : `${c.say ? `<div class="tTalk"><span class="tFace"></span><div class="tPage"><p class="tLine">${c.say}</p>${c.next ? `<div class="tBtns"><button class="wax" data-t="next">${c.next}</button></div>` : ''}${c.ask ? `<div class="tAsks">${c.ask.map(([q, a], i) => `<button class="tAsk ${askedQ.has(q) ? 'heard' : ''} ${told === i ? 'on' : ''}" data-t="ask:${i}">${q}</button>${told === i ? `<div class="tMore">${a}</div>` : ''}`).join('')}</div>` : ''}</div></div>` : ''}
+    ${c.goal ? `<div class="tGoal"><div><b>${c.goal}</b>${c.todo ? `<p>${c.todo}</p>` : ''}${t.hint ? `<p class="tHint">${t.hint}</p>` : ''}</div>${c.todo || c.free ? '' : '<button class="plaque sm" data-t="help">Show me</button>'}</div>` : !c.say || !c.next ? '<p class="tWait">Crawling Chaos is taking its turn.</p>' : ''}
+    <div class="tFoot"><span class="tDots">${Array.from({ length: t.total }, (_, i) => `<i class="${i < t.index ? 'f' : i === t.index ? 'n' : ''}"></i>`).join('')}</span><button data-t="again">Start again</button><button data-t="quit">Leave lesson</button></div>`;
   if (html === tutHtml) return;
   const fresh = !!c?.say && !tutHtml.includes(`<p class="tLine">${c.say}</p>`);
-  tutEl.innerHTML = tutHtml = html; tutEl.classList.toggle('fin', !c); if (c) markTerms(tutEl);
+  tutEl.innerHTML = tutHtml = html; tutEl.classList.toggle('fin', !c || !!c.intro); if (c) markTerms(tutEl);
   if (fresh) { tutEl.classList.remove('turn'); void tutEl.offsetWidth; tutEl.classList.add('turn'); play('book', 0.35); }
   if (!c) { finish(t.course); play('victory', .5); }
 }
@@ -832,7 +832,9 @@ tutEl.addEventListener('click', (e) => {
   if (what === 'quit') { toMenu(); return go('learn', render, false); }
   if (what === 'real') { toMenu(); return go('solo', render, false); }
   if (what.startsWith('lesson:')) return startTutorial(what.slice(7) as Course);
-  if (what === 'more') told = !told; else if (what === 'help') tutor.help(); else tutor.next();
+  if (what === 'again') return startTutorial(tutor.course);
+  if (what.startsWith('ask:')) { const i = Number(what.slice(4)), q = tutor.card(view())?.ask?.[i]?.[0]; told = told === i ? -1 : i; if (q) askedQ.add(q); }
+  else if (what === 'help') tutor.help(); else { ui.sel = null; tutor.next(); }
   render();
 });
 /** Gold rings follow whatever the current step points at, on the HUD or on the board. */
@@ -1261,7 +1263,8 @@ function pickable(id: string) {
 function roster(a: AreaId, f: FactionId, mine: boolean) {
   const S = s!, sides = S.seats.filter((x) => unitsAt(a, x).length), many = sides.length > 1;
   // the largest boxes that let everyone here fit inside the folio
-  const W = (unitsAt(a, f).length ? 246 : 408) - (many ? 34 : 0), H = 120; let tall = 88; for (; tall > 16; tall -= 2) { const across = Math.floor((W + 5) / (tall * .7 + 5)); if (sides.reduce((n, x) => n + Math.ceil(unitsAt(a, x).length / across), 0) * (tall + 5) - 5 <= H) break; }
+  const W = 420, H = 124, fits = (h: number) => { let x = 0, rows = 1; const put = (w: number) => { if (x && x + w > W) { rows++; x = 0; } x += w + 6; }; for (const q of sides) { if (many) put(36); for (let i = 0; i < unitsAt(a, q).length; i++) put(h * .7); } return rows * (h + 6) - 6 <= H; };
+  let tall = 112; while (tall > 20 && !fits(tall)) tall -= 2;
   return sides.map((x) => `<div class="rg" style="--c:${C(x)};--p:${P(x)};--tall:${tall}px">${many ? `<span class="rgn" title="${FACTIONS[x].name}">${seal(x)}</span>` : ''}<div class="ports">${unitsAt(a, x).map((u) => {
     const planned = ui.moves.find((m) => m.unit === u.id);
     const click = mine && x === f && ui.moving ? on(() => { if (planned) ui.moves = ui.moves.filter((m) => m.unit !== u.id); else ui.picked.has(u.id) ? ui.picked.delete(u.id) : pickable(u.id) && ui.picked.add(u.id); ui.err = ''; render(); })
@@ -1278,12 +1281,10 @@ function armies(f: FactionId) {
       <span class="th k${Math.min(kinds.length, 4)}">${kinds.map((t) => { const n = here.filter((u) => u.type === t).length; return `<span title="${n} ${UNIT_DEFS[t].name}"><img src="./units/${face(f, t)}.webp" alt="">${n > 1 ? `<b>${n}</b>` : ''}</span>`; }).join('')}</span></button>`;
   }).join('') || '<p class="muted">No Units on the map. Recruit a Cultist anywhere.</p>'}</div>`;
 }
-/** What this Area is worth: dice on each side and the Power it brings at Gather Power. */
-function areaFacts(a: AreaId, f: FactionId) {
-  const S = s!, mine = unitsAt(a, f), foes = S.seats.filter((e) => e !== f && unitsAt(a, e).length), g = S.gates.find((q) => q.area === a), own = !!g?.controller && S.units[g.controller].faction === f;
-  if (!mine.length) return '';
-  const row = (k: string, v: string | number, c = '') => `<div ${c ? `style="--c:${c}"` : ''}><span>${k}</span><b>${v}</b></div>`;
-  return `<div class="facts">${row('Combat', combatOf(S, f, a, foes[0] ?? S.seats.find((e) => e !== f)!))}${foes.map((e) => row(FACTIONS[e].name, `${combatOf(S, e, a, f)} dice`, C(e))).join('')}${row('Gather Power', `+${mine.filter((u) => UNIT_DEFS[u.type].kind === 'cultist').length + (own ? 2 : g && !g.controller ? 1 : 0)}`)}</div>`;
+/** The dice each side would roll here, once an enemy is in reach. */
+function areaDice(a: AreaId, f: FactionId) {
+  const S = s!, foes = S.seats.filter((e) => e !== f && unitsAt(a, e).length); if (!foes.length || !unitsAt(a, f).length) return '';
+  return `<span class="rDice" ${tipOf('<h4>If you fight here</h4><p>The number of dice each side would roll now.</p>')}>${[[f, combatOf(S, f, a, foes[0])] as const, ...foes.map((e) => [e, combatOf(S, e, a, f)] as const)].map(([x, n]) => `<i style="--c:${C(x)}">${seal(x)}<b>${n}</b></i>`).join('')}</span>`;
 }
 function folio(p: Prompt | undefined) {
   if (!p || p.kind === 'gameOver' || s!.battle) return '';
@@ -1296,7 +1297,7 @@ function folio(p: Prompt | undefined) {
   const a = ui.sel;
   if (!a) return folioHead(f, status, pending) + `<h3 class="ft">Your armies <small>Tab cycles</small></h3>` + armies(f);
   const g = S.gates.find((q) => q.area === a), owner = g?.controller ? S.units[g.controller].faction : null;
-  return folioHead(f, status, pending) + `<div class="rh"><button class="back" ${on(() => { ui.sel = null; ui.err = ''; render(); })} title="Back to your armies (Esc)">‹</button><span class="rn">${AREAS[a].name}</span><span class="rk">${AREAS[a].ocean ? 'Ocean' : 'Land'}${g ? ` · Gate: ${owner ? `<b style="color:${C(owner)}">${FACTIONS[owner].name}</b>` : 'abandoned'}` : ''}${S.desecrated.includes(a) ? ' · Desecrated' : ''}</span></div>` + `<div class="here"><div class="roster">${roster(a, f, true) || '<p class="muted">Nobody here.</p>'}</div>${areaFacts(a, f)}</div>`;
+  return folioHead(f, status, pending) + `<div class="rh"><button class="back" ${on(() => { ui.sel = null; ui.err = ''; render(); })} title="Back to your armies (Esc)">‹</button><span class="rn">${AREAS[a].name}</span><span class="rk">${AREAS[a].ocean ? 'Ocean' : 'Land'}${g ? ` · Gate: ${owner ? `<b style="color:${C(owner)}">${FACTIONS[owner].name}</b>` : 'abandoned'}` : ''}${S.desecrated.includes(a) ? ' · Desecrated' : ''}</span>${areaDice(a, f)}</div>` + `<div class="here"><div class="roster">${roster(a, f, true) || '<p class="muted">Nobody here.</p>'}</div></div>`;
 }
 function decisionText(p: Prompt): string {
   const S = s!;
@@ -1501,14 +1502,14 @@ function orders(p: Prompt | undefined): string {
   const { here, anywhere, off } = buildOrders(f), whom = ui.sel && ui.whom ? here.filter((o) => o.cmd.type === ui.whom) : [];
   if (whom.length > 1) return `<p class="ctx"><b>${esc(whom[0].title.split(/ on | [A-Z][a-z]+ [A-Z]|: /)[0])}</b> in ${AREAS[ui.sel!].name}: choose whose</p>${err}<div class="meds">${whom.map((o, i) => medallion(o, i + 1, f)).join('')}${choice('Cancel', () => { ui.whom = ''; ui.sel = null; render(); }, glyph('undo'))}</div>`;
   ui.whom = '';
-  if (!ui.sel && !tutor && p.kind === 'action') here.push(...boardOrders(f, off));
+  if (!ui.sel && (!tutor || tutor.open) && p.kind === 'action') here.push(...boardOrders(f, off));
   let n = 1;
-  const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? 'Action taken. <b>Undo</b> it if you changed your mind, or press <b>End Turn</b>.' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : tutor ? 'Click a Unit to move it, or an Area to see its Actions' : '<b>Choose an Action</b>, or click an Area or a Unit on the map';
+  const ctx = p.kind === 'nexus' ? `Energy Nexus: take one Action from ${AREAS[p.area].name}, or let the Battle begin` : S.turnState.mainDone ? tutor && !tutor.open ? 'Action taken. Press <b>End Turn</b> when you are ready.' : 'Action taken. <b>Undo</b> it if you changed your mind, or press <b>End Turn</b>.' : ui.sel ? `${AREAS[ui.sel].name}: choose an Action` : tutor && !tutor.open ? 'Click a Unit to move it, or an Area to see its Actions' : '<b>Choose an Action</b>, or click an Area or a Unit on the map';
   const blocked = ui.sel && unitsAt(ui.sel, f).length && off.some(o => o.cmd.type === 'battle' && o.reason?.includes('1 Combat die'));
   const guarded = off.find((o) => o.cmd.type === 'capture' && o.reason?.includes('protects'));
   const hint = guarded && !blocked ? `Capture blocked: ${guarded.reason!.charAt(0).toLowerCase() + guarded.reason!.slice(1)}. Only a Great Old One can capture past a Monster.` : blocked ? 'Battle needs 1 Combat die here.' + (here.some(o => o.cmd.type === 'capture') ? ' You can Capture instead.' : '') : ctx;
   const row = [...here.map((o) => medallion(o, o.reason ? 0 : n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
-  if (tutor) off.length = 0; // a lesson shows only what can be done
+  if (tutor && !tutor.open) off.length = 0; // a lesson shows only what can be done
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
   return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} aria-pressed="${ui.showOff}" aria-label="${ui.showOff ? 'Hide' : 'Show'} the ${off.length} Actions you cannot take now" title="${ui.showOff ? 'Hide' : 'Show'} the Actions you cannot take now"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16Q9.5 7 16 7t13 9q-6.5 9-13 9T3 16z"/><circle cx="16" cy="16" r="4.6"/>${ui.showOff ? '' : '<path d="M6 27 26 5"/>'}</svg></button>` : ''}</div>`;
 }
@@ -1581,7 +1582,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
 
 /** A choice with a single answer plays itself, so Undo must go back past it. */
 const forced = (p: Prompt | undefined) => p?.kind === 'chooseCaptive' && alike(captives(p)).length === 1;
-function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if (!tutor && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
+function undo() { if (room) { if (canUndo) void syncRoom('undo'); return; } if ((!tutor || tutor.open) && history.length) { do s = history.pop()!; while (history.length && (isBot(activePrompt(s)?.faction) || forced(activePrompt(s)))); botAt = 0; ui.sel = null; resetUi(); save(); scene.rites = false; clearStage(); render(); scene.rites = true; } }
 function sealButton(label: string, sub: string, fn: (() => void) | null, color: string) {
   return `<button class="sealBtn ${fn ? 'lit' : ''}" style="--c:${color}" ${fn ? on(fn) : 'disabled'} id="sealBtn"><span class="in">${label}<small>${sub}</small></span></button>`;
 }
@@ -1624,7 +1625,7 @@ function sealZone(p: Prompt | undefined): string {
   const S = s!, f = ('faction' in p ? p.faction : null) as FactionId | null;
   if (!f) return '';
   const st = S.f[f];
-  const back = room ? canUndo > 0 : history.length > 0, undoBtn = tutor ? '' : `<button class="undoPl" title="${room ? 'Take back your last move this turn. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}" ${back ? on(undo) : 'disabled'}>${medal('undo')}<span>Undo</span></button>`;
+  const back = room ? canUndo > 0 : history.length > 0, undoBtn = tutor && !tutor.open ? '' : `<button class="undoPl" title="${room ? 'Take back your last move this turn. Dice and drawn Elder Signs stay.' : 'Undo (Ctrl+Z)'}" ${back ? on(undo) : 'disabled'}>${medal('undo')}<span>Undo</span></button>`;
   let main = '', side = '';
   if (p.kind === 'nexus') main = sealButton('<b>Fight</b>', 'Space', () => send(f, { type: 'skip' }), C(f));
   else if (p.kind === 'curseRetreat') main = sealButton('<b>Confirm</b>', 'Space', p.units.every((id) => ui.retreat[id]) ? () => send(f, { type: 'retreat', dest: { ...ui.retreat } }) : null, C(f));
@@ -1975,7 +1976,7 @@ function afterChange(prev: GameState | null, cur: GameState) {
     const b = prev?.battle;
     if (b) {
       const r = (k: 'A' | 'D') => b.results[k] ? `suffered ${pl(b.results[k]!.kills, 'Kill')}, ${pl(b.results[k]!.pains, 'Pain')}` : 'unharmed';
-      titleCard(`Battle of ${AREAS[area].name}`, `${FACTIONS[b.attacker].name} ${r('A')} &nbsp;·&nbsp; ${FACTIONS[b.defender].name} ${r('D')}`, '#e0614f');
+      titleCard(AREAS[area].name, (['A', 'D'] as const).map((k) => { const x = k === 'A' ? b.attacker : b.defender; return `<b style="color:${C(x)}">${FACTIONS[x].name}</b> ${r(k)}`; }).join('<br>'), '#e0614f', '', { over: 'The Battle is over', icon: 'battle' });
     }
   }
   // hand-off: when the faction taking Actions changes
@@ -1986,7 +1987,7 @@ function afterChange(prev: GameState | null, cur: GameState) {
     if (fresh && !cur.battle) queueCeremony(p.faction);
   }
   if (p?.kind !== 'action' && cur.phase !== 'action' && !isBot(p?.faction)) ui.handed = null;
-  if (prev && prev.phase !== 'action' && cur.phase === 'action' && p?.kind === 'action' && waitingOn(p)) titleCard('Action Phase', PHASES[3][2], '#f0d590');
+  if (prev && prev.phase !== 'action' && cur.phase === 'action' && p?.kind === 'action' && waitingOn(p)) titleCard('Action Phase', PHASES[3][2], '#f0d590', '', { over: `Turn ${cur.turn}`, icon: 'battle' });
   // Spellbook pip ignites
   if (prev) for (const f of cur.seats) if (cur.f[f].spellbooks.length > prev.f[f].spellbooks.length) {
     setTimeout(() => { const el = document.querySelector<HTMLElement>(`.cart[data-f="${f}"] .pips i:nth-child(${cur.f[f].spellbooks.length})`); el?.classList.add('ignite'); burst(el); }, 500);

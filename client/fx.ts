@@ -3,6 +3,7 @@ import { bookName, FACTIONS, UNIT_DEFS, type FactionId } from '../src/engine/dat
 import { AREAS, isArea, type AreaId } from '../src/engine/map';
 import type { GameState } from '../src/engine/types';
 import { reduced } from './motion';
+import { patron } from './ledger';
 import { play, sting, duck } from './audio';
 import { burst } from './juice';
 import { added } from './shows';
@@ -14,15 +15,19 @@ let cineTimer = 0, cineEnd = 0;
 /** Keep other announcements waiting this long. */
 export const hold = (ms: number) => { cineEnd = performance.now() + ms; };
 export const cineLeft = () => Math.max(0, cineEnd - performance.now());
-export function titleCard(text: string, sub: string, color: string, kind = '') {
+export interface Notice { over?: string; icon?: string; god?: string; pips?: number }
+/** Something happened that everyone should see. Everyday news arrives on a small framed plate under the Doom track, so the board stays in view.
+ *  'big' is for gods and turning points: a band across the table with the god on it. 'doom' is the end of the world. */
+export function titleCard(text: string, sub: string, color: string, kind = '', o: Notice = {}) {
   let el = document.getElementById('cine');
   if (!el) { el = document.createElement('div'); el.id = 'cine'; el.setAttribute('aria-live', 'polite'); document.body.append(el); }
   el.className = kind;
   el.style.setProperty('--c', color);
-  el.innerHTML = `<div class="veil"></div><div class="words"><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>`;
+  const words = `<div class="words">${o.over ? `<small>${o.over}</small>` : ''}<h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}${o.pips ? `<span class="pipRow">${Array.from({ length: 6 }, (_, i) => `<i class="${i < o.pips! ? i === o.pips! - 1 ? 'f new' : 'f' : ''}"></i>`).join('')}</span>` : ''}</div>`;
+  el.innerHTML = kind ? `<div class="herald ${o.god ? '' : 'plain'}">${o.god ? `<img class="god" src="./units/${o.god}.webp" alt="">` : ''}${words}</div>` : `<div class="notice ${o.icon ? '' : 'plain'}">${o.icon ? `<span class="ico"><img src="./hud/${o.icon}.png" alt=""></span>` : ''}${words}</div>`;
   void el.offsetWidth; el.classList.add('show');
-  clearTimeout(cineTimer); cineEnd = performance.now() + (kind === 'doom' ? 3300 : kind === 'big' ? 2600 : 1700) + 250;
-  cineTimer = window.setTimeout(() => el!.classList.remove('show'), kind === 'doom' ? 3300 : kind === 'big' ? 2600 : 1700);
+  clearTimeout(cineTimer); const ms = kind === 'doom' ? 3300 : kind === 'big' ? 3000 : 2300; cineEnd = performance.now() + ms + 250;
+  cineTimer = window.setTimeout(() => el!.classList.remove('show'), ms);
 }
 
 export function moments(prev: GameState, cur: GameState, st: Stage) {
@@ -45,7 +50,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     else if (b.loc === 'submerged') submerged++;
   }
   const god = risen as { f: FactionId; area: AreaId } | null; // the water carries its own sounds, timed to scene.ts
-  if (god) { play('submerge', .9); duck(-5, 3000); setTimeout(() => { play('wave', 1.2, undefined, .85); play('slam', .7, undefined, .75); titleCard('Cthulhu rises', `out of the deep in ${AREAS[god.area].name}`, FACTIONS[god.f].color, 'big'); }, reduced.matches ? 0 : 850); return; }
+  if (god) { play('submerge', .9); duck(-5, 3000); setTimeout(() => { play('wave', 1.2, undefined, .85); play('slam', .7, undefined, .75); titleCard('Cthulhu Rises', `in ${AREAS[god.area].name}, with everyone he took below`, FACTIONS[god.f].color, 'big', { over: 'Out of the deep', god: 'Cthulhu' }); }, reduced.matches ? 0 : 850); return; }
   if (submerged) { play('submerge'); play('whisper', .5); duck(-4, 3000); if (!reduced.matches) setTimeout(() => play('wave', .9, undefined, .9), 2500); }
   const newBooks = cur.seats.flatMap((f) => cur.f[f].spellbooks.filter((x) => !prev.f[f].spellbooks.includes(x)).map((x) => ({ f, x })));
   const ritual = added(prev.log, cur.log).some((l) => l.includes(' performs a Ritual of Annihilation'));
@@ -58,7 +63,7 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     const g = awakened[0];
     play('roar'); sting(g.f, 0.8); setTimeout(() => play('battle', 0.7), 120); duck(-4, 2600);
     flyTo(g.area, 0.7); st.punch(); st.flare(FACTIONS[g.f].color); // every candle on the table burns in the faction's colour
-    titleCard(`${UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name} awakens`, AREAS[g.area].name, FACTIONS[g.f].color, 'big');
+    titleCard(UNIT_DEFS[g.type as keyof typeof UNIT_DEFS].name, `in ${AREAS[g.area].name}`, FACTIONS[g.f].color, 'big', { over: 'A Great Old One awakens', god: g.type });
     return;
   }
   if (ritual) return; // shows.ts scores it, Gate by Gate
@@ -66,8 +71,8 @@ export function moments(prev: GameState, cur: GameState, st: Stage) {
     play('book');
     const b = newBooks[0];
     setTimeout(() => burst(st.pip(b.f)), 350);
-    if (cur.f[b.f].spellbooks.length === 6) { sting(b.f, .9); titleCard(`${FACTIONS[b.f].name} has all six Spellbooks`, 'It can now win the game, and its Battles are Unlimited', FACTIONS[b.f].color, 'big'); return; }
-    titleCard(bookName(b.x), `${FACTIONS[b.f].name} learns a Spellbook · ${cur.f[b.f].spellbooks.length}/6`, FACTIONS[b.f].color);
+    if (cur.f[b.f].spellbooks.length === 6) { sting(b.f, .9); titleCard('All Six Spellbooks', 'It can win the game now, and fight any number of Battles in a turn', FACTIONS[b.f].color, 'big', { over: FACTIONS[b.f].name, god: patron[b.f], pips: 6 }); return; }
+    titleCard(bookName(b.x), '', FACTIONS[b.f].color, '', { over: `${FACTIONS[b.f].name} learns a Spellbook`, icon: b.x, pips: cur.f[b.f].spellbooks.length });
     return;
   }
   // the new factions' own powers show on the board
