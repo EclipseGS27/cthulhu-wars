@@ -58,7 +58,7 @@ type Aim = { title: string; say: string; areas: AreaId[]; go: (a: AreaId) => voi
 const ui = {
   sel: null as AreaId | null, err: '', moving: false, picked: new Set<string>(), moves: [] as { unit: string; to: AreaId }[],
   setup: new Set<FactionId>(['GC', 'CC', 'BG', 'YS']), chron: false, peek: false, gateAsk: null as Command | null, assign: {} as Record<string, string>, retreat: {} as Record<string, AreaId>,
-  openReqs: new Set<string>(), menu: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
+  openReqs: new Set<string>(), menu: false, prefs: false, table: false, unread: 0, showOff: localStorage.getItem('cw-off') !== 'hide', side: localStorage.getItem('cw-boards') !== 'top', rits: localStorage.getItem('cw-rits') !== 'shut', turnShown: 0, botSpeed: (localStorage.getItem('cw-bot-speed') ?? 'normal') as BotSpeed, priests: localStorage.getItem('cw-priests') === 'on', handed: null as FactionId | null, staged: null as AreaId | null,
   aim: null as Aim | null,
   /** A power aimed at an Area with several victims: only the choice between them is shown. */
   whom: '' as Command['type'] | '',
@@ -207,7 +207,7 @@ async function syncRoom(action: string, extra = {}): Promise<boolean> {
     return false;
   } finally { if (poll) polling = false; else if (!talk) sending = false; }
 }
-/** The lines a move added to the Chronicle. The server keeps only the last 200. */
+/** The lines a move added to the Log. The server keeps only the last 200. */
 function fresh(was: string[], now: string[]) {
   let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
   return now.slice(from).filter((l) => !/^(Rolls|Battle over|Turn |First Player)/.test(l));
@@ -1014,35 +1014,36 @@ function moveMarkers() {
   });
 }
 
-// ---------------------------------------------------------------- system medallions, event feed, chronicle drawer
+// ---------------------------------------------------------------- system medallions, event feed, Log drawer
 
 function sys() {
   return `<button class="medal-btn menuMed" title="Menu (Esc)" ${on(() => { ui.menu = !ui.menu; render(); })}><span class="burger"></span></button>
-    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Chronicle (L)" ${on(() => { ui.chron = !ui.chron; ui.table = false; render(); })}>${medal('log')}</button>${room ? `<button class="medal-btn ${ui.unread ? 'news' : ''}" title="Players and chat (T)" ${on(toggleTable)}>${medal('cult')}${ui.unread ? `<b class="badge">${ui.unread}</b>` : ''}</button>` : ''}</div>`;
+    <div class="sysR"><button class="medal-btn" title="Rulebook (F1)" ${on(() => openCodex())}>${medal('rules')}</button><button class="medal-btn" title="Player Aid (P)" ${on(() => toggleAid())}>${medal('archive')}</button><button class="medal-btn" title="Log (L)" ${on(() => { ui.chron = !ui.chron; ui.table = false; render(); })}>${medal('log')}</button>${room ? `<button class="medal-btn ${ui.unread ? 'news' : ''}" title="Players and chat (T)" ${on(toggleTable)}>${medal('cult')}${ui.unread ? `<b class="badge">${ui.unread}</b>` : ''}</button>` : ''}</div>`;
 }
 function toggleTable() { ui.table = !ui.table; ui.unread = 0; ui.chron = false; render(); if (ui.table) document.getElementById('sayIn')?.focus(); }
 function drawer() {
   if (room && ui.table && s) return tablePanel(on, C, onlineCtx(), waitingOn(activePrompt(s)), toggleTable);
   if (!ui.chron || !s) return '';
-  return `<aside class="chron"><header><b>Chronicle</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header><div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
+  return `<aside class="chron"><header><b>Log</b>${B('×', () => { ui.chron = false; render(); }, 'x')}</header>${s.lastRoll ? B(`${medal('battle')}<span>Replay the last Battle's dice</span>`, () => showRoll(s!.lastRoll!), 'mi') : ''}<div class="lines">${s.log.slice(-80).reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div></aside>`;
 }
 
 // ---------------------------------------------------------------- pause menu (Esc)
 
 function pauseMenu() {
-  if (!ui.menu || !s) return '';
+  if (!ui.menu || !s) { ui.prefs = false; return ''; }
   const a = audioSettings(), x = menuCtx(), shut = () => { ui.menu = false; render(); };
   const item = (icon: string, label: string, fn: () => void) => B(`${medal(icon)}<span>${label}</span>`, () => { ui.menu = false; fn(); }, 'mi');
   const slider = (k: 'volume' | 'music' | 'sfx', label: string, v: number) => `<label class="oRow"><span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${v}" style="--v:${v * 100}%" data-set="${k}"></label>`;
   const tick = (k: string, label: string, note: string, v: boolean) => `<label class="oRow"><span>${label}${note ? `<small>${note}</small>` : ''}</span><input type="checkbox" data-set="${k}" ${v ? 'checked' : ''}></label>`;
-  return `<div class="pauseVeil" ${on(shut)}></div><div class="pause" role="dialog" aria-label="Paused"><header><h2>Paused</h2><p>Turn ${s.turn} · ${PHASE[s.phase]}</p></header>
-    <nav>${B('Resume', shut, 'wax')}
-      ${room ? item('cult', 'Players and Chat', () => { ui.table = false; toggleTable(); }) : ''}${item('rules', 'Rulebook', () => openCodex())}${item('book', 'Player Aid', () => toggleAid(true))}${item('log', 'Chronicle', () => { ui.chron = true; render(); })}${s.lastRoll ? item('battle', 'Replay battle dice', () => { render(); showRoll(s!.lastRoll!); }) : ''}${item('claw', 'View the models', () => { render(); showModels(); })}${tutor ? '' : item('archive', 'Start the tutorial', () => { if (room) return leaveRoom(); toMenu(); go('learn', render, false); })}${item('fit', 'Reset the camera', () => { scene.home_(); render(); })}${room ? '' : item('gate', tutor ? 'Leave the tutorial' : 'Save and go to the main menu', () => toMenu())}
-      ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave the table<small>Your seat is kept</small>' : 'Hold to abandon this game<small>It cannot be resumed</small>'}</button>`}</nav>
-    <div class="settings"><section><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}${tick('muted', 'Mute everything', '', a.muted)}
+  const veil = `<div class="pauseVeil" ${on(shut)}></div>`, back = () => { ui.prefs = false; render(); };
+  if (ui.prefs) return `${veil}<div class="pause prefs" role="dialog" aria-label="Settings"><header><h2>Settings</h2></header><div class="settings"><section><h3>Sound</h3>${slider('volume', 'Master', a.volume)}${slider('sfx', 'Effects', a.sfx)}${slider('music', 'Music', a.music)}${tick('muted', 'Mute everything', '', a.muted)}
       <h3>Turns</h3>${tick('autoEnd', 'End my turn when nothing is left', 'After a moment to take it back', ui.autoEnd)}${room ? '' : tick('handoff', 'Wait for a click between players', 'For friends sharing one screen', ui.handoff === 'click')}</section>
       <section><h3>Table light</h3><div class="moods">${(Object.keys(MOODS) as Mood[]).map((m) => `<button class="mood ${ui.mood === m ? 'on' : ''}" aria-pressed="${ui.mood === m}" style="--m:${MOODS[m].flame};--k:${MOODS[m].key[0]}" ${on(() => { setMood(m); render(); })}><i></i>${MOODS[m].name}</button>`).join('')}</div>
-      <h3>Table</h3><div class="oRow"><span>Faction boards</span>${seg(x, ui.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, scene.facing, [['action', 'The enemy'], ['camera', 'You']], (v) => setFacing(v), 'Models face')}</div><div class="oRow"><span>Animations</span>${seg(x, reduced.matches ? 'reduced' : 'full', [['full', 'Full'], ['reduced', 'Reduced']], (v) => setReduced(v === 'reduced'), 'Animations')}</div></section></div></div>`;
+      <h3>Table</h3><div class="oRow"><span>Faction boards</span>${seg(x, ui.side ? 'side' : 'top', [['side', 'Right side'], ['top', 'Top']], (v) => setSide(v === 'side'), 'Faction boards')}</div><div class="oRow"><span>Models face</span>${seg(x, scene.facing, [['action', 'The enemy'], ['camera', 'You']], (v) => setFacing(v), 'Models face')}</div><div class="oRow"><span>Animations</span>${seg(x, reduced.matches ? 'reduced' : 'full', [['full', 'Full'], ['reduced', 'Reduced']], (v) => setReduced(v === 'reduced'), 'Animations')}</div><div class="oRow"><span>Camera<small>Or press H</small></span>${B('Reset', () => { scene.home_(); shut(); }, 'plaque')}</div></section></div><footer>${B('Back', back, 'wax')}</footer></div>`;
+  return `${veil}<div class="pause" role="dialog" aria-label="Paused"><header><h2>Paused</h2><p>Turn ${s.turn} · ${PHASE[s.phase]}</p></header>
+    <nav>${B('Resume', shut, 'wax')}
+      ${room ? item('cult', 'Players and Chat', () => { ui.table = false; toggleTable(); }) : ''}${item('rules', 'Rulebook', () => openCodex())}${item('book', 'Player Aid', () => toggleAid(true))}${item('log', 'Log', () => { ui.chron = true; render(); })}${B(`${medal('build')}<span>Settings</span>`, () => { ui.prefs = true; render(); }, 'mi')}${room ? '' : item('gate', tutor ? 'Leave the tutorial' : 'Save and go to the main menu', () => toMenu())}
+      ${tutor ? '' : `<button class="abandon" ${hold(() => { if (room) return leaveRoom(); toMenu(true); }, 1200)}>${room ? 'Hold to leave the table<small>Your seat is kept</small>' : 'Hold to abandon this game<small>It cannot be resumed</small>'}</button>`}</nav></div>`;
 }
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement, k = el.dataset.set; if (!k) return; if (el.type === 'range') el.style.setProperty('--v', `${Number(el.value) * 100}%`);
@@ -1509,7 +1510,7 @@ function orders(p: Prompt | undefined): string {
   const row = [...here.map((o) => medallion(o, o.reason ? 0 : n++, f)), here.length && anywhere.length ? '<i class="rule"></i>' : '', ...anywhere.map((o) => medallion(o, n++, f))].join('');
   if (tutor) off.length = 0; // a lesson shows only what can be done
   const offRow = ui.showOff && off.length ? `<i class="rule"></i>${off.map((o) => medallion(o, 0, f)).join('')}` : '';
-  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} aria-pressed="${ui.showOff}" aria-label="${ui.showOff ? 'Hide' : 'Show'} the ${off.length} Actions you cannot take now" title="${ui.showOff ? 'Hide' : 'Show'} the Actions you cannot take now"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16Q9.5 7 16 7t13 9q-6.5 9-13 9T3 16z"/><circle cx="16" cy="16" r="4.6"/>${ui.showOff ? '' : '<path d="M6 27 26 5"/>'}</svg><b>${off.length}</b></button>` : ''}</div>`;
+  return `<p class="ctx">${hint}</p>${err}<div class="meds ${here.length + anywhere.length > 7 ? 'many' : ''}">${row}${offRow}${off.length ? `<button class="offT ${ui.showOff ? 'on' : ''}" ${on(() => { ui.showOff = !ui.showOff; try { localStorage.setItem('cw-off', ui.showOff ? 'show' : 'hide'); } catch { /* ignore */ } render(); })} aria-pressed="${ui.showOff}" aria-label="${ui.showOff ? 'Hide' : 'Show'} the ${off.length} Actions you cannot take now" title="${ui.showOff ? 'Hide' : 'Show'} the Actions you cannot take now"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16Q9.5 7 16 7t13 9q-6.5 9-13 9T3 16z"/><circle cx="16" cy="16" r="4.6"/>${ui.showOff ? '' : '<path d="M6 27 26 5"/>'}</svg></button>` : ''}</div>`;
 }
 /** Power for the planned march: Units beside Ithaqua ride the Arctic Wind for free, an Ice Age costs 1 more. */
 function marchCost(f: FactionId) {
@@ -2004,7 +2005,7 @@ document.addEventListener('keydown', (e) => {
   const p = activePrompt(s);
   if (e.key === 'Escape' && aidEl.classList.contains('show')) { toggleAid(false); return; }
   if (e.key === 'Escape') {
-    if (ui.menu) ui.menu = false;
+    if (ui.prefs) ui.prefs = false; else if (ui.menu) ui.menu = false;
     else if (ui.aim) ui.aim = null;
     else if (ui.moving) { if (ui.picked.size) { ui.picked.clear(); ui.moving = !!ui.moves.length; } else if (ui.moves.length) ui.moves.pop(); else ui.moving = false; }
     else if (ui.chron) ui.chron = false;
@@ -2022,6 +2023,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'b') clickSel('#z-orders .med[data-key="battle"]');
   else if (k === 'l') { ui.chron = !ui.chron; render(); }
   else if (k === 'p') toggleAid();
+  else if (k === 'h') scene.home_();
   else if (k === 'r') toggleReqs();
   else if (k === 'c') { const all = Object.keys(MOODS) as Mood[]; setMood(all[(all.indexOf(ui.mood) + 1) % all.length]); }
   else if (e.key === 'Tab' && p?.kind === 'action' && !ui.moving) {

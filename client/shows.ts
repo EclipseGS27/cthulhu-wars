@@ -20,7 +20,7 @@ interface Rite { f: FactionId; n: number; twice: boolean; gates: (AreaId | null)
 interface Gain { f: FactionId; n: number; gods: boolean }
 export interface Plan { rites: Rite[]; gains: Gain[]; ms: number }
 
-/** Lines the Chronicle gained. An online table keeps only the last 200. */
+/** Lines the Log gained. An online table keeps only the last 200. */
 export function added(was: string[], now: string[]) {
   let from = was.length; if (now.length === 200) { const tail = was.slice(-4).join('\n'); for (from = now.length; from > 4 && now.slice(from - 4, from).join('\n') !== tail; from--); }
   return now.slice(from);
