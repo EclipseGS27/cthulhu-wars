@@ -155,8 +155,8 @@ const BATTLE: Step[] = [
     ask: [['Who should take a Kill?', 'Your cheapest Unit. That is what we are for, great one.']],
   },
   {
-    say: 'Off he goes, to any Area next door that has none of <b>their</b> Units in it.', goal: 'Choose where he runs',
-    when: (v) => asks(v, 'retreat') || !v.s.battle, todo: () => (onScreen(CLEAR) ? 'Press <b>Confirm retreat</b>.' : 'Pick any Area that is not grey.'), spot: () => [{ sel: onScreen(CLEAR) ? CLEAR : '.war .dests' }],
+    say: 'Off he goes, to any Area next door that has none of <b>their</b> Units in it. Those are the ones glowing on the map.', goal: 'Choose where he runs',
+    when: (v) => asks(v, 'retreat') || !v.s.battle, todo: () => (onScreen(CLEAR) ? 'Press <b>Confirm retreat</b>.' : 'Click a glowing Area.'), spot: () => [{ sel: onScreen(CLEAR) ? CLEAR : '.war .dests' }],
     allow: only(['retreat'], 'Choose where he runs first.'), done: (v) => !v.s.battle,
     ask: [['What if there is nowhere to go?', 'Then one of the runners dies, and the rest may stay.']],
   },

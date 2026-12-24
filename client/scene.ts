@@ -33,6 +33,7 @@ export function mapPicture(id: MapId) {
 const W = 30, H = 30 * 1497 / 3000;
 const FIG = 1; // standee scale
 const DEEP = '#0c6b55', SINK = 1.9, SWELL = .85, LEAP = .95; // seconds: Cthulhu going under, the water rising before him, and his leap out of it
+import {Regions,type Lit} from './regions';
 import {zone,formation,height,areaAt,spread,type Stand} from './formation';
 import { Summoning, RITES } from './summon';
 import {isArea} from '../src/engine/map';
@@ -434,7 +435,7 @@ export class BoardScene {
       mat('#2b1d12'), mat('#2b1d12'), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }), mat('#2b1d12'), mat('#2b1d12'), mat('#2b1d12'),
     ]);
     this.board.position.y = -0.06; this.board.receiveShadow = true;
-    this.scene.add(this.board);
+    this.scene.add(this.board); this.scene.add(this.regions.mesh); this.regions.load(id);
     for (const r of this.rings.values()) { this.scene.remove(r); if (r.userData.far) this.scene.remove(r.userData.far); }
     this.rings.clear();
     for (const a of MAPS[id].areas) {
@@ -582,6 +583,9 @@ export class BoardScene {
   }
   /** Everything stops for a few hundredths of a second when a heavy blow lands. */
   private hitStop(w: number) { if (w < .3 || this.thawed > 0) return; this.freeze = .03 + .08 * w; this.thawed = .4; this.v.quake(.2 + .45 * w); }
+  private regions = new Regions(W, H);
+  /** Fill these Areas with light up to their borders while the rest of the map steps back, or put it out. */
+  lightAreas(lit: Lit | null) { this.regions.show(this.cata ? null : lit); }
   /** highlight: area -> css color */
   sync(s: GameState, highlight: Map<string, string>) {
     if (this.cata) { if (s.phase === 'over') return; this.heal(); }
@@ -886,7 +890,7 @@ export class BoardScene {
     if (!area && this.board && this.mapId) {
       const b = this.ray.intersectObject(this.board)[0];
       if (b) {
-        area=areaAt(this.mapId,(b.point.x/W+.5)*800,(b.point.z/H+.5)*400);
+        const x=(b.point.x/W+.5)*800, y=(b.point.z/H+.5)*400; area=this.regions.at(x,y) ?? areaAt(this.mapId,x,y); // as painted, so what glows is what a click means
       }
     }
     if (click) { if (area) this.onClick(area); return; }
@@ -1003,6 +1007,7 @@ export class BoardScene {
     this.shine(calm ? 0 : t); Object.assign(this.air, { smoke: L.smoke, dusk: L.dusk, time: calm ? 0 : t, table: this.cata ? 0 : 1 });
     { const u = (this.dust.material as THREE.ShaderMaterial).uniforms; if (!calm) u.time.value = t; u.tint.value.copy(this.candles.tint); u.tall.value = this.renderer.domElement.height; u.power.value = 1.1 * MOODS[this.candles.mood].life; }
     if (this.mist && !calm) ((this.mist.material as THREE.MeshBasicMaterial).map!).offset.x = t * 0.004;
+    this.regions.tick(dt, calm ? 0 : t);
     this.panCamera(dt);
     if (this.tween) {
       const tw = this.tween; tw.t += dt; const k = Math.min(1, tw.t / tw.dur), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;

@@ -1128,3 +1128,12 @@ dialog.signs p { text-wrap: balance; max-width: 560px; margin: 6px auto 18px; fo
 .bookBack { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); height: 74px; padding: 0 24px; font-size: 16px; } .bookBack span { text-align: left; line-height: 1.15; } .bookBack b { display: block; font-size: 19px; } .bookBack img.medal { width: 38px; height: 38px; } .decree .books + .plaque { margin-top: 14px; }
 body:has(.decree .books) #z-orders { visibility: hidden; }
 .war .wus.promo { --h: 46px; margin-bottom: 8px; }
+/* Retreat: amber still has to run, gold is the one being sent, green has somewhere to go */
+.wu.runs .wart { transition: box-shadow .25s; } .wu.runs .wart img { transition: filter .25s; }
+.wu.runs.open .wart { box-shadow: 0 6px 0 -4px #ff9d3c; } .wu.runs.open .wart img { filter: drop-shadow(0 0 7px #ff8a2a); } .wu.runs.open:hover { transform: translateY(-4px); }
+.wu.runs.now { transform: translateY(-7px); } .wu.runs.now .wart { box-shadow: 0 0 0 3px #ffe9a8, 0 0 26px 4px #ffc84fcc; } .wu.runs.now .wart img { filter: brightness(1.15); }
+.wu.runs.sent .wart { box-shadow: 0 0 0 2px #58e08a, 0 0 22px 2px #35d873bb; } .wu.runs.sent .wart img { filter: drop-shadow(0 0 7px #35d873); }
+.fate.pick { color: #241503; background: radial-gradient(ellipse at center, #ffd36b 45%, #ffd36b00 82%); } .wu.runs .fate.gone { color: #eafff0; background: radial-gradient(ellipse at center, #1f8a4c 40%, #1f8a4c00 82%); }
+.port.runs.open { filter: drop-shadow(0 0 7px #ff8a2a); } .port.runs.now { filter: drop-shadow(0 0 10px #ffd36b) brightness(1.12); } .port.runs.sent { filter: drop-shadow(0 0 9px #35d873); }
+.dests.runTo button:not(.no) { filter: drop-shadow(0 0 7px #ffb83899); } .dests.runTo button:not(.no) small { color: #ffe0a0; } .dests.runTo button.ask { filter: drop-shadow(0 0 13px #ffc84f) brightness(1.1); } .dests.runTo button.ask:hover { filter: drop-shadow(0 0 18px #ffd98a) brightness(1.25); }
+.dests.runTo button.on, .dests.runTo button.on:hover { filter: drop-shadow(0 0 13px #35d873); } .dests.runTo button.on small { color: #b8f5cd; }

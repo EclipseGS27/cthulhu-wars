@@ -62,7 +62,7 @@ const ui = {
   aim: null as Aim | null,
   /** A power aimed at an Area with several victims: only the choice between them is shown. */
   whom: '' as Command['type'] | '',
-  /** which kind of Battle result the next click on a Unit gives; empty: whatever is still missing */ loss: '' as '' | 'kill' | 'pain', /** results that had only one place to go */ sure: new Set<string>(), /** the Spellbook choice is tucked away to look at the map */ bookAside: false,
+  /** which kind of Battle result the next click on a Unit gives; empty: whatever is still missing */ loss: '' as '' | 'kill' | 'pain', /** results that had only one place to go */ sure: new Set<string>(), /** the Spellbook choice is tucked away to look at the map */ bookAside: false, /** the Area under the pointer in a list, lit on the map */ over: null as AreaId | null,
   arm: '' as '' | 'absorb' | 'abduct' | 'invisibility' | 'seekAndDestroy',
   reqs: localStorage.getItem('cw-reqs') !== 'off', mood: (localStorage.getItem('cw-mood') ?? 'candle') as Mood,
   handoff: (localStorage.getItem('cw-handoff') ?? 'auto') as 'auto' | 'click', autoEnd: localStorage.getItem('cw-auto-end') !== 'off',
@@ -481,6 +481,7 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) document.addEve
 // Rite tooltips: full card text and outcome preview above the hovered control.
 const rite = document.createElement('div'); rite.id = 'rite'; document.body.append(rite);
 document.addEventListener('pointerover', (e) => {
+  const over = ((e.target as HTMLElement).closest<HTMLElement>('[data-over]')?.dataset.over || null) as AreaId | null; if (over !== ui.over) { ui.over = over; lightFlight(); }
   const el = (e.target as HTMLElement).closest('[data-term], [data-tip]') as HTMLElement | null;
   if (!el || document.querySelector('.replayTray')) { rite.classList.remove('show'); return; }
   if (e.relatedTarget instanceof Node && el.contains(e.relatedTarget)) return;
@@ -566,13 +567,14 @@ function promptAreas(p: Prompt | undefined): AreaId[] {
   return [];
 }
 /** Whether a click on this Unit would pick it (or put it back). Those are the ones a near miss still hits. */
-const movable = (id: string) => { const p = s && activePrompt(s), u = s?.units[id]; return !!p && !!u && !waitingOn(p) && !ui.aim && acting(p) && u.faction === p.faction && isArea(u.loc) && (p.kind === 'action' || u.loc === p.area) && !s!.turnState.mainDone && s!.f[p.faction].power > 0 && !(ui.picked.size && targets().has(u.loc)); };
+const movable = (id: string) => { const p = s && activePrompt(s), u = s?.units[id]; if (p && flight(p)?.units.includes(id)) return true; return !!p && !!u && !waitingOn(p) && !ui.aim && acting(p) && u.faction === p.faction && isArea(u.loc) && (p.kind === 'action' || u.loc === p.area) && !s!.turnState.mainDone && s!.f[p.faction].power > 0 && !(ui.picked.size && targets().has(u.loc)); };
 scene.eager = movable;
 // Clicking a standee: pick it to move, mark it for losses, or select its Area.
 scene.onUnit = (id) => {
   if (!s) return false;
   const p = activePrompt(s), u = s.units[id];
   if (waitingOn(p)) return false;
+  if (flight(p)?.units.includes(id)) { pickRunner(id); return true; }
   if (p?.kind === 'assign' && s.battle && u.loc === s.battle.area) {
     const owner = p.side === 'A' ? s.battle.attacker : s.battle.defender;
     return u.faction === owner; // losses are chosen on the war table
@@ -630,7 +632,10 @@ function updateBoard() {
   if (!s) return;
   const hover = scene.hovered;
   const preview = ui.moving && hover && ui.picked.size && [...ui.picked].every((id) => reach(s!.units[id]).has(hover)) ? hover : null;
-  scene.plan(s, ui.moving ? ui.picked : new Set(), ui.moves, preview);
+  const run = flight();
+  if (run) { const id = runner(run); scene.plan(s, new Set(id ? [id] : []), run.units.filter((u) => ui.retreat[u]).map((u) => ({ unit: u, to: ui.retreat[u] })), id && hover && run.to.includes(hover) ? hover : null); }
+  else scene.plan(s, ui.moving ? ui.picked : new Set(), ui.moves, preview);
+  lightFlight();
   scene.sync(s, highlights());
   syncLabels();
 }
@@ -649,24 +654,48 @@ function highlights(): Map<string, string> {
   const f = 'faction' in p && p.faction ? p.faction : null;
   if (ui.sel) h.set(ui.sel, f ? FACTIONS[f].color : '#ffffff');
   for (const a of targets()) h.set(a, '#6fd08c');
-  for (const a of ui.aim ? ui.aim.areas : promptAreas(p)) if (a !== ui.sel || ui.aim) h.set(a, '#6fd08c');
+  if (p.kind !== 'curseRetreat' && p.kind !== 'howl') for (const a of ui.aim ? ui.aim.areas : promptAreas(p)) if (a !== ui.sel || ui.aim) h.set(a, '#6fd08c');
   for (const m of ui.moves) h.set(m.to, '#c9aa6e');
-  if (p.kind === 'retreat' && s.battle) { const free = retreatDests(p.side); for (const a of M(s).adj[s.battle.area]) h.set(a, free.includes(a) ? '#6fd08c' : '#4a4a4a'); }
+  if (p.kind === 'retreat' && s.battle) { const free = retreatDests(p.side); for (const a of M(s).adj[s.battle.area]) if (!free.includes(a)) h.set(a, '#4a4a4a'); }
   if (p.kind === 'ghrothPlace') for (const a of M(s).areas) if (!h.has(a)) h.set(a, '#6fd08c55');
   if (s.battle) h.set(s.battle.area, '#e0614f');
   return h;
 }
 
+/** Units that have to flee: who they are and where they may go, whoever decides it. */
+function flight(p = s ? activePrompt(s) : undefined): { units: string[]; to: AreaId[] } | null {
+  if (!s || !p || waitingOn(p)) return null;
+  if (p.kind === 'retreat' && s.battle) return { units: painedNow(p.side), to: retreatDests(p.side) };
+  return p.kind === 'curseRetreat' ? { units: p.units, to: promptAreas(p) } : null;
+}
+/** The Unit the next click on an Area sends. Nobody is picked in advance, except when there is only one Unit in all. */
+const runner = (x: { units: string[] }): string | null => x.units.find((id) => ui.picked.has(id)) ?? (x.units.length === 1 && !ui.retreat[x.units[0]] ? x.units[0] : null);
+function pickRunner(id: string) { const had = ui.picked.has(id); ui.picked.clear(); if (!had) ui.picked.add(id); ui.err = ''; play('click', .6); render(); }
+function fleeTo(x: { units: string[]; to: AreaId[] }, a: AreaId) {
+  const id = runner(x) ?? (x.units.length === 1 ? x.units[0] : null);
+  if (!id) { ui.err = 'Click a Unit first, then the Area it runs to.'; play('error', .6); return render(); }
+  ui.err = ''; ui.retreat[id] = a; ui.picked.clear(); play('click', .6); render();
+}
+/** The map shows where they can run: amber to choose, green where somebody goes. */
+function lightFlight() {
+  const p = s ? activePrompt(s) : undefined, x = flight(p);
+  if (!x && p?.kind === 'howl' && !waitingOn(p)) { const to = ui.retreat.howl; return scene.lightAreas({ open: promptAreas(p).filter((a) => a !== to), chosen: to ? [to] : [], over: ui.over ?? scene.hovered }); }
+  if (!x) return scene.lightAreas(null);
+  const chosen = [...new Set(x.units.map((id) => ui.retreat[id]).filter(Boolean))], done = x.units.every((id) => ui.retreat[id]) && !runner(x);
+  scene.lightAreas({ open: done ? [] : x.to.filter((a) => !chosen.includes(a)), chosen, over: ui.over ?? scene.hovered });
+}
+
 function clickArea(a: AreaId) {
   if (!s) return;
   const p = activePrompt(s);
-  if (p?.kind === 'retreat' && s.battle) { // send every Pained Unit to the clicked Area
-    if (retreatDests(p.side).includes(a)) return fleeTo(p.side, a);
+  if (p?.kind === 'retreat' && s.battle) { // send the picked Unit to the clicked Area
+    if (waitingOn(p)) return;
+    if (retreatDests(p.side).includes(a)) return fleeTo(flight(p)!, a);
     const foe = p.side === 'A' ? s.battle.defender : s.battle.attacker; ui.err = M(s).adj[s.battle.area].includes(a) ? `${FACTIONS[foe].name} is in ${AREAS[a].name}. Retreat somewhere without them.` : `${AREAS[a].name} is not next to this Battle.`; play('error'); render();
     return;
   }
   if (ui.aim) { const aim = ui.aim; if (!aim.areas.includes(a)) { ui.err = 'Choose one of the glowing Areas, or press Esc.'; return render(); } ui.aim = null; return aim.go(a); }
-  if (p?.kind === 'curseRetreat') { if (promptAreas(p).includes(a)) sendPained(p.units, a); return; }
+  if (p?.kind === 'curseRetreat') { if (promptAreas(p).includes(a) && !waitingOn(p)) fleeTo({ units: p.units, to: promptAreas(p) }, a); return; }
   if (p?.kind === 'howl') { if (promptAreas(p).includes(a)) { ui.retreat.howl = a; render(); } return; }
   if (ui.moving && ui.picked.size) {
     const ok = [...ui.picked].every((id) => reach(s!.units[id]).has(a));
@@ -1561,12 +1590,6 @@ function marchBar(f: FactionId, err: string) {
 function pickRow(us: Unit[]) {
   return `<div class="ports pickRow">${us.map((u) => `<button class="port ${ui.picked.has(u.id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => { ui.err = ''; ui.picked.has(u.id) ? ui.picked.delete(u.id) : ui.picked.add(u.id); render(); })} ${tipOf(unitTip(u))}><img src="${art(u)}" alt="" decoding="sync"><span class="to">${isArea(u.loc) ? AREAS[u.loc].name : u.loc === 'slumber' ? 'Slumbering' : ''}</span></button>`).join('')}</div>`;
 }
-/** Dread Curse: send the picked Units, or everyone, to an Area. */
-function sendPained(units: string[], a: AreaId) {
-  const some = units.filter((id) => ui.picked.has(id));
-  for (const id of some.length ? some : units) ui.retreat[id] = a;
-  ui.picked.clear(); play('click', 0.6); render();
-}
 function choice(label: string, fn: () => void, icon = '', cls = '', tip = '') {
   return `<button class="med ${cls}" ${on(fn)} ${tipOf(tip)}><span class="sock">${icon || glyph('book')}</span><span class="lb">${label}</span></button>`;
 }
@@ -1590,7 +1613,7 @@ function decisionOrders(p: Prompt, f: FactionId, err: string) {
     case 'setup': return `<p class="ctx">${ui.sel && p.areas.includes(ui.sel) ? `Start in ${AREAS[ui.sel].name}?` : decisionText(p)}</p>${err}<div class="meds">${ui.sel && p.areas.includes(ui.sel) ? choice(`Begin in ${AREAS[ui.sel].name}`, () => send(f, { type: 'setup', area: ui.sel! }), medal('gate'), 'gold') : ''}</div>`;
     case 'deathBelow': case 'serpentReturn': { const open = promptAreas(p), a = ui.sel && open.includes(ui.sel) ? ui.sel : null, t: UnitType = p.kind === 'deathBelow' ? p.unit : 'SerpentMan';
       return `<p class="ctx">${p.kind === 'deathBelow' ? 'Death From Below: click an Area holding one of your Units' : decisionText(p)}</p>${err}<div class="meds">${a ? choice(`Place ${UNIT_DEFS[t].name} in ${AREAS[a].name}`, () => send(f, { type: 'placeFree', area: a }), `<img class="pc" src="./units/${t}.webp" alt="">`, 'gold') : ''}${p.kind === 'deathBelow' ? choice('Decline', () => send(f, { type: 'skip' }), glyph('undo')) : ''}</div>`; }
-    case 'curseRetreat': return `<p class="ctx">${decisionText(p)} Click an Area to send them all, or pick single Units first.</p>${err}<div class="ports pickRow">${p.units.map((id) => { const u = S.units[id]; return `<button class="port ${ui.picked.has(id) ? 'picked' : ''}" style="--c:${C(u.faction)}" ${on(() => toggle(id))}><img src="${art(u)}" alt="" decoding="sync"><span class="to">${ui.retreat[id] ? AREAS[ui.retreat[id]].name : '?'}</span></button>`; }).join('')}</div>`;
+    case 'curseRetreat': return `<p class="ctx">${decisionText(p)} ${runner(p) ? 'Click a glowing Area.' : p.units.every((id) => ui.retreat[id]) ? 'Everyone has somewhere to go.' : 'Click a Unit, then a glowing Area.'}</p>${err}<div class="ports pickRow">${p.units.map((id) => { const u = S.units[id]; return `<button class="port runs ${runner(p) === id ? 'picked now' : ui.retreat[id] ? 'sent' : 'open'}" style="--c:${C(u.faction)}" ${on(() => pickRunner(id))}><img src="${art(u)}" alt="" decoding="sync"><span class="to">${ui.retreat[id] ? AREAS[ui.retreat[id]].name : '?'}</span></button>`; }).join('')}</div>`;
     default: return '';
   }
 }
@@ -1824,16 +1847,6 @@ function nameAll(us: Unit[]) {
   const n = new Map<string, number>(); for (const u of us) { const x = UNIT_DEFS[u.type].name.replace(' Cultist', ''); n.set(x, (n.get(x) ?? 0) + 1); }
   const parts = [...n].map(([x, k]) => (k > 1 ? pl(k, x) : x)); return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0] ?? '';
 }
-/** Who the next click on an Area sends: the Units picked by hand, or everyone who has nowhere to go yet. */
-const runners = (p: { side: 'A' | 'D' }) => { const all = painedNow(p.side), hand = all.filter((id) => ui.picked.has(id)); return hand.length ? hand : all.filter((id) => !ui.retreat[id]); };
-function fleeTo(side: 'A' | 'D', a: AreaId) {
-  const some = runners({ side });
-  const all = painedNow(side), spots = new Set(all.map((id) => ui.retreat[id]));
-  if (!some.length && spots.size > 1) { ui.err = 'Click the Unit you want to send somewhere else first.'; play('error', .6); return render(); } // never move a split group by accident
-  ui.err = ''; for (const id of some.length ? some : all) ui.retreat[id] = a;
-  ui.picked.clear(); play('click', 0.6); render();
-}
-
 function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live: boolean) {
   const S = w.S, f = k === 'A' ? w.A : w.D, foe = k === 'A' ? w.D : w.A, b = S.battle;
   const units = unitsIn(S, w.area, f).filter((u) => !w.exempt.includes(u.id));
@@ -1863,7 +1876,7 @@ function warSide(p: Prompt | null, w: War, k: 'A' | 'D', roll: Roll | null, live
       const choosing = ui.arm || ['chooseVictims', 'extraPain', 'surrounded', 'retreat', 'howl', 'berserk'].includes(p.kind);
       if (can) { click = on(() => toggle(u.id, max)); cls = ui.picked.has(u.id) ? 'picked' : 'can'; } else if (choosing) cls = 'dim';
     }
-    if (fleeing.includes(u.id)) { const on_ = runners(p as Extract<Prompt, { kind: 'retreat' }>).includes(u.id); tag = `<span class="fate ${on_ ? 'run' : 'gone'}">${on_ ? ui.retreat[u.id] ? 'Send where?' : 'Must run' : ui.retreat[u.id] ? `→ ${AREAS[ui.retreat[u.id]].name}` : 'Waits'}</span>`; cls = on_ ? 'picked runs' : ui.retreat[u.id] ? 'runs sent' : 'can runs'; }
+    if (live && fleeing.includes(u.id)) { const now = runner({ units: fleeing }) === u.id, to = ui.retreat[u.id]; click = on(() => pickRunner(u.id)); tag = `<span class="fate ${now ? 'pick' : to ? 'gone' : 'run'}">${now ? 'Where to?' : to ? AREAS[to].name : 'Must run'}</span>`; cls = `runs ${now ? 'now' : to ? 'sent' : 'open'}`; }
     return `<div class="wu ${cls}"><button class="wart" ${click} ${cur ? tipOf(unitTip(u)) : ''}><img src="${art(u)}" alt="" decoding="sync">${S.gates.some((g) => g.controller === u.id) ? '<i class="onGate" title="Controls the Gate here"></i>' : ''}</button><span class="wn">${UNIT_DEFS[u.type].name.replace(' Cultist', '')}</span>${foot}${tag}</div>`;
   }).join('');
   const dice = roll ? (k === 'A' ? roll.attack : roll.defense) : null;
@@ -1933,15 +1946,16 @@ function warBar(p: Prompt, w: War): string {
     case 'harbinger': return bar(`${fName}: the Harbinger`, fmt(FACTION_TEXT.CC.goos[0].abilities[0]), B(`${glyph('power')} Take ${p.power} Power`, () => send(f, { type: 'harbinger', choice: 'power' }), 'wax') + B(`${glyph('sign')} Take 2 Elder Signs`, () => send(f, { type: 'harbinger', choice: 'elder' }), 'wax'));
     case 'retreatOrder': return bar(`${fName}: who retreats first?`, fmt(BOOK_TEXT.Madness), B(FACTIONS[b.attacker].name, () => send(f, { type: 'retreatOrder', first: 'A' }), 'wax') + B(FACTIONS[b.defender].name, () => send(f, { type: 'retreatOrder', first: 'D' }), 'wax'));
     case 'retreat': {
-      const owner = p.side === 'A' ? b.attacker : b.defender, foe = p.side === 'A' ? b.defender : b.attacker, all = painedNow(p.side), now = runners(p), free = retreatDests(p.side), placed = all.filter((id) => ui.retreat[id]).length;
-      const who = nameAll(now.map((id) => S.units[id])), done = placed === all.length && !now.length, by = [...new Set(all.map((id) => ui.retreat[id]))].filter(Boolean);
-      const step = done ? by.map((d) => `<b class="fRun">${AREAS[d].name}:</b> ${nameAll(all.filter((id) => ui.retreat[id] === d).map((id) => S.units[id]))}.`).join(' ') + ' <span class="muted">Click a Unit to send it somewhere else.</span>' : all.length > 1 && !ui.picked.size ? 'Click one Unit above first if they should split up.' : 'Pick one of the bright Areas.';
+      const owner = p.side === 'A' ? b.attacker : b.defender, foe = p.side === 'A' ? b.defender : b.attacker, all = painedNow(p.side), free = retreatDests(p.side), run = { units: all, to: free }, now = runner(run), placed = all.filter((id) => ui.retreat[id]).length;
+      const who = now ? UNIT_DEFS[S.units[now].type].name.replace(' Cultist', '') : '', done = placed === all.length && !now, by = [...new Set(all.map((id) => ui.retreat[id]))].filter(Boolean);
+      const step = done ? by.map((d) => `<b class="fRun">${AREAS[d].name}:</b> ${nameAll(all.filter((id) => ui.retreat[id] === d).map((id) => S.units[id]))}.`).join(' ') + ' <span class="muted">Click a Unit to send it somewhere else.</span>'
+        : now ? 'Click a glowing Area on the map, or one below.' : `${placed ? `${placed} of ${all.length} have somewhere to go. ` : ''}You send them off one by one.`;
       const spot = (d: AreaId) => {
         const ok = free.includes(d), here = all.filter((id) => ui.retreat[id] === d), g = S.gates.find((x) => x.area === d), mates = unitsAt(d, owner).length;
-        const note = ok ? [now.length && here.length < all.length ? `send ${now.length === 1 ? 'it' : now.length === 2 ? 'both' : `all ${now.length}`} here` : '', mates ? `${mates} of ${owner === f ? 'yours' : 'theirs'} here` : '', g ? (g.controller ? `${S.units[g.controller].faction === owner ? 'own' : FACTIONS[S.units[g.controller].faction].name} Gate` : 'empty Gate') : ''].filter(Boolean).join(' · ') || 'nobody here' : `${FACTIONS[foe].name} is here`;
-        return `<button class="${ok ? '' : 'no'} ${here.length ? 'on' : ''}" ${ok ? on(() => fleeTo(p.side, d)) : 'disabled'}><b>${AREAS[d].name}</b><small>${note}</small><span>${here.map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></button>`;
+        const note = ok ? [now && ui.retreat[now] !== d ? 'send it here' : '', mates ? `${mates} of ${owner === f ? 'yours' : 'theirs'} here` : '', g ? (g.controller ? `${S.units[g.controller].faction === owner ? 'own' : FACTIONS[S.units[g.controller].faction].name} Gate` : 'empty Gate') : ''].filter(Boolean).join(' · ') || (here.length ? `${here.length} running here` : 'nobody here') : `${FACTIONS[foe].name} is here`;
+        return `<button class="${ok ? now ? 'ask' : '' : 'no'} ${here.length ? 'on' : ''}" data-over="${ok ? d : ''}" ${ok ? on(() => fleeTo(run, d)) : 'disabled'}><b>${AREAS[d].name}</b><small>${note}</small><span>${here.map((id) => `<img src="${art(S.units[id])}" alt="">`).join('')}</span></button>`;
       };
-      return bar(done ? 'Is this right?' : `Where ${now.length === 1 ? 'does' : 'do'} ${who} run?${owner === f ? '' : ` (${FACTIONS[owner].name}, by your Madness)`}`, step,
+      return bar(done ? 'Is this right?' : (now ? `Where does the ${who} run?` : 'Click a Unit that must run') + (owner === f ? '' : ` (${FACTIONS[owner].name}, by your Madness)`), step,
         `<span class="need ${placed === all.length ? 'ok' : 'bad'}">${medal('pain')}<b>${placed}/${all.length}</b> placed</span>${go('Confirm retreat', done ? { type: 'retreat', dest: { ...ui.retreat } } : null)}`,
         `<div class="dests runTo">${[...M(S).adj[b.area]].sort((x, y) => Number(free.includes(y)) - Number(free.includes(x))).map(spot).join('')}</div>`);
     }
@@ -1974,7 +1988,6 @@ function warTable(p: Prompt | null, w: War, roll: Roll | null, waiting: FactionI
 function warOverlay(p: Prompt) {
   const S = s!, b = S.battle!, waiting = waitingOn(p);
   if (!waiting && p.kind === 'assign') placeSure(inBattle(p.side === 'A' ? b.attacker : b.defender), () => lossCount(p.side));
-  if (p.kind === 'retreat' && retreatDests(p.side).length === 1) for (const id of painedNow(p.side)) ui.retreat[id] ??= retreatDests(p.side)[0];
   const roll = b.rolls.A || b.rolls.D ? S.lastRoll ?? null : null;
   return warTable(p, { S, area: b.area, A: b.attacker, D: b.defender, exempt: b.exempt }, roll, waiting);
 }
